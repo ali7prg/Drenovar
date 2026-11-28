@@ -270,8 +270,9 @@ func check_scenes() -> void:
 	if (intro != null and is_instance_valid(intro)) or (talk != null and is_instance_valid(talk)):
 		return
 	if story.is_empty():
-		# A server without the story module: the intro once on this device for a new settlement.
-		if not ui.player_id.is_empty() and ui.hall_level() == 1 and not local_seen("intro") and not scene_requested.has("intro") \
+		# A server without the story module: the intro once on this device for a new settlement
+		# (not on loopback: the offline QA suites of other features run from a fresh profile).
+		if not ui.loopback and not ui.player_id.is_empty() and ui.hall_level() == 1 and not local_seen("intro") and not scene_requested.has("intro") \
 				and ui.forest_game != null and ui.forest_game.world_ready():
 			scene_requested["intro"] = true
 			play_intro()

@@ -400,8 +400,8 @@ python3 pipeline/foot_slide_report.py "$WORK/cap/mix_march" --clip=walk
 | [`img/before_attack_strip.jpg`](img/before_attack_strip.jpg) | одно окно атаки на каждый тип (кадры видео боя на фазах окна 0…0.9: выпуск 0.23, удар 0.49; клип, его фаза и стрела из телеметрии) |
 | [`img/armory_before.jpg`](img/armory_before.jpg) | оружейная: preview каждого из пяти ID на фазах 0 / 0.25 / 0.5 / 0.75 клипа (drill, у ENG-06 `Recruit_Showcase`) |
 | [`img/armory_ui_ENG-02.jpg`](img/armory_ui_ENG-02.jpg) | экран оружейной целиком (настоящий `main.tscn`) |
-| [`video/before_march_close_MIX.mp4`](video/before_march_close_MIX.mp4) | 6 с, 30 к/с: марш смешанного отряда 1.2 м/с с поворотом 60°, zoom 15 |
-| [`video/before_battle_close_MIX.mp4`](video/before_battle_close_MIX.mp4) | 6 с, 30 к/с: подход, начало боя, удары, стрелы, одна смерть, zoom 15 |
+| [`video/before_march_close_MIX.mp4`](video/before_march_close_MIX.mp4) | 5 с, 30 к/с: марш смешанного отряда 1.2 м/с с поворотом 60°, zoom 15 |
+| [`video/before_battle_close_MIX.mp4`](video/before_battle_close_MIX.mp4) | 5 с, 30 к/с: последняя секунда подхода, начало боя, удары, стрелы, одна смерть, zoom 15 |
 
 Повторить весь набор (и снять «после» с подменой моделей):
 `pipeline/capture_squad_set.sh "$WORK/before" all` (≈ 45 мин на lavapipe), листы —

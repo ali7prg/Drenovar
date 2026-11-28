@@ -4,8 +4,10 @@ extends SceneTree
 # selected clip at the selected tempo must match the authoritative ground speed
 # whenever that speed lies inside the supported gait range.
 
-const Landscape = preload("res://src/landscape.gd")
-const GaitTable = preload("res://src/gait_table.gd")
+# Loaded at run time, not preloaded: landscape.gd uses the Sound autoload (1024), which a -s script's
+# compile-time preloads cannot see yet ("Identifier not found: Sound").
+var Landscape: Variant
+var GaitTable: Variant
 var failures: Array[String] = []
 var checks := 0
 
@@ -19,19 +21,21 @@ func _initialize() -> void:
 	call_deferred("run")
 
 func run() -> void:
+	Landscape = load("res://src/landscape.gd")
+	GaitTable = load("res://src/gait_table.gd")
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/game.json"))
 	for id in data.unitModels:
 		check(GaitTable.STANCE_SPEED.has(id), "Gait table misses " + id)
 		var stance: Dictionary = GaitTable.STANCE_SPEED.get(id, {})
 		check(float(stance.get("walk", 0)) > 0.1 and float(stance.get("run", 0)) > float(stance.get("walk", 0)), "Implausible stride for " + id)
-		var walk := float(stance.walk) * Landscape.FIELD_UNIT_SCALE
-		var run_speed := float(stance.run) * Landscape.FIELD_UNIT_SCALE
-		var low := walk * Landscape.WALK_TEMPO.x
-		var high := run_speed * Landscape.RUN_TEMPO.y
+		var walk: float = float(stance.walk) * Landscape.FIELD_UNIT_SCALE
+		var run_speed: float = float(stance.run) * Landscape.FIELD_UNIT_SCALE
+		var low: float = walk * Landscape.WALK_TEMPO.x
+		var high: float = run_speed * Landscape.RUN_TEMPO.y
 		for k in 9:
 			var speed := lerpf(low, high, k / 8.0)
 			var gait: Array = Landscape.gait_for(id, speed)
-			var foot := float(stance[gait[0]]) * Landscape.FIELD_UNIT_SCALE * float(gait[1])
+			var foot: float = float(stance[gait[0]]) * Landscape.FIELD_UNIT_SCALE * float(gait[1])
 			check(absf(foot - speed) / speed < 0.02, "%s skates at %.2f u/s: %s x%.2f gives %.2f" % [id, speed, gait[0], gait[1], foot])
 		check(Landscape.gait_for(id, walk)[0] == "walk", id + " should walk at natural walk speed")
 		check(Landscape.gait_for(id, run_speed)[0] == "run", id + " should run at natural run speed")

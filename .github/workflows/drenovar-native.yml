@@ -20,7 +20,9 @@ jobs:
   headless-qa:
     name: Headless regression (Linux)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # 1025: the import alone takes ~12 min since the forest adventure, the townsfolk and the story
+    # assets (1022-1025); with the client suites and three 15-min forest suites 30 min cut the job off.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot

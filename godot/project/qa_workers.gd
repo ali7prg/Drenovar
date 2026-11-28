@@ -102,7 +102,7 @@ func run() -> void:
 	await frames(2)
 	check(game.shown_sites.size() == 1 and str(game.shown_sites[0].get("key", "")) == str(lumber.id), "The first upgrade moved away")
 	# The server cannot be reached: the order is undone and the cost comes back.
-	await wait_until(func(): return not game.command_in_progress, 20.0)
+	await wait_until(func(): return not game.command_in_progress, game.COMMAND_RETRY_WINDOW_MS / 1000.0 + 15.0)
 	await frames(2)
 	check(game.pending_works.is_empty() and game.shown_sites.is_empty(), "Refused upgrade left on screen")
 	check(game.balance("wood") == wood, "Cost of a refused order not returned: %d" % game.balance("wood"))
@@ -167,7 +167,7 @@ func run() -> void:
 	check(absf(float(game.state.city.kingdom.order2.endsAt) - (float(order_b.endsAt) - 60000.0)) < 1.0, "Poll answer undid the speedup")
 	check(int(game.state.items.get("construction-1", 0)) == 2, "Poll answer gave the item back")
 	# The server cannot be reached: the speedup is refused and its timer comes back.
-	await wait_until(func(): return not game.speedup_in_flight, 20.0)
+	await wait_until(func(): return not game.speedup_in_flight, game.COMMAND_RETRY_WINDOW_MS / 1000.0 + 15.0)
 	check(game.message.text.begins_with("Ускорение не применено"), "No message for the refused speedup: " + game.message.text)
 	var after: Dictionary = fresh.duplicate(true)
 	after.serverTime = float(fresh.serverTime) + 800.0
@@ -187,7 +187,7 @@ func run() -> void:
 	check(int(farm_now.level) == level_before + 1, "Upgrade sped to its end is not done at once (level %d)" % int(farm_now.level))
 	check(not game.state.city.kingdom.has("order2") and str(game.state.city.kingdom.order.get("requestId", "")) == "qa-req-a",
 		"Finished order not removed (the other one must stay)")
-	await wait_until(func(): return not game.speedup_in_flight, 20.0)
+	await wait_until(func(): return not game.speedup_in_flight, game.COMMAND_RETRY_WINDOW_MS / 1000.0 + 15.0)
 
 	# --- «Ускорить» right after «Улучшить»: waits for the server's order -------------------
 	var waiting: Dictionary = finish.duplicate(true)

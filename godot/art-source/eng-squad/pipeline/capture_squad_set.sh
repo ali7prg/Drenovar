@@ -5,7 +5,8 @@
 #   set: all (default) | units | mix | armory | city | video
 #   extra args go to qa_eng_squad_capture.gd, e.g. --models=$SQUAD/pipeline/models_stage11.json
 # Each capture writes <out_dir>/<name>/frames + telemetry.json and a line in <out_dir>/run.log.
-# Then: python3 <work>/make_sheets.py-like composition, pipeline/frames_to_mp4.sh <out_dir>/VID_* out.mp4
+# Then: pipeline/squad_sheets.py <out_dir> <img_dir> --tag=ДО, pipeline/attack_strip.py <out_dir>/VID_battle_close strip.jpg,
+#       pipeline/frames_to_mp4.sh <out_dir>/VID_march_close out.mp4 30 1366 26
 set -u
 . "$(dirname "$0")/env.sh"
 OUT="${1:?out dir}"; shift
@@ -46,7 +47,7 @@ if [ "$SET" = all ] || [ "$SET" = city ]; then
 	run "MIX_city_battle_close" --map=city --units="$MIX" --scenario=battle --camera=close --speed=1.2 --approach=0.5 --seconds=3 --every=15 --warmup=1
 fi
 if [ "$SET" = all ] || [ "$SET" = video ]; then
-	run "VID_march_close" --map=world --units="$MIX" --scenario=march --camera=close --heading=90 --turn=60 --speed=1.2 --seconds=6 --every=1 --warmup=1 --format=jpg
-	run "VID_battle_close" --map=world --units="$MIX" --scenario=battle --camera=close --heading=90 --speed=1.2 --approach=1.5 --seconds=6 --deaths=1 --every=1 --warmup=1 --format=jpg
+	run "VID_march_close" --map=world --units="$MIX" --scenario=march --camera=close --heading=90 --turn=60 --speed=1.2 --seconds=5 --every=1 --warmup=1 --format=jpg
+	run "VID_battle_close" --map=world --units="$MIX" --scenario=battle --camera=close --heading=90 --speed=1.2 --approach=1.0 --seconds=5 --deaths=1 --every=1 --warmup=1 --format=jpg
 fi
 echo "SET $SET DONE" >> "$LOG"

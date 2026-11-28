@@ -6,6 +6,7 @@ GLB="$(readlink -f "$1")"; MODE="$2"; OUT="$3"; ANIM="${4:-all}"; SECS="${5:-6}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="$(mktemp -d /tmp/frviewer.XXXXXX)"
 cp -r "$HERE/godot_viewer/." "$WORK/"
+mkdir -p "$WORK/models"
 cp "$GLB" "$WORK/models/"
 # copy sibling textures (if the GLB references external images)
 for f in "$(dirname "$GLB")"/*.png "$(dirname "$GLB")"/*.jpg; do [ -f "$f" ] && cp "$f" "$WORK/models/" || true; done

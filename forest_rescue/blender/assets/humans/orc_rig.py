@@ -175,44 +175,47 @@ def bake_clips(arm, cx, ginfo):
             q0 = np.concatenate([frames_basis[0][n][1] for n in sorted(frames_basis[0])])
             q1 = np.concatenate([frames_basis[-1][n][1] for n in sorted(frames_basis[-1])])
             m["loopSeamMaxQuatDiff"] = float(np.abs(q0 - q1).max())
-        # staff foot height (must stay above the ground) and planted-staff drift
-        stf = cx.staff
-        bottoms = []
-        for MM in final_M:
-            Mp = MM["PropR"] @ np.linalg.inv(stf.Mprop0)
-            bottoms.append((Mp[:3, :3] @ (stf.g0 - stf.u0 * OC.GRIP) + Mp[:3, 3]))
-        bottoms = np.array(bottoms)
-        m["staffFootMinZ_m"] = round(float(bottoms[:, 2].min()), 4)
-        i = int(np.argmin(bottoms[:, 2]))
-        if bottoms[i, 2] < 0.0:
-            p = params[i]
-            exp = stf.apply(p, stf.g0 - stf.u0 * OC.GRIP) if p.get("st_r", 0) > 0 else None
-            log(f"  staff low at frame {i}: bottom {np.round(bottoms[i], 3)} expected {None if exp is None else np.round(exp, 3)} "
-                f"hand {np.round(final_M[i]['RightHand'][:3, 3], 3)} target {np.round(stf.right_target(p)[0], 3)} "
-                f"st_r {p.get('st_r')} hz {round(p['hz'], 3)}")
         meta[name] = m
-        log(f"clip {name}: {sec}s loop={loop} slip(mm)={slip} overreach={m['ikOverreach_m']} "
-            f"staff foot z min={m['staffFootMinZ_m']}")
+        log(f"clip {name}: {sec}s loop={loop} slip(mm)={slip} overreach={m['ikOverreach_m']}")
     return meta, clips
 
 
 def finish(lo0, info, jpg, ITER, video=True):
     J, T, ginfo = info["J"], info["T"], info["ginfo"]
+    lo0.data.validate()          # joining + body decimation can leave back-to-back duplicate faces: drop them first
     lo0, glow0 = split_glow(lo0)
+    # the strand cards stay out of the LOD decimation: LOD0 and LOD1 get them back whole, LOD2 keeps the shells
+    ci = SP.MATERIALS.index("hair_cards")
+    mi = np.array([p.material_index for p in lo0.data.polygons])
+    cards0 = extract(lo0, mi == ci, f"{ID}_cards_LOD0")
+    body0 = extract(lo0, mi != ci, f"{ID}_body_tmp")
+    old_me = lo0.data
+    bpy.data.objects.remove(lo0, do_unlink=True)
+    bpy.data.meshes.remove(old_me)
+    lo0 = body0
+    lo0.name = lo0.data.name = f"{ID}_LOD0"
     log("glow LOD0 verts", len(glow0.data.vertices), "groups", len(glow0.vertex_groups))
     specs = HR.bone_specs(J, info["hand_bones"], T, ginfo)
     arm = HR.build_armature(f"{ID}_rig", specs)
     deform = [b["name"] for b in specs if b["deform"]]
     log("bones", len(arm.data.bones), "deform", len(deform))
     mats = OB.export_materials(jpg)
-    for o in (lo0, glow0):
+    for o in (lo0, glow0, cards0):
         OB.assign(o, mats)
         remap_groups(o, deform)
         HF.parent_to(o, arm)
     b0 = SP.BUDGET
     g_tris = core.tri_count(glow0)
-    lod1 = HF.lod_copy(lo0, int(b0[1] * 0.97) - g_tris, HR.LOD1_KEEP, f"{ID}_LOD1")
+    c_tris = core.tri_count(cards0)
+    lod1 = HF.lod_copy(lo0, int(b0[1] * 0.97) - g_tris - c_tris, HR.LOD1_KEEP, f"{ID}_LOD1")
     lod2 = HF.lod_copy(lo0, int(b0[2] * 0.96) - g_tris, HR.LOD2_KEEP, f"{ID}_LOD2")
+    for o in (lod1, lod2):
+        o.data.validate()            # decimation can leave back-to-back duplicate faces; drop them before counting
+    cards1 = copy_obj(cards0, f"{ID}_cards_LOD1")
+    remap_groups(cards1, HR.LOD1_KEEP)
+    HF.parent_to(cards1, arm)
+    lo0 = core.join([lo0, cards0], name=f"{ID}_LOD0")
+    lod1 = core.join([lod1, cards1], name=f"{ID}_LOD1")
     glow1 = copy_obj(glow0, f"{ID}_glow_LOD1")
     glow2 = copy_obj(glow0, f"{ID}_glow_LOD2")
     remap_groups(glow1, HR.LOD1_KEEP)
@@ -225,7 +228,7 @@ def finish(lo0, info, jpg, ITER, video=True):
     # ---- clips
     sk = HA.Skel(arm)
     cx = HC.Ctx(sk, {}, J, T, "soldier", None)
-    cx.staff = OC.Staff(sk, info)
+    cx.hands = OC.Hands(sk, info)
     clip_meta, clips = bake_clips(arm, cx, ginfo)
     arm.animation_data.action = None
     for pb in arm.pose.bones:
@@ -238,6 +241,14 @@ def finish(lo0, info, jpg, ITER, video=True):
                                               export_animation_mode="ACTIONS", export_bake_animation=False))
     log("GLB", out_glb, os.path.getsize(out_glb) // 1024, "KB")
     meta = write_meta(arm, lods, tris, deform, mats, clip_meta, info, sk)
+    try:
+        lm = posed_landmarks(arm, lods[0][0], info)
+        lp = os.path.join(paths.QA, "compare", ID, "godot", "paint_landmarks.json")
+        os.makedirs(os.path.dirname(lp), exist_ok=True)
+        json.dump(lm, open(lp, "w"), indent=1)
+        log("painting landmarks", lp)
+    except Exception as e:          # QA aid only
+        log("painting landmarks failed:", e)
     blend = paths.source(SP.GROUP, f"{ID}.blend")
     core.save_blend(blend)
     log("saved", blend)
@@ -261,17 +272,17 @@ def gl(v):
 
 def write_meta(arm, lods, tris, deform, mats, clip_meta, info, sk):
     mins, maxs = core.bounds(lods[0])
-    st = info["staff"]
-    Mp = sk.R["PropR"]
-    crystal_local = np.linalg.inv(Mp) @ np.append(st["crystal"], 1.0)
-    top_local = np.linalg.inv(Mp) @ np.append(st["top"], 1.0)
-    A_ = SP.AMULET
-    amulet = np.asarray(info["ring"], float) + np.array([0.0, -0.012, -(0.036 + A_["len"] * 0.55)])
-    amulet_local = np.linalg.inv(sk.R["UpperChest"]) @ np.append(amulet, 1.0)
+    horn = np.asarray(info["horn_top"], float)
+    horn_local = np.linalg.inv(sk.R["Hips"]) @ np.append(horn, 1.0)
+    runes = {}
+    for S, s in (("Left", "l"), ("Right", "r")):
+        c = np.asarray(info["runes"][S], float)
+        runes[s] = (c, np.linalg.inv(sk.R[f"{S}LowerArm"]) @ np.append(c, 1.0))
     meta = {
         "id": ID,
-        "generation": "v2 pipeline, authored (no reference art): SDF body + garment/gear meshes, hand-painted "
-                      "procedural atlas (orc_tex), shared human_shared rig",
+        "generation": "v2 pipeline, authored one-to-one after the owner's painting "
+                      "(forest_rescue/qa/references/story/lf_orc_warden_reference.png): SDF body + lamellar / cloak / "
+                      "hair / horn meshes, hand-painted procedural atlas (orc_tex), shared human_shared rig",
         "rig": "human_shared",
         "tris": tris,
         "budget": {"LOD0": SP.BUDGET[0], "LOD1": SP.BUDGET[1], "LOD2": SP.BUDGET[2]},
@@ -282,36 +293,34 @@ def write_meta(arm, lods, tris, deform, mats, clip_meta, info, sk):
         "materials": [m.name for m in mats],
         "glowMaterials": [f"{ID}_glow"],
         "glow": {"material": f"{ID}_glow", "color": list(SP.GLOW["color"]), "emissionStrength": SP.GLOW["strength"],
-                 "meshes": "lf_orc_warden_glow_LOD0/1/2 (staff crystal on PropR + chest crystal on UpperChest); "
-                           "ActorRig keeps *_glow emission, drive with set_glow(energy) during lf_orc_drain"},
+                 "meshes": "lf_orc_warden_glow_LOD0/1/2: small rune inlays on the back of both bracers (LowerArm); "
+                           "faint at rest, the intro pulses them with set_glow() during lf_orc_drain"},
         "paintedLightMix": SP.PAINTED_LIGHT_MIX,
         "shading": "albedo * mix(1, lambert(sun), paintedLightMix): the atlas carries the painted light",
         "textures": {f"{ID}_color.jpg": SP.TEX},
         "bounds_m": {"min": [round(float(x), 3) for x in mins], "max": [round(float(x), 3) for x in maxs]},
         "clips": clip_meta,
-        "sockets": {"hand_r": gl(sk.head("PropR")), "hand_l": gl(sk.head("PropL")), "head": [abs(x) if abs(x) < 1e-9 else x for x in gl(sk.head("Head"))],
-                    "head_top": [0.0, round(float(info["J"]["HeadTop"][2]), 3), 0.0],
-                    "chest_crystal": gl(amulet), "staff_crystal_rest": gl(st["crystal"])},
+        "sockets": {"hand_r": gl(sk.head("PropR")), "hand_l": gl(sk.head("PropL")),
+                    "head": [abs(x) if abs(x) < 1e-9 else x for x in gl(sk.head("Head"))],
+                    "head_top": [0.0, round(float(info["J"]["HeadTop"][2]), 3), 0.0], "horn_mouth": gl(horn),
+                    "rune_l": gl(runes["l"][0]), "rune_r": gl(runes["r"][0])},
         "socketBones": {"hand_r": {"bone": "PropR", "offset": [0, 0, 0]},
                         "hand_l": {"bone": "PropL", "offset": [0, 0, 0]},
                         "head": {"bone": "Head", "offset": [0, 0, 0]},
-                        "staff_crystal": {"bone": "PropR", "offset": [round(float(x), 4) for x in crystal_local[:3]],
-                                          "note": "bone-local offset (metres) of the staff crystal centre; the staff "
-                                                  "is rigid on PropR in every clip"},
-                        "staff_tip": {"bone": "PropR", "offset": [round(float(x), 4) for x in top_local[:3]]},
-                        "chest_crystal": {"bone": "UpperChest",
-                                          "offset": [round(float(x), 4) for x in amulet_local[:3]]}},
-        "staff": {"length_m": SP.STAFF["length"], "gripFromBottom_m": SP.STAFF["grip_from_bottom"],
-                  "bone": "PropR", "note": "held in the right fist; lf_orc_order_point hands it to the left fist "
-                                           "(PropR keyed in world space meanwhile) and back"},
+                        "horn_mouth": {"bone": "Hips", "offset": [round(float(x), 4) for x in horn_local[:3]]},
+                        "rune_l": {"bone": "LeftLowerArm", "offset": [round(float(x), 4) for x in runes["l"][1][:3]]},
+                        "rune_r": {"bone": "RightLowerArm", "offset": [round(float(x), 4) for x in runes["r"][1][:3]]}},
         "variants": {},
         "coordinateConvention": {"up": "+Y", "forward": "+Z", "unit": "metre",
                                  "note": "Blender -Y forward exported to glTF +Z; feet on y=0, root at the origin; "
                                          "bounds_m in Blender axes (as the v2 humans)"},
-        "notes": "Orc captor of a forest cage (drains strength from caged people through the bars). Rest stance is "
-                 "hunched (neck/head forward). Same skeleton as lf_squad_captain: human clips play on him, but their "
-                 "Hips translation keys are the human hip height (0.89 m vs 1.06 m), so retarget positions or use "
-                 "the orc clips. Turn clips: yaw the node by rootYawDeg along smoothstep(t/seconds).",
+        "notes": "Vargash, the orc warden of the birch-clearing cage, modelled after the owner's painting (also his "
+                 "dialogue portrait). Idle / talk / look / turns keep his right hand on the drinking horn at the right "
+                 "hip. Same skeleton as lf_squad_captain: human clips play on him, but their Hips translation keys are "
+                 "the human hip height (0.89 m vs 1.06 m), so retarget positions or use the orc clips. Turn clips: yaw "
+                 "the node by rootYawDeg along smoothstep(t/seconds). Surface lf_orc_warden_hair_cards (LOD0/LOD1) is "
+                 "alpha-tested strand cards (alphaMode MASK 0.5, double-sided: pelt edge / ruff, wet hair strands, "
+                 "goatee) - the painted override keeps the cutout (ForestKit CUTOUT_SHADER).",
     }
     core.write_json(paths.runtime(SP.GROUP, f"{ID}.meta.json"), meta)
     return meta
@@ -325,6 +334,46 @@ def set_frame(arm, clip, frame):
     if act is not None and act.slots:
         arm.animation_data.action_slot = act.slots[0]
     bpy.context.scene.frame_set(int(frame))
+
+
+# landmarks for the painting-camera fit (orc_godot_qa proof): rest-space anchors on LOD0 and their pixel in the
+# owner's painting (1122 x 1402); the anchors are posed with lf_orc_idle frame 0 before the fit
+PAINT_LM = [("piece_mean:buckle", (663.0, 866.0)), ("piece_mean:belt_ring", (625.0, 942.0)),
+            ("piece_mean:horn_band", (402.0, 1062.0)), ("piece_min_z:horn", (613.0, 1319.0)),
+            ("piece_mean:hand_Right", (455.0, 954.0)), ("piece_mean:hand_Left", (987.0, 1234.0)),
+            ("head:-0.040,-0.111,-0.005", (617.0, 155.0)), ("head:0.040,-0.111,-0.005", (692.0, 182.0)),
+            ("head:0.000,-0.179,-0.050", (655.0, 195.0)), ("head:0.000,-0.172,-0.099", (655.0, 237.0)),
+            ("piece_max_z:tusk_r", (622.0, 200.0)), ("piece_max_z:tusk_l", (705.0, 227.0)),
+            ("head:0.000,-0.122,0.018", (655.0, 145.0)), ("head:0.000,-0.170,-0.140", (660.0, 280.0)),
+            ("head:-0.216,0.122,0.118", (452.0, 120.0))]
+
+
+def posed_landmarks(arm, lo0, info):
+    """Rest anchors -> nearest LOD0 vertices -> their positions in lf_orc_idle frame 0 (Blender world)."""
+    me = lo0.data
+    V = np.array([v.co[:] for v in me.vertices])
+    pid = np.zeros(len(me.polygons), np.int32)
+    me.attributes["pid"].data.foreach_get("value", pid)
+    names = info["pieces"]
+    out = []
+    for key, px in PAINT_LM:
+        kind, arg = key.split(":")
+        if kind == "head":
+            target = G.H(tuple(float(t) for t in arg.split(",")))
+        else:
+            k = names.index(arg)
+            vids = sorted({vi for f in np.nonzero(pid == k)[0] for vi in me.polygons[f].vertices})
+            P = V[vids]
+            target = (P.mean(0) if kind == "piece_mean" else
+                      (P[np.argmin(P[:, 2])] if kind == "piece_min_z" else P[np.argmax(P[:, 2])]))
+        out.append((int(np.argmin(np.linalg.norm(V - target, axis=1))), px))
+    set_frame(arm, "lf_orc_idle", 0)
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = lo0.evaluated_get(dg)
+    em = ev.to_mesh()
+    Pv = np.array([(lo0.matrix_world @ em.vertices[i].co)[:] for i, _ in out])
+    ev.to_mesh_clear()
+    return [dict(world=[float(c) for c in p], px=list(px)) for p, (_, px) in zip(Pv, out)]
 
 
 def qa_posed(arm, lods, info, ITER, jpg):
@@ -356,11 +405,12 @@ def qa_posed(arm, lods, info, ITER, jpg):
         for o in objs:
             o.hide_render = kk != 0
     OQ.sheet(tiles, labels, q("lods"), f"{ID} iter{ITER:02d} LOD0 / LOD1 / LOD2 (idle frame 0)")
-    st = info["staff"]
-    OQ.detail(q("staff_hand"), f"{ID} iter{ITER:02d} staff + right fist (idle)",
-              center=tuple(np.array([-0.50, -0.31, 1.25])), ortho=0.9, up=0.2)
+    hc = np.asarray(info["horn_top"], float) + np.array([0.0, 0.0, -0.10])
+    OQ.detail(q("horn_hand"), f"{ID} iter{ITER:02d} right hand on the drinking horn (idle)", center=tuple(hc),
+              ortho=0.75, up=0.25, views=((0, "front"), (-40, "3/4 right"), (40, "3/4 left")))
     for clip, fr, lab in (("lf_orc_drain", 57, "drain_peak"), ("lf_orc_roar", 26, "roar"),
-                          ("lf_orc_order_point", 40, "point"), ("lf_orc_order_point_left", 40, "point_left")):
+                          ("lf_orc_order_point", 45, "point"), ("lf_orc_order_point_left", 45, "point_left"),
+                          ("lf_orc_walk", 9, "walk")):
         set_frame(arm, clip, fr)
         OQ.turnaround(q(f"pose_{lab}"), f"{ID} iter{ITER:02d} {clip} frame {fr}",
                       views=((0, "front"), (45, "3/4 left"), (-45, "3/4 right"), (90, "side")), samples=8,

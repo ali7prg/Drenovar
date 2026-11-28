@@ -12,6 +12,7 @@ import numpy as np
 import hv2_blender as HBL
 import hv2_drape as HD
 import hv2_rig as HR
+import orc_gear as OG
 import orc_geo as G
 import orc_tex as OT
 import spec_lf_orc_warden as SP
@@ -75,10 +76,11 @@ def piece_object(p, body_ref, pid, slots):
         W = G.transfer(p.V, *body_ref)
     HR.groups_from_dicts(ob, W)
     set_aux(ob, np.zeros((len(p.V), 2)) if p.aux is None else p.aux)
-    if p.solid is None:
+    if p.solid is None and not getattr(p, "oriented", False):
         outward_normals(ob)
     if p.decimate and core.tri_count(ob) > p.decimate:
         HBL.decimate(ob, p.decimate)
+        ob.data.validate()          # collapsing thin shells (hair, beard) can leave back-to-back duplicate faces
     uvw = None
     if p.solid:
         HBL.solidify(ob, p.solid, offset=-1.0)
@@ -116,20 +118,16 @@ def build(log=log):
     log("body MC", len(bv), "verts", len(bf), "tris")
     body = HBL.obj_from(f"{SP.ID}_body", bv, bf)
     o, s = G.head_frame()
-    hem_pts = SP.MANTLE["hem"]
 
     def prot(vv):
         q = (vv - o) / s
-        head = (vv[:, 2] > 1.80) & (np.abs(q[:, 0]) < 0.25)
+        head = (vv[:, 2] > 1.84) & (np.abs(q[:, 0]) < 0.25)
         face = head & (q[:, 2] > -0.21) & (q[:, 2] < 0.08) & (q[:, 1] < -0.03) & (np.abs(q[:, 0]) < 0.125)
         ears = head & (np.abs(q[:, 0]) > 0.085) & (q[:, 2] > -0.08) & (q[:, 2] < 0.11)
-        phi = np.degrees(np.abs(np.arctan2(vv[:, 0], -(vv[:, 1] - 0.03))))
-        hem = np.interp(phi, [a for a, _ in hem_pts], [b for _, b in hem_pts])
-        under_mantle = (vv[:, 2] > hem + 0.06) & (vv[:, 2] < 1.80) & (np.abs(vv[:, 0]) < 0.30)
-        under_kilt = (vv[:, 2] > 0.74) & (vv[:, 2] < 1.10) & (np.abs(vv[:, 0]) < 0.30)
-        w = np.full(len(vv), 0.30)
-        w[under_mantle | under_kilt] = 0.0
-        w[head] = 0.70
+        under_armour = (vv[:, 2] > 0.66) & (vv[:, 2] < 1.80) & (np.abs(vv[:, 0]) < 0.34)
+        w = np.full(len(vv), 0.25)
+        w[under_armour] = 0.0
+        w[head] = 0.75
         w[face | ears] = 1.0
         return w
     HBL.decimate(body, 30000)
@@ -154,50 +152,42 @@ def build(log=log):
         objs.append(piece_object(p, body_ref, len(piece_names), slots))
         piece_names.append(p.name)
         hand_bones[S_] = bones
-    # ---- support table (no arms) for garments
+    # ---- support table (torso + legs, no arms) for armour rows / skirt / belt; envelope for cloak + braids
     sup = G.support_field(J, prof)
     T = HD.BodyTable(sup, 0.0, 0.035, 0.05, 1.90, dz=0.01)
-    log("body table ready")
+    env = OG.envelope_field(J, prof)
+    log("support / envelope tables ready")
     pieces = []
-    mv, mf = G.mantle(fld)
-    log("mantle MC", len(mf))
-
-    def mantle_w(V):
-        W = G.transfer(V, *body_ref)
-        out = []
-        for p, w in zip(V, W):
-            c = float(np.clip((1.64 - p[2]) / 0.20, 0, 1) * np.clip((p[1] - 0.05) / 0.08, 0, 1))
-            c2 = float(np.clip((1.52 - p[2]) / 0.10, 0, 1))
-            if c > 0:
-                w = {k: v * (1 - 0.7 * c) for k, v in w.items()}
-                w["Cloak1"] = w.get("Cloak1", 0) + 0.7 * c * (1 - c2)
-                w["Cloak2"] = w.get("Cloak2", 0) + 0.7 * c * c2
-            out.append(w)
-        return out
-    pieces.append(G.Piece("mantle", mv, mf, "fur", mantle_w, decimate=SP.MANTLE["tris"]))
-    hv, hf = G.topknot(fld)
-    log("hair MC", len(hf))
-    pieces.append(G.Piece("hair", hv, hf, "hair", G.hair_weights, decimate=780))
-    pieces += G.tusks()
-    pieces += G.pauldron(J)
-    hp, ring_c = G.harness(fld)
+    hv, hf = OG.hair(fld)
+    pieces.append(G.Piece("hair", hv, hf, "hair", [{"Head": 1.0}] * len(hv), decimate=880))
+    bv_, bf_ = OG.beard(fld)
+    pieces.append(G.Piece("beard", bv_, bf_, "beard", [{"Head": 1.0}] * len(bv_), decimate=540))
+    log("hair MC", len(hf), "beard MC", len(bf_))
+    pieces += OG.braids(OG.envelope_field(J, prof, shoulders=False))
+    pieces += OG.tusks()
+    pieces += OG.eyes()
+    pieces += OG.ear_rings()
+    pieces += OG.cuirass(T, body_ref)
+    pieces += OG.spaulders(J)
+    pieces += OG.baldric(T, body_ref)
+    pieces += OG.arm_bands(fld, J, hand_bones)
+    pieces += OG.skirt(T)
+    pieces += OG.belt(sup, T)
+    hp, horn_top = OG.horn(T)
     pieces += hp
-    pieces += G.belt(sup, T)
-    pieces += G.trinkets(T)
-    pieces += G.kilt(T)
-    pieces += G.wraps(fld, J)
-    sp_pieces, staff_info = G.staff(hand_bones)
-    pieces += sp_pieces
+    cp, Tc = OG.cloak(env)
+    pieces += cp
     for p in pieces:
         objs.append(piece_object(p, body_ref, len(piece_names), slots))
         piece_names.append(p.name)
     budget_pass(objs, piece_names, body, prot)
     cen = np.array([p.center[:] for p in body.data.polygons])
     finish_faces(body, list(G.label_of(cen, parts)), 0, slots)
-    ginfo = dict(skirt_top=SP.KILT["z_top"], skirt_hem=0.60, cloak_hem=1.40,
-                 bag=(0.17, float(T.cy - T.hull(np.array([1.02]), np.array([0.5]))[0]) - 0.06, 1.02))
-    info = dict(J=J, T=T, hand_bones=hand_bones, staff=staff_info, ring=ring_c, pieces=piece_names, ginfo=ginfo,
-                body_ref=body_ref, parts=parts, prof=prof)
+    ginfo = dict(skirt_top=SP.SKIRT[0]["z_top"], skirt_hem=SP.SKIRT[-1]["hem"], cloak_hem=SP.CLOAK["hem"],
+                 bag=tuple(float(x) for x in horn_top - np.array([0.0, 0.0, 0.05])))
+    runes = {("Left" if p.name.endswith("_l") else "Right"): p.V.mean(0) for p in pieces if p.name.startswith("rune_")}
+    info = dict(J=J, T=T, hand_bones=hand_bones, horn_top=horn_top, runes=runes, pieces=piece_names, ginfo=ginfo,
+                body_ref=body_ref, parts=parts, prof=prof, cloak=dict(OG.LAST_CLOAK))
     return objs, info
 
 
@@ -207,12 +197,7 @@ def budget_pass(objs, names, body, prot):
     limit = int(SP.BUDGET[0] * 0.985)
     others = sum(core.tri_count(o) for o in objs if o is not body)
     target = limit - others
-    if target < 5600:
-        m = next(o for o in objs if o.name.endswith("_mantle"))
-        n = core.tri_count(m)
-        HBL.decimate(m, max(1300, n - (5600 - target)), stage=10 ** 9)
-        others = sum(core.tri_count(o) for o in objs if o is not body)
-        target = limit - others
+    target = min(target, 7000)          # most of the body is under the armour
     HBL.decimate(body, int(target), protect=prot, factor=4.0, stage=10 ** 9)
     total = sum(core.tri_count(o) for o in objs)
     rows = sorted(((core.tri_count(o), o.name.replace(SP.ID + "_", "")) for o in objs), reverse=True)
@@ -221,9 +206,9 @@ def budget_pass(objs, names, body, prot):
 
 # --------------------------------------------------------------------------- join + UV
 
-UV_SCALE = {"skin": 1.0, "eye": 1.6, "tusk": 1.3, "hair": 0.85, "fur": 0.80, "leather": 1.0, "boot": 0.9,
-            "cloth_dark": 0.8, "cloth_red": 1.0, "linen": 0.85, "iron": 1.0, "bone": 1.1, "staff_bone": 0.8,
-            "staff_iron": 0.8, "staff_leather": 0.8, "crystal": 0.6}
+UV_SCALE = {"skin": 1.15, "eye": 1.6, "tusk": 1.3, "hair": 0.9, "beard": 1.1, "fur": 0.75, "leather": 1.0,
+            "lamellar": 1.15, "bronze": 1.2, "iron": 1.0, "horn": 1.2, "boot": 0.8, "cloth_dark": 0.55,
+            "cloth_red": 1.0, "rune": 0.8, "gambeson": 1.3}
 
 
 def join(objs):
@@ -280,7 +265,7 @@ def uv_layout(lo):
     uvw = HBL.face_attr_get(lo, "uvw")
     uvw = np.where(uvw <= 0, 1000, uvw)          # objects without the attribute (the body) join as 0
     fac = np.array([UV_SCALE[OT.CLASSES[c]] for c in cls]) * uvw / 1000.0
-    head = (cen[:, 2] > 1.80) & (np.abs(q[:, 0]) < 0.20) & (cls == OT.CID["skin"])
+    head = (cen[:, 2] > 1.84) & (np.abs(q[:, 0]) < 0.22) & (cls == OT.CID["skin"])
     face = head & (q[:, 1] < -0.04) & (q[:, 2] > -0.22) & (q[:, 2] < 0.08)
     fac = np.where(head, 1.45, fac)
     fac = np.where(face, 2.2, fac)
@@ -384,7 +369,27 @@ def paint_atlas(lo, info, ao_img):
     img = np.zeros((size, size, 3))
     img[yy, xx] = col
     img = texproj.dilate_margin(img, T.valid, 8)
+    write_class_mask(size, yy, xx, P, cls, T.valid)
     return img
+
+
+def write_class_mask(size, yy, xx, P, cls, valid):
+    """QA only (orc_godot_qa face measurement): the atlas layout coloured by class - head skin red, eyes green,
+    tusks blue, everything else dark grey."""
+    from PIL import Image
+    o, s = G.head_frame()
+    q = (P - o) / s
+    m = np.full((size, size, 3), 40, np.uint8)
+    lab = np.full((len(P), 3), 40, np.uint8)
+    head = (cls == OT.CID["skin"]) & (P[:, 2] > 1.80) & (np.abs(q[:, 0]) < 0.105)
+    lab[head] = (255, 0, 0)
+    lab[cls == OT.CID["eye"]] = (0, 255, 0)
+    lab[cls == OT.CID["tusk"]] = (0, 0, 255)
+    m[yy, xx] = lab
+    m = texproj.dilate_margin(m.astype(np.float32) / 255.0, valid, 8)
+    out = os.path.join(paths.QA, "compare", SP.ID, "godot", "class_mask.png")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    Image.fromarray((np.clip(m, 0, 1) * 255 + 0.5).astype(np.uint8)).save(out)
 
 
 def paint_context(info):
@@ -397,17 +402,28 @@ def paint_context(info):
         tips[S] = [(hb[f"_{f}tip"], -n) for f in ("Index", "Middle", "Ring", "Pinky")]
         tips[S].append((hb[f"{S}Thumb2"][1], -n))
         knuckles[S] = [hb[f"{S}{f}1"][0] for f in ("Index", "Middle", "Ring", "Pinky")]
-    hem_pts = SP.MANTLE["hem"]
+    # scars, as painted - face ones as (x, z) polylines in the head frame, projected onto the front of the face: the
+    # long diagonal one from the top of the forehead across his right brow and down the cheek, one across the nose
+    # bridge, a short one on the left forehead
+    face_scars = [[(0.024, 0.112), (-0.020, 0.052), (-0.050, 0.020), (-0.072, -0.036), (-0.088, -0.084)],
+                  [(0.034, 0.018), (0.000, -0.010), (-0.038, -0.032)],
+                  [(0.054, 0.096), (0.032, 0.054)]]
+    scars2d = [(np.array(a), np.array(b)) for pl in face_scars for a, b in zip(pl[:-1], pl[1:])]
+    scars = [(np.array([0.30, -0.06, 0.93]), np.array([0.36, -0.02, 0.86]))]
+    return dict(J=J, head_o=o, head_s=s, tips=tips, knuckles=knuckles, pieces=info["pieces"], scars=scars,
+                scars2d=scars2d)
 
-    def hem_fn(P):
-        phi = np.degrees(np.abs(np.arctan2(P[:, 0], -(P[:, 1] - 0.03))))
-        return np.interp(phi, [a for a, _ in hem_pts], [b for _, b in hem_pts])
-    scars = [(np.array([0.06, -0.215, 1.56]), np.array([0.20, -0.175, 1.43])),
-             (np.array([0.36, -0.06, 1.52]), np.array([0.40, -0.02, 1.42])),
-             (G.H((-0.070, -0.100, 0.040)), G.H((-0.030, -0.125, -0.030))),
-             (np.array([-0.08, -0.22, 1.30]), np.array([-0.02, -0.23, 1.25]))]
-    return dict(J=J, head_o=o, head_s=s, tips=tips, knuckles=knuckles, bun=G.H((0.0, 0.082, 0.168)),
-                braid=G.braid_path(), hem_fn=hem_fn, pieces=info["pieces"], scars=scars)
+
+def add_cards(lo0, info):
+    """Strand-card atlas (alpha) + the cards, joined into LOD0 after the main atlas is painted."""
+    from PIL import Image
+    import orc_cards as OCd
+    rgba = OT.card_atlas()
+    Image.fromarray((np.clip(rgba, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(cards_path())
+    ob, n = OCd.build(lo0, info, slot_materials())
+    lo = core.join([lo0, ob], name=f"{SP.ID}_LOD0")
+    log("cards", n, "->", core.tri_count(lo), "tris")
+    return lo
 
 
 def save_atlas(img):
@@ -421,10 +437,20 @@ def save_atlas(img):
 
 # --------------------------------------------------------------------------- materials
 
+def cards_path():
+    return paths.texture_master(SP.GROUP, f"{SP.ID}_hair_cards.png")
+
+
 def qa_materials(img_path):
     img = core.load_image(img_path)
     mats = []
     for m in SP.MATERIALS:
+        if m == "hair_cards":
+            cimg = core.load_image(cards_path())
+            cimg.alpha_mode = "STRAIGHT"
+            mats.append(HBL.painted_material(f"{SP.ID}_{m}_qa", cimg, k=SP.PAINTED_LIGHT_MIX, light=SP.LIGHT,
+                                             alpha_clip=0.5))
+            continue
         if m == "glow":
             mt = HBL.painted_material(f"{SP.ID}_{m}_qa", img, k=0.0, light=SP.LIGHT)
             em = next(n for n in mt.node_tree.nodes if n.type == "EMISSION")
@@ -439,6 +465,15 @@ def export_materials(img_path):
     img = core.load_image(img_path)
     mats = []
     for m in SP.MATERIALS:
+        if m == "hair_cards":
+            cimg = core.load_image(cards_path())
+            cimg.alpha_mode = "STRAIGHT"
+            mt = core.material(f"{SP.ID}_hair_cards", base_tex=cimg, rough=SP.ROUGH[m], alpha_clip=0.5,
+                               double_sided=True)
+            bsdf = next(n for n in mt.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+            bsdf.inputs["Specular IOR Level"].default_value = 0.0
+            mats.append(mt)
+            continue
         if m == "glow":
             mt = core.material(f"{SP.ID}_glow", base_tex=img, rough=SP.ROUGH[m], emission=(*SP.GLOW["color"], 1.0),
                                emission_strength=SP.GLOW["strength"])

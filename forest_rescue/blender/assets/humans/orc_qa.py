@@ -1,5 +1,5 @@
 """Blender QA renders for lf_orc_warden: turnarounds (painted look = the game's albedo x mix(1, lambert,
-paintedLightMix) model, and clay), face close-ups, staff / hand close-up, pose sheets."""
+paintedLightMix) model, and clay), face close-ups, horn / hand close-up, pose sheets."""
 import math
 
 import bpy

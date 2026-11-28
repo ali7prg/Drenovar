@@ -3,13 +3,17 @@
     python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/humans/build_lf_orc_warden.py \
         [--stage geo|full] [--iter N] [--novideo]
 
-geo : authored SDF body + garments/gear/staff (orc_geo), skinned pieces, UV atlas, Cycles AO bake, painted
-      2048 atlas (orc_tex), QA stills in forest_rescue/qa/compare/lf_orc_warden/iterNN_*.png
+geo : authored SDF body + head (orc_geo), hair / plaits / beard / separate-plate lamellar / pauldrons / belt / horn /
+      fur pelt (orc_gear), skinned pieces, UV atlas, Cycles AO bake, painted 2048 atlas (orc_tex) with fine detail
+      taken from the owner's painting (orc_paintref), then alpha-tested strand cards (orc_cards, own atlas
+      lf_orc_warden_hair_cards.png); QA stills in forest_rescue/qa/compare/lf_orc_warden/iterNN_*.png
 rig : resume `full` from the cached pre-rig scene of the last geo/full run (clip iteration only)
 full: geo + shared `human_shared` rig (hv2_rig), 10 clips (orc_clips), LOD1/LOD2, GLB + meta.json in
       godot/project/assets/forest_rescue/humans/, .blend master, clip videos + contact sheets.
 
-No reference art exists for this character: no reference projection / IoU compare (see REPORT.md).
+Look: the owner's painting forest_rescue/qa/references/story/lf_orc_warden_reference.png (also the dialogue
+portrait); it is a low 3/4 painting, so it is matched by eye (orc_godot_qa.py proof puts Godot renders next to
+it), not by a silhouette projection.
 """
 import os
 import sys
@@ -70,6 +74,7 @@ def main():
     img = OB.paint_atlas(lo0, info, ao)
     master, jpg = OB.save_atlas(img)
     OB.log("atlas", master)
+    lo0 = OB.add_cards(lo0, info)
     qmats = OB.qa_materials(master)
     OB.assign(lo0, qmats)
 

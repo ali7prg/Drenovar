@@ -4,6 +4,7 @@ extends SceneTree
 ##   DRENOVAR_SERVER_ROOT=<server checkout with the patch> DRENOVAR_QA_PORT=8800 DRENOVAR_QA_ADVENTURE=1 \
 ##     DRENOVAR_QA_CONDITIONAL=1 DRENOVAR_QA_HALL=1 node godot/tools/qa-v6-1022-server.mjs
 ##   godot --headless --path godot/project -s qa_story_flow.gd -- --server=http://127.0.0.1:8800 [--shots=<dir>]
+##     [--size=2532x1170: the window, e.g. iPhone 12 landscape, for the shots]
 ## A new settlement: the intro starts by itself and Skip ends it (seen once); the flag shows chapter I's
 ## first goal; tapping the town hall completes it; Claim pays once although pressed twice; a claim whose
 ## answer is lost is retried with the same key and pays once; hall II plays the villagers' talk once and
@@ -16,6 +17,7 @@ var checks := 0
 var failures: Array[String] = []
 var server := "http://127.0.0.1:8800"
 var shots_dir := ""
+var view_size := Vector2i(1366, 630)
 
 func check(value: bool, detail: String) -> void:
 	checks += 1
@@ -29,6 +31,9 @@ func _initialize() -> void:
 			server = arg.trim_prefix("--server=")
 		elif arg.begins_with("--shots="):
 			shots_dir = arg.trim_prefix("--shots=")
+		elif arg.begins_with("--size="):
+			var wh := arg.trim_prefix("--size=").split("x")
+			view_size = Vector2i(int(wh[0]), int(wh[1]))
 	call_deferred("run")
 
 func frames(count: int) -> void:
@@ -81,7 +86,7 @@ func find_button(node: Node, button_name: String) -> Button:
 	return null
 
 func run() -> void:
-	root.size = Vector2i(1366, 630)
+	root.size = view_size
 	await http("/test/story-reset")
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
@@ -92,7 +97,8 @@ func run() -> void:
 	check(await wait_state(func() -> bool: return not flow.story.is_empty()), "the server projects state.v6.story")
 	check(int(flow.story.get("hall", 0)) == 1, "a new settlement starts at Town Hall I")
 	# ---- the intro: by itself once the forest layer is ready, Skip ends it, seen once on the server
-	deadline = Time.get_ticks_msec() + 600000
+	# (the forest layer loads slowly under software rendering at phone size: a generous wait)
+	deadline = Time.get_ticks_msec() + 1800000
 	while (flow.intro == null or not is_instance_valid(flow.intro)) and Time.get_ticks_msec() < deadline:
 		await process_frame
 	check(flow.intro != null and is_instance_valid(flow.intro), "the intro starts by itself for the new settlement")

@@ -425,7 +425,7 @@ func build_journal() -> void:
 	oak.pill = "%d of %d rewards" % [claimed_all, total_all]
 	oak.lines = [["Chapter", ROMAN[clampi(int(chapter_now.get("hall", story.get("hall", 1))), 1, 5) - 1], null],
 		["Now", String(current.get("title", "—")), null]]
-	oak.note = "Rewards wait here until you claim them, even after the town hall grows."
+	oak.note = "Rewards wait until you claim them."
 	ui.v6_panels.menu_view.oak_column(oak, 0.3)
 	if not last_gain.is_empty():
 		var gain := UiKit.label(body, last_gain, 18, UiKit.GOOD)

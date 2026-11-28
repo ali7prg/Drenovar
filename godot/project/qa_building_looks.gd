@@ -74,7 +74,8 @@ func snapshot() -> Dictionary:
 	return out
 
 func verify(snap: Dictionary, level: int, tag: String) -> void:
-	check(snap.size() == PLACED.size(), "%s: %d of %d buildings have a marker" % [tag, snap.size(), PLACED.size()])
+	var unmarked := PLACED.filter(func(entry): return not snap.has("building-" + entry[0])).map(func(entry): return entry[0])
+	check(snap.size() == PLACED.size(), "%s: %d of %d buildings have a marker (none: %s)" % [tag, snap.size(), PLACED.size(), ", ".join(unmarked)])
 	for entry in PLACED:
 		var id: String = "building-" + entry[0]
 		var s: Dictionary = snap.get(id, {})
@@ -96,6 +97,11 @@ func run() -> void:
 	while game.scene_loading or not is_instance_valid(game.stage):
 		await process_frame
 	game.set_process(false)
+	# The demo state carries no economy_version: off loopback accept() refuses it as an older server's
+	# (the V6 guard), so nothing of this state was presented. Offline, as the other demo-state suites.
+	game.loopback = true
+	# A signed-out first launch opens «Аккаунт»; the name plates are not drawn under a window.
+	game.close_modal()
 	if not restart:
 		var first := {}
 		var time := 1.8e12

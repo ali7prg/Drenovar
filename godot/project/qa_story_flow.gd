@@ -209,6 +209,25 @@ func run() -> void:
 	flow.open_journal()
 	await frames(10)
 	await shot("06_journal_hall5")
+	# ---- the menu replays the intro for any settlement and leaves the story as it was
+	game.close_modal()
+	await frames(5)
+	var scenes_before: Dictionary = (flow.story.get("scenes", {}) as Dictionary).duplicate(true)
+	game.v6_panels.menu_view.open()
+	await frames(10)
+	var about: Node = game.modal_body.find_child("MenuAbout", true, false)
+	var replay_tile: Button = about.find_child("Tile_book", false, false) as Button if about != null else null
+	check(replay_tile != null, "the menu has «Вступление» under «Сведения»")
+	if replay_tile != null:
+		replay_tile.pressed.emit()
+		await frames(10)
+		check(flow.intro != null and is_instance_valid(flow.intro) and not game.modal.visible, "«Вступление» closes the menu and plays the intro")
+		if flow.intro != null and is_instance_valid(flow.intro):
+			await frames(30)
+			flow.intro.skip_button.pressed.emit()
+			await frames(10)
+		check(flow.intro == null and game.hud.visible, "the replayed intro ends back on the settlement")
+		check(flow.story.get("scenes", {}) == scenes_before and int(flow.story.get("hall", 0)) == 5, "the replay changes no story state")
 	print("STORY_QA %d checks, %d failures" % [checks, failures.size()])
 	for failure in failures:
 		print("STORY_QA failure: ", failure)

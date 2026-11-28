@@ -199,6 +199,8 @@ func open() -> void:
 	var forest = ui.forest_game
 	if forest != null and forest.client.available(): # FOREST_RESCUE hook: journal entry
 		tile(about, str(forest.content.text("title")), "kit_emb_tree", forest.open_journal)
+	if city and ui.story_flow != null: # STORY hook: the intro again from the menu (never marks it seen)
+		tile(about, "Вступление", "kit_emb_book", close_then(ui.story_flow.play_intro.bind(true)))
 	tile(about, "Звук и музыка", "kit_emb_bell", sound_settings)
 	tile(about, "Плавность на устройстве", "kit_emb_gauge", ui.show_performance)
 	tile(about, "О приложении", "kit_emb_info", ui.show_application)

@@ -184,6 +184,14 @@ func run() -> void:
 	check(goal("ch3_find").get("state", "") == "active", "the intro itself completed no forest goal")
 	flow.open_journal()
 	await frames(10)
+	var focus: Control = flow.current_card
+	var scroller: ScrollContainer = null
+	var up: Node = focus.get_parent() if focus != null else null
+	while up != null and scroller == null:
+		scroller = up as ScrollContainer
+		up = up.get_parent()
+	check(focus != null and scroller != null and scroller.get_global_rect().encloses(focus.get_global_rect()),
+		"the journal opens on the current goal (%s), below chapter I" % (focus.name if focus != null else "none"))
 	await shot("05_journal_hall3")
 	game.close_modal()
 	check(await game.command({"kind": "story72", "action": "claim", "goalId": "ch2_hall"}), "the chapter II reward is claimed later")

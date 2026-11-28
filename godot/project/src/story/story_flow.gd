@@ -39,6 +39,8 @@ var visit_sent := false
 var intro: Node
 var talk: Node
 var journal_visible := false
+## The current goal's card in the open journal (scrolled to when the journal opens).
+var current_card: Control = null
 var hall_pointer: Control
 var pointer_time := 0.0
 var last_gain := ""
@@ -407,11 +409,34 @@ func open_journal() -> void:
 		return
 	journal_visible = true
 	build_journal()
+	focus_current_card()
+
+## Opens the journal on the goal that is next (at Town Hall III it is below chapter I's cards): the
+## card and its chapter header in view. Only on opening, so a Claim does not move the list.
+func focus_current_card() -> void:
+	var card := current_card
+	if card == null:
+		return
+	var scroll: ScrollContainer = null
+	var node: Node = card.get_parent()
+	while node != null and scroll == null:
+		scroll = node as ScrollContainer
+		node = node.get_parent()
+	if scroll == null:
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_instance_valid(scroll) or not is_instance_valid(card) or scroll.get_child_count() == 0:
+		return
+	var content := scroll.get_child(0) as Control
+	var top := card.global_position.y - content.global_position.y
+	scroll.scroll_vertical = maxi(0, int(top - 110.0 * card.get_global_transform().get_scale().y))
 
 func build_journal() -> void:
 	ui.open_modal("Quest Journal", "full", "TOWN HALL " + ROMAN[clampi(int(story.get("hall", 1)), 1, 5) - 1])
 	var body: Container = ui.modal_body
 	var current := current_goal()
+	current_card = null
 	var claimed_all := 0
 	var total_all := 0
 	for chapter: Dictionary in story.get("chapters", []):
@@ -451,7 +476,11 @@ func build_journal() -> void:
 			body.add_child(lock)
 			continue
 		for goal: Dictionary in chapter.get("goals", []):
-			body.add_child(goal_card(goal, goal.get("id") == current.get("id")))
+			var is_current: bool = goal.get("id") == current.get("id")
+			var card := goal_card(goal, is_current)
+			body.add_child(card)
+			if is_current:
+				current_card = card
 	var footer: Container = ui.modal_footer
 	if footer != null:
 		footer.show()

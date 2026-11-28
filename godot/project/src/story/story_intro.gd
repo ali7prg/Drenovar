@@ -780,9 +780,9 @@ func script_timeline() -> void:
 	cam(35.4, "danko", 15.0)
 	# ----- beat 3: the chase -----
 	var trail: Array = trail_points("lf_site_01", "lf_mark_ruined_arch", Vector2(-75.6, -8.6), ARCH)
-	var hide_spot := RUIN + Vector2(2.6, 2.6)
+	var hide_spot := RUIN + Vector2(1.6, 3.5)    # at the ruin's south-east foot: in view of the ruin shot
 	at(35.4, func() -> void:
-		walk("danko", trail + [ARCH + Vector2(3.6, 3.0), RUIN + Vector2(3.6, 0.2), hide_spot], 3.6, ["lf_story_run"], ["lf_story_hide"], deg_to_rad(-135.0))
+		walk("danko", trail + [ARCH + Vector2(3.6, 3.0), RUIN + Vector2(3.6, 0.2), hide_spot], 3.6, ["lf_story_run"], ["lf_story_hide"], deg_to_rad(-150.0))
 		show_actor("wolf", Vector2(-79.4, -13.0), 150.0, ["stalk"])
 		show_actor("tenerys", Vector2(-88.5, -3.0), 120.0, ["idle"]))
 	at(36.3, func() -> void:
@@ -797,18 +797,25 @@ func script_timeline() -> void:
 		walk("tenerys", [Vector2(-85.0, 5.0), Vector2(-79.5, 13.5), RUIN + Vector2(-4.2, -3.6), RUIN + Vector2(-5.0, 1.5), Vector2(-82.0, 38.0)], 5.6, ["run"], []))
 	cam(41.5, Vector3(-75.0, 0, 8.0), 36.0)    # the one top shot with all three
 	at(42.6, func() -> void: sfx(AUDIO + "sfx/forest/howl_0.ogg", -6.0))
-	cam(45.6, p3(RUIN + Vector2(0.6, 0.6)), 15.0)
+	# Cut to the far side of the ruin (camera from the west-south-west): Danko pressed to its wall on
+	# the right, in clear view, and the beast coming past it on the left. From the city side a tree
+	# in front of the ruin hid him.
+	const RUIN_YAW := -60.0
+	cam(44.66, Vector3(-75.0, 0, 8.0), 36.0)
+	cam(44.67, p3(RUIN + Vector2(0.4, -0.2)), 11.5, Vector3.ZERO, RUIN_YAW)
+	cam(47.0, p3(RUIN + Vector2(0.3, -1.1)), 11.0, Vector3.ZERO, RUIN_YAW)
 	at(46.6, func() -> void: play("danko", ["lf_story_hide_hold"], 0.2, false))
 	at(47.2, func() -> void: play("wolf", ["run"], 0.2))
 	at(47.8, func() -> void: sfx(AUDIO + "sfx/forest/growl_2.ogg", -1.0))
-	cam(50.0, p3(RUIN + Vector2(1.6, 1.6)), 13.0)
+	cam(50.5, p3(RUIN + Vector2(-0.3, -1.6)), 10.5, Vector3.ZERO, RUIN_YAW)
+	cam(53.2, p3(hide_spot + Vector2(-1.2, -1.4)), 8.0, Vector3.ZERO, RUIN_YAW)    # in on the peek as the beast is gone
 	at(51.6, func() -> void: play("danko", ["lf_story_peek"], 0.25))
 	at(53.8, func() -> void:
 		hide_actor("wolf")
 		hide_actor("tenerys")
 		walk("danko", [hide_spot + Vector2(5.0, -4.6), Vector2(-58.0, 17.0), Vector2(-51.0, 10.5)], 3.4, ["lf_story_run"], []))
-	cam(55.4, "danko", 15.0, Vector3(2.0, 0, -2.0))
-	cam(56.25, "danko", 15.0, Vector3(2.0, 0, -2.0))    # held into the black; the town shot cuts in under it
+	cam(55.4, "danko", 13.0, Vector3.ZERO, RUIN_YAW)
+	cam(56.25, "danko", 13.0, Vector3.ZERO, RUIN_YAW)    # held into the black; the town shot cuts in under it
 	fade(55.6, 0.0)
 	fade(56.3, 1.0)
 	# ----- beat 4: home (town hall I) -----

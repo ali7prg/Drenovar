@@ -47,9 +47,8 @@ func run() -> void:
 	while is_instance_valid(intro) and intro.t < 0.0:
 		await process_frame
 	mark("intro_t0")
-	var finished := false
-	intro.finished.connect(func(_skipped: bool) -> void: finished = true)
-	while not finished:
+	# (a lambda captures locals by value, so the end is read off the intro itself)
+	while is_instance_valid(intro) and intro.running:
 		await process_frame
 	mark("intro_end")
 	for i in tail_frames:

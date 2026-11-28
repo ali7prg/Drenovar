@@ -34,6 +34,8 @@ var continue_button: Button
 var continue_caption: Label
 var hint: PanelContainer
 var hint_label: Label
+var hint_icon: Control
+var hint_emblem := "kit_emb_info"
 var toasts: VBoxContainer
 var banner: Control
 var banner_title: Label
@@ -381,15 +383,41 @@ func build_hint() -> void:
 	hint.add_theme_stylebox_override("panel", Style.hint_pill())
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hint)
-	hint_label = Style.label("", 17, Style.IVORY, false, 0)
+	# Build 1026: a bronze medallion with the eye of «осмотреть» at the left, the advice beside it in
+	# two lines at most (the long tactics of a guardian wrapped, not a screen-wide strip).
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 10)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint.add_child(line)
+	hint_icon = Control.new()
+	hint_icon.name = "HintIcon"
+	hint_icon.custom_minimum_size = Vector2(30, 30)
+	hint_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hint_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_icon.draw.connect(func():
+		var d := 30.0
+		var centre := hint_icon.size * 0.5
+		hint_icon.draw_texture_rect(UiKit.tex("kit_rail"), Rect2(centre - Vector2(d, d) * 0.5, Vector2(d, d)), false)
+		var side := d * 0.6
+		hint_icon.draw_texture_rect(UiKit.tex(hint_emblem), Rect2(centre - Vector2(side, side) * 0.5, Vector2(side, side)), false))
+	line.add_child(hint_icon)
+	hint_label = Style.label("", 16, Style.IVORY, false, 0)
 	hint_label.name = "HintLabel"
 	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint_label.max_lines_visible = 2
-	hint.add_child(hint_label)
+	hint_label.add_theme_constant_override("line_spacing", -1)
+	hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	line.add_child(hint_label)
 	hint.hide()
 
 func set_hint(value: String) -> void:
 	hint_label.text = value
+	# a guardian's tactics read as a warning (crossed swords), every other step as advice
+	var emblem := "kit_emb_sword" if game.client.battle().size() > 0 and String(game.client.battle().get("outcome", "pending")) == "pending" else "kit_emb_info"
+	if emblem != hint_emblem:
+		hint_emblem = emblem
+		hint_icon.queue_redraw()
 	hint.visible = not value.is_empty() and bar.visible
 	layout_hint()
 
@@ -828,8 +856,8 @@ func layout_hint() -> void:
 	if hint == null:
 		return
 	hint.reset_size()
-	var width := minf(640.0, bar.size.x)
-	hint_label.custom_minimum_size.x = width - 28.0
+	var width := minf(780.0, bar.size.x)
+	hint_label.custom_minimum_size.x = width - 30.0 - 40.0
 	hint.reset_size()
 	hint.position = Vector2(bar.position.x, bar.position.y - hint.get_combined_minimum_size().y - 8.0)
 

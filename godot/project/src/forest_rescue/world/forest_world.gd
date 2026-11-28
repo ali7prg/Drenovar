@@ -374,7 +374,31 @@ func _build_quarry() -> void:
 	add_child(quarry)
 	quarry.build(center, atan2(axis_v.y, axis_v.x), mine, glade, float(site.radius),
 		func(x: float, z: float) -> float: return terrain.ground_height(x, z),
-		func(x: float, z: float) -> float: return float(atlas.nearest_route(x, z, false).get("distance", 99.0)))
+		func(x: float, z: float) -> float: return float(atlas.nearest_route(x, z, false).get("distance", 99.0)),
+		glade_discs())
+
+
+## Build 1026: [[Vector2 centre, clearing radius], ...] of the twelve places. Nothing solid (quarry
+## ledges, the crane, large rocks and trunks) stands on them: the cage, the squad and the fight
+## must stay in view.
+func glade_discs() -> Array:
+	var out: Array = []
+	for entry: Dictionary in atlas.sites:
+		out.append([Vector2(float(entry.center.x), float(entry.center.z)), float(entry.radius)])
+	return out
+
+
+## Build 1026: a large understory piece (rock, trunk, limestone ledge) whose footprint reaches into a
+## place's clearing plus the fight ring is not planted.
+const GLADE_SOLID_KEEP := 2.5
+var _glade_cache: Array = []
+func _on_glade(xz: Vector2, reach: float) -> bool:
+	if _glade_cache.is_empty():
+		_glade_cache = glade_discs()
+	for disc: Array in _glade_cache:
+		if xz.distance_to(disc[0]) < float(disc[1]) + GLADE_SOLID_KEEP + reach:
+			return true
+	return false
 
 
 ## Soft ground shadows under the crowns (layout pass 3): [x, z, crown radius, crown height] for every
@@ -844,6 +868,12 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false) -> 
 			var shape := Vector3.ONE
 			if int(item[2]) == QUARRY_KIND and int(item[3]) == 2:
 				shape = QUARRY_LEDGE_SHAPE          # pass 3: terraced limestone ledges (flat lit tops, faces)
+			var kind_name: String = Rules.UNDERSTORY[clampi(int(item[2]), 0, Rules.UNDERSTORY.size() - 1)]
+			if kind_name in Rules.LARGE_UNDERSTORY and canopy.meshes.has(mesh[0]):
+				var box: AABB = (canopy.meshes[mesh[0]].lods[0] as Mesh).get_aabb()
+				var reach := maxf(maxf(absf(box.position.x), absf(box.end.x)) * shape.x, maxf(absf(box.position.z), absf(box.end.z)) * shape.z) * float(item[5])
+				if _on_glade(xz, reach):
+					continue
 			var basis := Basis(Vector3.UP, deg_to_rad(float(item[4]))).scaled(shape * float(item[5]))
 			canopy.add_instance(mesh[0], Transform3D(basis, Vector3(xz.x, y - 0.03, xz.y)))
 			count += 1

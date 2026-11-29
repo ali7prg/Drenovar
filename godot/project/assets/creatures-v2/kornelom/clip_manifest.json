@@ -1,0 +1,447 @@
+{
+ "species": "kornelom",
+ "clip_count": 11,
+ "naming": "<species>__<name>",
+ "fps": 30,
+ "semantic_states": {
+  "Idle": "idle",
+  "Walk": "walk",
+  "Run": "run",
+  "Alert": "alert",
+  "Attack": "attack_slam",
+  "Hit": "hit",
+  "Death": "death",
+  "Roar": "roar"
+ },
+ "server_events": {
+  "creature_attack": "attack_slam",
+  "shockwave": "attack_roots"
+ },
+ "clips": {
+  "idle": {
+   "name": "kornelom__idle",
+   "frames": 120,
+   "fps": 30.0,
+   "length_s": 4.0,
+   "loop": true,
+   "events": []
+  },
+  "walk": {
+   "name": "kornelom__walk",
+   "frames": 60,
+   "fps": 30.0,
+   "length_s": 2.0,
+   "loop": true,
+   "events": [
+    {
+     "event": "footstep",
+     "frame": 0,
+     "time": 0.0,
+     "foot": "root_fl"
+    },
+    {
+     "event": "footstep",
+     "frame": 4,
+     "time": 0.13333333333333333,
+     "foot": "root_l"
+    },
+    {
+     "event": "footstep",
+     "frame": 7,
+     "time": 0.23333333333333334,
+     "foot": "root_bl"
+    },
+    {
+     "event": "footstep",
+     "frame": 30,
+     "time": 1.0,
+     "foot": "root_fr"
+    },
+    {
+     "event": "footstep",
+     "frame": 34,
+     "time": 1.1333333333333333,
+     "foot": "root_r"
+    },
+    {
+     "event": "footstep",
+     "frame": 37,
+     "time": 1.2333333333333334,
+     "foot": "root_br"
+    }
+   ],
+   "speed_mps": 0.8
+  },
+  "run": {
+   "name": "kornelom__run",
+   "frames": 36,
+   "fps": 30.0,
+   "length_s": 1.2,
+   "loop": true,
+   "events": [
+    {
+     "event": "footstep",
+     "frame": 0,
+     "time": 0.0,
+     "foot": "root_fl"
+    },
+    {
+     "event": "footstep",
+     "frame": 2,
+     "time": 0.06666666666666667,
+     "foot": "root_l"
+    },
+    {
+     "event": "footstep",
+     "frame": 4,
+     "time": 0.13333333333333333,
+     "foot": "root_bl"
+    },
+    {
+     "event": "footstep",
+     "frame": 18,
+     "time": 0.6,
+     "foot": "root_fr"
+    },
+    {
+     "event": "footstep",
+     "frame": 20,
+     "time": 0.6666666666666666,
+     "foot": "root_r"
+    },
+    {
+     "event": "footstep",
+     "frame": 22,
+     "time": 0.7333333333333333,
+     "foot": "root_br"
+    }
+   ],
+   "speed_mps": 1.5
+  },
+  "alert": {
+   "name": "kornelom__alert",
+   "frames": 42,
+   "fps": 30.0,
+   "length_s": 1.4,
+   "loop": false,
+   "events": [
+    {
+     "event": "creak",
+     "frame": 6
+    }
+   ]
+  },
+  "turn_left": {
+   "name": "kornelom__turn_left",
+   "frames": 42,
+   "fps": 30.0,
+   "length_s": 1.4,
+   "loop": false,
+   "events": [],
+   "motion": {
+    "yaw_deg": 45.0,
+    "yaw": [
+     0.0,
+     0.00010225885045119925,
+     0.0007886479467801937,
+     0.0025643317794035217,
+     0.005852263915243809,
+     0.010997513888439971,
+     0.018271594091057438,
+     0.02787678666379833,
+     0.03995047038671168,
+     0.054569447569903645,
+     0.07175427094424769,
+     0.09147357055209486,
+     0.11364838063798388,
+     0.13815646653935135,
+     0.16483665157724228,
+     0.19349314394701966,
+     0.2238998636090754,
+     0.25580476917953987,
+     0.2889341848209927,
+     0.32299712713317236,
+     0.35768963204368703,
+     0.39269908169872414,
+     0.42770853135376136,
+     0.46240103626427614,
+     0.49646397857645574,
+     0.5295933942179086,
+     0.561498299788373,
+     0.5919050194504287,
+     0.6205615118202061,
+     0.6472416968580968,
+     0.6717497827594644,
+     0.6939245928453537,
+     0.7136438924532009,
+     0.7308287158275446,
+     0.7454476930107367,
+     0.7575213767336493,
+     0.7671265693063906,
+     0.774400649509008,
+     0.779545899482205,
+     0.7828338316180448,
+     0.7846095154506681,
+     0.7852959045469965,
+     0.7853981633974483
+    ]
+   }
+  },
+  "turn_right": {
+   "name": "kornelom__turn_right",
+   "frames": 42,
+   "fps": 30.0,
+   "length_s": 1.4,
+   "loop": false,
+   "events": [],
+   "motion": {
+    "yaw_deg": -45.0,
+    "yaw": [
+     -0.0,
+     -0.00010225885045119925,
+     -0.0007886479467801937,
+     -0.0025643317794035217,
+     -0.005852263915243809,
+     -0.010997513888439971,
+     -0.018271594091057438,
+     -0.02787678666379833,
+     -0.03995047038671168,
+     -0.054569447569903645,
+     -0.07175427094424769,
+     -0.09147357055209486,
+     -0.11364838063798388,
+     -0.13815646653935135,
+     -0.16483665157724228,
+     -0.19349314394701966,
+     -0.2238998636090754,
+     -0.25580476917953987,
+     -0.2889341848209927,
+     -0.32299712713317236,
+     -0.35768963204368703,
+     -0.39269908169872414,
+     -0.42770853135376136,
+     -0.46240103626427614,
+     -0.49646397857645574,
+     -0.5295933942179086,
+     -0.561498299788373,
+     -0.5919050194504287,
+     -0.6205615118202061,
+     -0.6472416968580968,
+     -0.6717497827594644,
+     -0.6939245928453537,
+     -0.7136438924532009,
+     -0.7308287158275446,
+     -0.7454476930107367,
+     -0.7575213767336493,
+     -0.7671265693063906,
+     -0.774400649509008,
+     -0.779545899482205,
+     -0.7828338316180448,
+     -0.7846095154506681,
+     -0.7852959045469965,
+     -0.7853981633974483
+    ]
+   }
+  },
+  "roar": {
+   "name": "kornelom__roar",
+   "frames": 75,
+   "fps": 30.0,
+   "length_s": 2.5,
+   "loop": false,
+   "events": [
+    {
+     "event": "sound",
+     "frame": 16,
+     "time": 0.5333333333333333
+    },
+    {
+     "event": "glow_flare",
+     "frame": 22
+    }
+   ]
+  },
+  "attack_slam": {
+   "name": "kornelom__attack_slam",
+   "frames": 60,
+   "fps": 30.0,
+   "length_s": 2.0,
+   "loop": false,
+   "events": [
+    {
+     "event": "windup",
+     "frame": 0
+    },
+    {
+     "event": "whoosh",
+     "frame": 27
+    },
+    {
+     "event": "contact",
+     "frame": 31
+    },
+    {
+     "event": "dust",
+     "frame": 31
+    },
+    {
+     "event": "recovery",
+     "frame": 38
+    }
+   ],
+   "windows": {
+    "windup": [
+     0,
+     26
+    ],
+    "active": [
+     26,
+     38
+    ],
+    "recovery": [
+     38,
+     60
+    ],
+    "impact": 31
+   },
+   "contact_s": 1.0333,
+   "normalized": {
+    "windup": [
+     0,
+     0.433
+    ],
+    "active": [
+     0.433,
+     0.633
+    ],
+    "recovery": [
+     0.633,
+     1.0
+    ],
+    "impact": 0.517
+   }
+  },
+  "attack_roots": {
+   "name": "kornelom__attack_roots",
+   "frames": 84,
+   "fps": 30.0,
+   "length_s": 2.8,
+   "loop": false,
+   "events": [
+    {
+     "event": "windup",
+     "frame": 0
+    },
+    {
+     "event": "roots_tear",
+     "frame": 18
+    },
+    {
+     "event": "contact",
+     "frame": 42
+    },
+    {
+     "event": "shockwave",
+     "frame": 42
+    },
+    {
+     "event": "dust",
+     "frame": 42
+    },
+    {
+     "event": "roots_erupt",
+     "frame": 45
+    },
+    {
+     "event": "recovery",
+     "frame": 50
+    }
+   ],
+   "windows": {
+    "windup": [
+     0,
+     38
+    ],
+    "active": [
+     38,
+     50
+    ],
+    "recovery": [
+     50,
+     84
+    ],
+    "impact": 42
+   },
+   "contact_s": 1.4,
+   "normalized": {
+    "windup": [
+     0,
+     0.452
+    ],
+    "active": [
+     0.452,
+     0.595
+    ],
+    "recovery": [
+     0.595,
+     1.0
+    ],
+    "impact": 0.5
+   }
+  },
+  "hit": {
+   "name": "kornelom__hit",
+   "frames": 24,
+   "fps": 30.0,
+   "length_s": 0.8,
+   "loop": false,
+   "events": [
+    {
+     "event": "hit",
+     "frame": 2
+    }
+   ]
+  },
+  "death": {
+   "name": "kornelom__death",
+   "frames": 120,
+   "fps": 30.0,
+   "length_s": 4.0,
+   "loop": false,
+   "events": [
+    {
+     "event": "creak",
+     "frame": 4
+    },
+    {
+     "event": "crack",
+     "frame": 22
+    },
+    {
+     "event": "collapse",
+     "frame": 30
+    },
+    {
+     "event": "roots_tear",
+     "frame": 36
+    },
+    {
+     "event": "ground_contact",
+     "frame": 64
+    },
+    {
+     "event": "dust",
+     "frame": 64
+    },
+    {
+     "event": "glow_fade",
+     "frame": 70
+    },
+    {
+     "event": "dead",
+     "frame": 120
+    }
+   ]
+  }
+ }
+}

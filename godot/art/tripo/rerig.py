@@ -1176,6 +1176,52 @@ def leg_locks():
     if out: print("LEGIK clips", len(out), "chains", len(cfg.get("leg_ik", [])))
     return out
 
+def unsplay_locks():
+    """Lying clips (death, rest): the modelled stance spreads the legs; when the animal falls on its side
+    those legs would stab into the ground. Over the fall the leg chains blend from the modelled stance
+    (delta retarget) to the old clip's own leg directions, which lie along the ground."""
+    us = cfg.get("unsplay")
+    out = {}
+    if not us or not DELTA: return out
+    legs = [i for i, n in enumerate(sk.names) if any(n.startswith(p_) for p_ in us["bones_prefix"])]
+    legs.sort(key=lambda i: sk.order.index(i))
+    for name, a in OLD_ANIMS.items():
+        if not any(k in name for k in us["clips"]): continue
+        times = np.unique(np.concatenate([gl.acc(s_["input"]) for s_ in a["samplers"]]))
+        L = clip_length(a)
+        rows = {b: [] for b in legs}
+        for t in times:
+            w = np.clip((t / L - us.get("from", 0.15)) / (us.get("to", 0.55) - us.get("from", 0.15)), 0, 1)
+            w = w * w * (3 - 2 * w) * us.get("amount", 1.0)
+            To, Ro = old_local(a, t); Wo = sk.fk(To, Ro)
+            Tn, Rn = new_local(a, t)
+            Wd = sk.fk(Tn, Rn)
+            Rn2 = Rn.copy()
+            Wcur = {}
+            for b in legs:
+                p_ = sk.parent[b]
+                Wp = Wcur.get(p_, Wd[p_][:3, :3]) if p_ >= 0 else np.eye(3)
+                q0 = mat_to_quat(Wd[b][:3, :3]); q1 = mat_to_quat(Wo[b][:3, :3])
+                if q0 @ q1 < 0: q1 = -q1
+                q = q0 * (1 - w) + q1 * w; q /= np.linalg.norm(q)
+                Wb = quat_to_mat(q)
+                Wcur[b] = Wb
+                Rn2[b] = mat_to_quat(Wp.T @ Wb)
+                rows[b].append(Rn2[b])
+        entry = out.setdefault(name, {"bones": set(), "rot": {}})
+        for b, qs in rows.items():
+            qs = np.array(qs)
+            for k in range(1, len(qs)):
+                if qs[k] @ qs[k - 1] < 0: qs[k] = -qs[k]
+            entry["bones"].add(b)
+            entry["rot"][b] = (lambda tt, qs=qs, times=times: np.array([qs[min(int(np.searchsorted(times, x - 1e-6)), len(qs) - 1)] for x in tt]))
+        print("UNSPLAY", name, len(legs), "bones")
+    return out
+
+for _name, _e in unsplay_locks().items():
+    _l = LOCKS.setdefault(_name, {"bones": set(), "rot": {}})
+    _l["bones"] |= _e["bones"]; _l["rot"].update(_e["rot"])
+
 for _name, _e in leg_locks().items():
     _l = LOCKS.setdefault(_name, {"bones": set(), "rot": {}})
     _l["bones"] |= _e["bones"]; _l["rot"].update(_e["rot"])
@@ -1368,6 +1414,9 @@ def write_gltf(base, items):
     rig_root = remap[sk.node_parent[sk.joint_nodes[sk.order[0]]]] if sk.joint_nodes[sk.order[0]] in sk.node_parent else None
     meshes, materials, textures, images = [], [], [], []
     def image(uri):
+        for k_, im_ in enumerate(images):
+            if im_.get("uri") == uri:
+                return [t_["source"] for t_ in textures].index(k_)
         images.append({"uri": uri}); textures.append({"sampler": 0, "source": len(images) - 1}); return len(textures) - 1
     tris = {}
     for lod, lcfg, parts_out, node_name in items:
@@ -1484,10 +1533,26 @@ def write_gltf(base, items):
                     vals = (fit.t_new[i] + (vals - sk.t[i]) * K_MOTION).astype(np.float32)
                 if sk.parent[i] < 0:
                     vals = (vals + ROOT_LIFT).astype(np.float32)
+                    if a["name"] in GROUND_CURVES:
+                        gt, gy = GROUND_CURVES[a["name"]]
+                        if len(vals) == 1 or len(times) != len(gt) or np.abs(times - gt).max() > 1e-4:
+                            base_v = np.array([np.interp(gt, times, vals[:, k]) for k in range(3)]).T if len(vals) > 1 else np.tile(vals[0], (len(gt), 1))
+                            times = gt.astype(np.float32); vals = base_v.astype(np.float32)
+                        vals = vals + np.outer(gy, np.linalg.inv(sk.base[i][:3, :3]) @ np.array([0, 1.0, 0])).astype(np.float32)
             ia = w.add(times, "SCALAR", minmax=True)
             oa = w.add(np.ascontiguousarray(vals), {1: "SCALAR", 3: "VEC3", 4: "VEC4"}[vals.shape[1] if vals.ndim > 1 else 1])
             samplers.append({"input": ia, "output": oa, "interpolation": s_.get("interpolation", "LINEAR")})
             channels.append({"sampler": len(samplers) - 1, "target": {"node": remap[node], "path": path}})
+        # locked bones (IK, unsplay) without a rotation channel of their own in the source clip
+        if lockR is not None:
+            have = {ch["target"]["node"] for ch in a["channels"] if ch["target"]["path"] == "rotation"}
+            ktimes = np.unique(np.concatenate([gl.acc(s_["input"]) for s_ in a["samplers"]])).astype(np.float32)
+            for b in sorted(lockR["bones"]):
+                if sk.joint_nodes[b] in have: continue
+                vals = lockR["rot"][b](ktimes).astype(np.float32)
+                ia = w.add(ktimes, "SCALAR", minmax=True); oa = w.add(np.ascontiguousarray(vals), "VEC4")
+                samplers.append({"input": ia, "output": oa, "interpolation": "LINEAR"})
+                channels.append({"sampler": len(samplers) - 1, "target": {"node": remap[sk.joint_nodes[b]], "path": "rotation"}})
         for (ename, par, B_, t_, an_), nd in zip(EXTRA, extra_nodes):
             for path, (times, vals) in an_.get(a["name"], {}).items():
                 ia = w.add(np.asarray(times, np.float32), "SCALAR", minmax=True)
@@ -1508,13 +1573,15 @@ def write_gltf(base, items):
     if cfg.get("glb"):
         # self-contained GLB: images go into the binary chunk
         for im in images:
-            data = open(os.path.join(out_dir, im.pop("uri")), "rb").read()
+            im_uri = im.pop("uri")
+            data = open(os.path.join(out_dir, im_uri), "rb").read()
             while len(w.bin) % 4: w.bin.append(0)
             w.views.append({"buffer": 0, "byteOffset": len(w.bin), "byteLength": len(data)})
             w.bin += data
             im["bufferView"] = len(w.views) - 1
             im["mimeType"] = "image/jpeg" if data[:2] == b"\xff\xd8" else "image/png"
-            im["name"] = cfg["glb"].get("image_name", "color")
+            bn_ = os.path.basename(im_uri)
+            im["name"] = cfg["glb"].get("image_name", "color").replace("_color", "") + ("_normal" if "normal" in bn_ else "_orm" if "orm" in bn_ else "_color")
         out["buffers"] = [{"byteLength": len(w.bin)}]
         js = json.dumps(out, separators=(",", ":")).encode()
         js += b" " * ((4 - len(js) % 4) % 4)
@@ -1528,9 +1595,47 @@ def write_gltf(base, items):
     print("WROTE", base, "tris", tris)
     return tris
 
+GROUND_CURVES = {}   # clip -> (times, lift_y): lying poses rest on the ground, never in it
+
+def ground_curves(parts_out):
+    gc = cfg.get("ground_clips")
+    if not gc: return
+    P = np.concatenate([p[1] for p in parts_out]); Wv = np.concatenate([p[4][:, :nb] for p in parts_out])
+    sel = np.random.default_rng(1).choice(len(P), min(4000, len(P)), replace=False)
+    P = P[sel]; Wv = Wv[sel]
+    idx = np.argsort(-Wv, 1)[:, :4]; ww = np.take_along_axis(Wv, idx, 1); ww /= np.maximum(ww.sum(1, keepdims=True), 1e-9)
+    Bm = fit.bind_matrices(); IB = np.linalg.inv(Bm)
+    Ph = np.c_[P, np.ones(len(P))]
+    root_i = [i for i in range(nb) if sk.parent[i] < 0][0]
+    for name, a in OLD_ANIMS.items():
+        if not any(k in name for k in gc): continue
+        times = np.unique(np.concatenate([gl.acc(s_["input"]) for s_ in a["samplers"]]))
+        lift = []
+        for t in times:
+            Tn, Rn = new_local(a, t)
+            Tn[root_i] = Tn[root_i] + ROOT_LIFT
+            M = sk.fk(Tn, Rn) @ IB
+            Q = np.zeros((len(P), 3))
+            for k in range(4): Q += ww[:, k:k+1] * np.einsum("nij,nj->ni", M[idx[:, k]], Ph)[:, :3]
+            low = np.percentile(Q[:, 1], cfg.get("ground_pct", 0.5))
+            Wb = sk.fk(Tn, Rn)
+            low_b = min(Wb[i][1, 3] for i in range(nb) if sk.parent[i] >= 0)   # no bone inside the ground
+            lift.append(max(0.0, cfg.get("ground_sink", 0.02) * -1 - low, cfg.get("bone_floor", 0.03) - low_b))
+            if os.environ.get("GC_DEBUG") and abs(t - times[-1]) < 1e-6:
+                ib = min(range(nb), key=lambda i: Wb[i][1, 3] if sk.parent[i] >= 0 else 9)
+                print("  GCDBG", name, "root y %.3f" % Wb[root_i][1, 3], "lowest", sk.names[ib], "%.3f" % Wb[ib][1, 3], "vert %.3f" % low)
+        lift = np.array(lift)
+        # smooth (no pops) but never below the needed lift by more than a centimetre
+        sm = np.convolve(np.pad(lift, 3, mode="edge"), np.ones(7) / 7, mode="valid")
+        lift = np.maximum(sm, lift - 0.01)
+        if lift.max() > 0.005:
+            GROUND_CURVES[name] = (times, lift)
+            print("GROUNDCLIP", name, "max lift %.3f m" % lift.max())
+
 summary = {}
 if RT:
     items = [(lod, lcfg, lod_parts(lod, lcfg), f"{RT['mesh']}_{lod.upper()}") for lod, lcfg in cfg["lods"].items()]
+    ground_curves(items[-1][2])
     summary = write_gltf(RT["file"], items)
 else:
     for lod, lcfg in cfg["lods"].items():

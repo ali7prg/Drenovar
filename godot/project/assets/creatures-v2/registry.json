@@ -7,30 +7,25 @@
    "manifest": "res://assets/creatures-v2/velkor/clip_manifest.json",
    "display_scale": 1.282,
    "body": [
-    2.51,
-    0.713
+    2.394,
+    0.702
    ],
    "authored_bounds_m": {
     "x": [
-     -1.848,
-     2.068
+     -1.64,
+     2.095
     ],
-    "half_width": 0.556,
-    "top": 2.905
+    "half_width": 0.548,
+    "top": 2.552
    },
    "lod_switch_m": 26.1,
    "groups": {
-    "body": "Body",
-    "horn": "AntlerBark"
+    "body": "Body"
    },
    "variant_masks": {
     "body": {
      "1": "res://assets/creatures-v2/velkor/velkor_body_lod1_variant.png",
      "2": "res://assets/creatures-v2/velkor/velkor_body_lod2_variant.png"
-    },
-    "horn": {
-     "1": "res://assets/creatures-v2/velkor/velkor_horn_lod1_variant.png",
-     "2": "res://assets/creatures-v2/velkor/velkor_horn_lod2_variant.png"
     }
    },
    "emission_color": "#55D675",
@@ -74,7 +69,8 @@
     "res://assets/creatures-v2/velkor/velkor_portrait_1.webp",
     "res://assets/creatures-v2/velkor/velkor_portrait_2.webp",
     "res://assets/creatures-v2/velkor/velkor_portrait_3.webp"
-   ]
+   ],
+   "source": "tripo"
   },
   "tenerys": {
    "name": "Тенерис",
@@ -82,69 +78,51 @@
    "manifest": "res://assets/creatures-v2/tenerys/clip_manifest.json",
    "display_scale": 1.254,
    "body": [
-    2.63,
-    0.475
+    2.414,
+    0.885
    ],
    "authored_bounds_m": {
     "x": [
-     -2.743,
-     1.451
+     -1.998,
+     1.853
     ],
-    "half_width": 0.378,
-    "top": 1.898
+    "half_width": 0.706,
+    "top": 1.954
    },
    "lod_switch_m": 17.1,
    "groups": {
-    "body": "Body",
-    "detail": "Details"
+    "body": "Body"
    },
    "variant_masks": {
     "body": {
      "1": "res://assets/creatures-v2/tenerys/tenerys_body_lod1_variant.png",
      "2": "res://assets/creatures-v2/tenerys/tenerys_body_lod2_variant.png"
-    },
-    "detail": {
-     "1": "res://assets/creatures-v2/tenerys/tenerys_detail_lod1_variant.png",
-     "2": "res://assets/creatures-v2/tenerys/tenerys_detail_lod2_variant.png"
     }
    },
    "emission_color": "#61BDF4",
    "levels": {
     "1": {
-     "emission_strength": 0.85,
-     "tint_r": [
-      0.72,
-      0.8,
-      0.88,
-      0.0
-     ],
-     "emit_r": 0.0,
-     "emit_g": 0.0,
-     "emit_b": 0.0
+     "emission_strength": 0.85
     },
     "2": {
-     "emission_strength": 1.0,
-     "tint_r": [
-      0.52,
-      0.6,
-      0.7,
-      0.3
+     "emission_strength": 1.05,
+     "tint_g": [
+      0.5,
+      0.56,
+      0.66,
+      0.25
      ],
-     "emit_r": 0.0,
-     "emit_g": 0.3,
-     "emit_b": 0.0
+     "emit_r": 0.35
     },
     "3": {
-     "emission_strength": 1.2,
-     "tint_r": [
-      0.62,
-      0.72,
-      0.84,
-      0.4
+     "emission_strength": 1.3,
+     "tint_g": [
+      0.56,
+      0.64,
+      0.78,
+      0.35
      ],
-     "emit_r": 0.04,
-     "emit_g": 0.75,
-     "emit_b": 0.9
+     "emit_r": 0.9
     }
    },
    "description": "Сумрачный хищник. Кусает и бьёт лапой; каждым третьим ударом прыгает на выбранную цель.",
@@ -152,7 +130,8 @@
     "res://assets/creatures-v2/tenerys/tenerys_portrait_1.webp",
     "res://assets/creatures-v2/tenerys/tenerys_portrait_2.webp",
     "res://assets/creatures-v2/tenerys/tenerys_portrait_3.webp"
-   ]
+   ],
+   "source": "tripo"
   },
   "dragor": {
    "name": "Горный Драгор",
@@ -260,96 +239,50 @@
    "manifest": "res://assets/creatures-v2/kamneklyk/clip_manifest.json",
    "display_scale": 1.445,
    "body": [
-    2.62,
-    1.039
+    2.383,
+    1.206
    ],
    "authored_bounds_m": {
     "x": [
-     -1.913,
-     1.714
+     -1.634,
+     1.664
     ],
-    "half_width": 0.719,
-    "top": 2.013
+    "half_width": 0.834,
+    "top": 1.877
    },
    "lod_switch_m": 18.1,
    "groups": {
-    "body": "Body",
-    "stone": "Stone"
+    "body": "Body"
    },
    "variant_masks": {
     "body": {
      "1": "res://assets/creatures-v2/kamneklyk/kamneklyk_body_lod1_variant.png",
      "2": "res://assets/creatures-v2/kamneklyk/kamneklyk_body_lod2_variant.png"
-    },
-    "stone": {
-     "1": "res://assets/creatures-v2/kamneklyk/kamneklyk_stone_lod1_variant.png",
-     "2": "res://assets/creatures-v2/kamneklyk/kamneklyk_stone_lod2_variant.png"
     }
    },
    "emission_color": "#E0A040",
    "levels": {
     "1": {
-     "emission_strength": 1.0,
-     "tint_r": [
-      0.3,
-      0.3,
-      0.32,
-      0.0
-     ],
-     "tint_g": [
-      0.55,
-      0.36,
-      0.2,
-      0.0
-     ],
-     "tint_b": [
-      0.78,
-      0.76,
-      0.72,
-      0.0
-     ]
+     "emission_strength": 1.0
     },
     "2": {
      "emission_strength": 1.0,
-     "tint_r": [
-      0.24,
-      0.24,
-      0.26,
-      0.75
-     ],
      "tint_g": [
-      0.55,
       0.36,
-      0.2,
-      0.0
-     ],
-     "tint_b": [
-      0.8,
-      0.78,
-      0.74,
-      0.8
+      0.36,
+      0.4,
+      0.55
      ]
     },
     "3": {
      "emission_strength": 1.0,
-     "tint_r": [
-      0.22,
-      0.22,
-      0.24,
-      0.8
-     ],
      "tint_g": [
-      0.58,
-      0.38,
-      0.2,
-      0.9
+      0.3,
+      0.3,
+      0.34,
+      0.75
      ],
-     "tint_b": [
-      0.82,
-      0.8,
-      0.76,
-      0.9
-     ]
+     "emit_g": 0.12
     }
    },
    "description": "Бронированный вепрь. Подхватывает клыками; каждым третьим ударом цепляет до трёх бойцов.",
@@ -357,7 +290,79 @@
     "res://assets/creatures-v2/kamneklyk/kamneklyk_portrait_1.webp",
     "res://assets/creatures-v2/kamneklyk/kamneklyk_portrait_2.webp",
     "res://assets/creatures-v2/kamneklyk/kamneklyk_portrait_3.webp"
-   ]
+   ],
+   "source": "tripo"
+  },
+  "kornelom": {
+   "name": "Древний Корнелом",
+   "model": "res://assets/creatures-v2/kornelom/kornelom_runtime.gltf",
+   "manifest": "res://assets/creatures-v2/kornelom/clip_manifest.json",
+   "display_scale": 1.0,
+   "body": [
+    2.35,
+    2.05
+   ],
+   "authored_bounds_m": {
+    "x": [
+     -3.6,
+     2.868
+    ],
+    "half_width": 2.05,
+    "top": 4.3
+   },
+   "lod_switch_m": 38.7,
+   "groups": {
+    "body": "Body"
+   },
+   "variant_masks": {
+    "body": {
+     "1": "res://assets/creatures-v2/kornelom/kornelom_body_lod1_variant.png",
+     "2": "res://assets/creatures-v2/kornelom/kornelom_body_lod2_variant.png"
+    }
+   },
+   "emission_color": "#E8A13A",
+   "levels": {
+    "1": {
+     "emission_strength": 1.0,
+     "tint_g": [
+      0.8,
+      0.62,
+      0.3,
+      0.0
+     ],
+     "emit_r": 0.0,
+     "emit_b": 0.0
+    },
+    "2": {
+     "emission_strength": 1.25,
+     "tint_g": [
+      0.82,
+      0.52,
+      0.18,
+      0.55
+     ],
+     "emit_r": 0.45,
+     "emit_b": 0.55
+    },
+    "3": {
+     "emission_strength": 1.5,
+     "tint_g": [
+      0.66,
+      0.22,
+      0.08,
+      0.8
+     ],
+     "emit_r": 1.1,
+     "emit_b": 1.2
+    }
+   },
+   "description": "Древний дуб, разбуженный гневом леса. Бьёт ветвями-кулаками; каждым третьим ударом вздымает корни из земли.",
+   "portraits": [
+    "res://assets/creatures-v2/kornelom/kornelom_portrait_1.webp",
+    "res://assets/creatures-v2/kornelom/kornelom_portrait_2.webp",
+    "res://assets/creatures-v2/kornelom/kornelom_portrait_3.webp"
+   ],
+   "source": "tripo"
   }
  }
 }

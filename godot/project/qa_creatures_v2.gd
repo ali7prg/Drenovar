@@ -14,9 +14,11 @@ extends SceneTree
 
 const CreatureVisuals = preload("res://src/creature_visuals.gd")
 const CombatV010 = preload("res://combat_v010/runtime/combat_v010_presenter.gd")
-const EXPECTED := {"velkor": 12, "kamneklyk": 12, "tenerys": 14, "dragor": 14}
-const BONES := {"velkor": [40, 56], "kamneklyk": [36, 48], "tenerys": [44, 60], "dragor": [48, 64]}
-const SPECIAL := {"velkor": "antler_charge", "tenerys": "pounce", "kamneklyk": "tusk_sweep", "dragor": "shockwave"}
+const EXPECTED := {"velkor": 12, "kamneklyk": 12, "tenerys": 14, "dragor": 14, "kornelom": 11}
+const BONES := {"velkor": [40, 56], "kamneklyk": [36, 48], "tenerys": [44, 60], "dragor": [48, 64], "kornelom": [30, 40]}
+const SPECIAL := {"velkor": "antler_charge", "tenerys": "pounce", "kamneklyk": "tusk_sweep", "dragor": "shockwave", "kornelom": "shockwave"}
+# sockets authored per species (the oak has hands and two attack centres instead of four feet and a tail)
+const SOCKETS_MIN := {"kornelom": 7}
 
 var checks := 0
 var failures := 0
@@ -43,7 +45,9 @@ func run() -> void:
 		if not CreatureVisuals.active(species):
 			continue
 		var path := CreatureVisuals.model_path(species, 1, legacy)
-		check(path != legacy and path.ends_with(species + "_runtime.gltf"), species + ": new versioned asset path " + path)
+		# a species added after 0.5.9 (kornelom) has no older model: its game.json entry is the runtime asset
+		var newcomer := legacy == str(CreatureVisuals.entry(species).get("model", ""))
+		check((newcomer or path != legacy) and path.ends_with(species + "_runtime.gltf"), species + ": new versioned asset path " + path)
 		# rollback: the old visual reference stays valid and is used when the flag is off
 		CreatureVisuals.set_enabled(false)
 		check(CreatureVisuals.model_path(species, 2, game_json.creatureModels[species][1]) == game_json.creatureModels[species][1], species + ": rollback returns the old asset")
@@ -85,7 +89,7 @@ func run() -> void:
 		check(skel.get_bone_count() >= BONES[species][0] and skel.get_bone_count() <= BONES[species][1], "%s: %d bones within %s" % [species, skel.get_bone_count(), BONES[species]])
 		var sockets := a.find_children("socket_*", "", true, false)
 		row.sockets = sockets.size()
-		check(sockets.size() >= 9, "%s: sockets present (%d)" % [species, sockets.size()])
+		check(sockets.size() >= int(SOCKETS_MIN.get(species, 9)), "%s: sockets present (%d)" % [species, sockets.size()])
 		# levels: overlays and materials
 		var mats_a := {}
 		var mats_b := {}
@@ -106,7 +110,9 @@ func run() -> void:
 				check(not part.visible, "%s: level I hides overlay %s" % [species, part.name])
 			mats_a[String(part.name)] = part.get_surface_override_material(0)
 			check(part.get_surface_override_material(0) is ShaderMaterial, "%s: %s uses the creature shader" % [species, part.name])
-		if species != "dragor":
+		# fur-card meshes belong to the procedurally built species; the owner's 3D models (registry
+		# "source": "tripo") carry their fur in the model itself
+		if species != "dragor" and str(CreatureVisuals.entry(species).get("source", "")) != "tripo":
 			check(fur >= 2, "%s: fur cards at LOD1 and LOD2 (%d)" % [species, fur])
 		row.fur_card_meshes = fur
 		for part: MeshInstance3D in b.find_children("*", "MeshInstance3D", true, false):

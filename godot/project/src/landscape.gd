@@ -84,6 +84,8 @@ var lane_queue: Array = []
 var lane_busy := false
 # How far a lane may leave the server's route (m): the world map's soldiers are smaller.
 const LANE_CORRIDOR := 8.0
+## Metres of march (unit scale 1) over which a column in sight walks from its old route onto a new lane.
+const LANE_BLEND_M := 8.0
 # The main gate scene of the wall (march_lanes: its passage is the way out).
 var gate_node: Node3D
 const CombatV010 = preload("res://combat_v010/runtime/combat_v010_presenter.gd")
@@ -3033,6 +3035,7 @@ func battle_events(army: Dictionary, slots: Array = [], plan: Dictionary = {}, m
 
 func present_armies(state: Dictionary, server_ms: float) -> void:
 	refresh_view_planes()
+	solid_ready = lanes.signature != "" and lanes.signature == lanes.current_key(self) and not lanes.cells.is_empty()
 	battle_fx.begin()
 	if fx_warm_frames > 0:
 		fx_warm_frames -= 1
@@ -3078,6 +3081,8 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			cache.merge(route_for(path, true), true)
 			cache.source = path
 			cache.erase("lane")
+			cache.erase("blend_from")
+			cache.server_route = {"points": cache.points, "ferry": cache.get("ferry", PackedByteArray())}
 		if cache.get("bag", {}) != bag or not cache.has("slots") or cache.get("returning", false) != returning:
 			# A recalled march (no battle) turns back where it stands: remember each
 			# soldier's place so it walks to its new place in the homeward column
@@ -3128,6 +3133,10 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 		if not is_same(cache.get("lane_source"), cache.source):
 			cache.lane_source = cache.source
 			request_lane(cache)
+		elif lane_stale(cache):
+			# Build 1030 QA: the lane is planned again when a solid zone changed (a building placed,
+			# moved or upgraded, the wall or the trees rebuilt) or the column's width did.
+			request_lane(cache)
 		var start := float(army.get("returnStartsAt", server_ms) if returning else army.get("startsAt", server_ms))
 		var end := float(army.get("returnsAt", server_ms) if returning else army.get("arrivesAt", server_ms))
 		var travelling: bool = army.status == "outbound" or returning
@@ -3135,10 +3144,22 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 		# Its march lane, once planned: before the column sets off, or while it is out of
 		# sight (a hunt that has halted keeps the route its battle places were made on).
 		var halted_before: bool = cache.get("engage", {}).get("locked", false) and not returning
-		apply_lane(id, cache, server_ms < start or (not cache.get("in_view", false) and not fighting and not halted_before))
+		# Build 1030 QA («план успевал завершиться, однако ни разу не был применён, пока армия оставалась
+		# видимой»): a column already on its way in sight takes its lane too, by walking from where it is
+		# onto it over LANE_BLEND_M (no jump, no restart of the march; the soldiers' places stay out of
+		# the solid zones while it waits, solid_free).
+		var raft := false
+		for flag in cache.get("ferry", PackedByteArray()):
+			raft = raft or flag == 1
+		var blend_ok: bool = travelling and not fighting and not halted_before and not raft and server_ms >= start
+		apply_lane(id, cache, server_ms < start or (not cache.get("in_view", false) and not fighting and not halted_before),
+			blend_ok, clampf((server_ms - start) / duration, 0.0, 1.0))
 		if server_ms < start and not cache.get("lane_job", {}).get("done", true):
 			mustering = true
 		var fraction := (server_ms - start) / duration if travelling else 1.0
+		if cache.has("blend_from") and (fighting or not travelling or (clampf(fraction, 0.0, 1.0) - float(cache.blend_f0)) \
+				* float(cache.blend_from.distances[-1]) >= LANE_BLEND_M * unit_k):
+			cache.erase("blend_from")
 		var total := maxf(0.001, float(cache.distances[-1]))
 		var travel := clampf(fraction, 0.0, 1.0) * total
 		# Creature hunt: the column halts in front of the creature (never on it) and the
@@ -3342,9 +3363,21 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 						muster_pace = (along - off * (6.0 * u * (1.0 - u) / blend_m)).length()
 					else:
 						musters.erase(key)
+			if cache.has("blend_from") and not fighting:
+				# a lane put in place while the column is in sight: from where each row walked onto it
+				var old_route: Dictionary = cache.blend_from
+				var old_total := maxf(0.001, float(old_route.distances[-1]))
+				var f := clampf(fraction, 0.0, 1.0)
+				var w := clampf((f - float(cache.blend_f0)) * old_total / (LANE_BLEND_M * unit_k), 0.0, 1.0)
+				var was: Array = column_point(old_route, f * old_total, side, rear, heading, false)
+				w = w * w * (3.0 - 2.0 * w)
+				place = (was[0] as Vector3).lerp(place, w)
+				row[1] = lerp_angle(float(was[1]), float(row[1]), w)
 			if spread > 0.0:
 				var angle: float = TAU * i / cache.slots.size()
 				place = place.lerp(p + Vector3(cos(angle), 0.0, sin(angle)) * (7.5 if slot.mounted else 4.8) * unit_k, spread)
+			if packing <= 0.0:
+				place = solid_free(place, float(row[1]), bool(slot.get("mounted", false)))
 			var offset := place - p
 			place = ground_point(place)
 			if packing > 0.0:
@@ -3864,13 +3897,14 @@ func stamp_clearing(c: Vector2, radius: float, px: int) -> void:
 # Plans the march lane of an army's current route in the background (one at a time;
 # a newer route of the same army replaces a waiting one).
 func request_lane(cache: Dictionary) -> void:
-	var job := {"source": cache.source, "done": false}
+	var job := {"source": cache.source, "done": false, "status": "planning"}
 	cache.lane_job = job
 	var half := 0.0
 	for slot in cache.slots:
 		half = maxf(half, absf(float(slot.side)))
 	cache.lane_body = 0.45 * unit_k
 	cache.lane_half = half + float(cache.lane_body)
+	job.half = cache.lane_half
 	lane_queue.append([cache, job])
 	if not lane_busy:
 		run_lanes()
@@ -3885,28 +3919,80 @@ func run_lanes() -> void:
 			continue
 		var corridor := LANE_CORRIDOR * (1.0 if map_name == "city" else 0.75)
 		var started := Time.get_ticks_usec()
-		job.lane = await lanes.plan(self, cache.points, cache.get("ferry", PackedByteArray()), float(cache.lane_half), float(cache.lane_body), corridor)
+		# (planned on the route the server gave, not on an earlier lane of this army)
+		var given: Dictionary = cache.get("server_route", {"points": cache.points, "ferry": cache.get("ferry", PackedByteArray())})
+		job.lane = await lanes.plan(self, given.points, given.ferry, float(cache.lane_half), float(cache.lane_body), corridor)
 		job.usec = Time.get_ticks_usec() - started
+		job.key = lanes.signature
 		job.done = true
+		job.status = "planned" if not job.lane.is_empty() else "kept"
 		if not is_inside_tree():
 			break
 	lane_busy = false
 
+## A finished lane no longer fits: the solid zones changed since it was planned, or the column's width.
+func lane_stale(cache: Dictionary) -> bool:
+	var job: Dictionary = cache.get("lane_job", {})
+	if not job.get("done", false) or lane_busy:
+		return false
+	if job.has("key") and lanes.signature != "" and job.key != lanes.current_key(self):
+		return true
+	var half := 0.0
+	for slot in cache.slots:
+		half = maxf(half, absf(float(slot.side)))
+	return absf(half + 0.45 * unit_k - float(job.get("half", half + 0.45 * unit_k))) > 0.05
+
+## Build 1030 QA: a soldier's body out of every solid zone (trunks, rocks, houses, the wall and the
+## gate's wings) — a rider's horse as three points along its length, so its head and croup stay out of
+## a corner too. Whatever the lane or the server's route does, no figure stands or walks in a solid zone.
+var solid_ready := false
+func solid_free(place: Vector3, heading: float, mounted: bool) -> Vector3:
+	if not solid_ready:
+		return place
+	var r := 0.45 * unit_k
+	var q := Vector2(place.x, place.z)
+	if not mounted:
+		q = lanes.push_out(q, r)
+	else:
+		var along := Vector2(sin(heading), cos(heading)) * 0.8 * unit_k
+		for _pass in 6:
+			var worst := Vector2.ZERO
+			for k in [-1.0, 0.0, 1.0]:
+				var probe: Vector2 = q + along * k
+				var d: Vector2 = lanes.push_out(probe, r) - probe
+				if d.length_squared() > worst.length_squared():
+					worst = d
+			if worst == Vector2.ZERO:
+				break
+			q += worst
+		# the rider himself stands free in any case (between trunks the head or croup may still brush one)
+		q = lanes.push_out(q, r)
+	return Vector3(q.x, place.y, q.y)
+
 # Puts a planned lane in place of the route as drawn so far (`now_ok`: the column is
 # not yet on its way or not in sight, so nothing on screen jumps).
-func apply_lane(id: String, cache: Dictionary, now_ok: bool) -> void:
+func apply_lane(id: String, cache: Dictionary, now_ok: bool, blend_ok := false, fraction := 0.0) -> void:
 	var job: Dictionary = cache.get("lane_job", {})
 	if not job.get("done", false) or job.get("applied", false):
 		return
 	if job.get("source") != cache.source:
 		job.applied = true
+		job.status = "superseded"
 		return
-	if not now_ok:
+	if not now_ok and not blend_ok:
 		return
 	job.applied = true
 	var lane: Dictionary = job.get("lane", {})
 	if lane.is_empty():
+		# planned, but the server's route is kept (a detour too long for the march's time)
+		job.status = "kept"
 		return
+	job.status = "applied"
+	if not now_ok:
+		# walk over from the route as drawn so far (column_point on both, blended in present_armies)
+		cache.blend_from = {"points": cache.points, "distances": cache.distances}
+		cache.blend_f0 = fraction
+		job.status = "applied_in_view"
 	var points: PackedVector3Array = lane.points
 	var distances := PackedFloat32Array()
 	for i in points.size():

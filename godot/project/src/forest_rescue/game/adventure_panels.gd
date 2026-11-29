@@ -977,7 +977,8 @@ func open_battle_result(fight: Dictionary) -> void:
 			for id in losses.get(bucket, {}):
 				parts.append("%s × %d" % [main.unit_for_id(id).get("name", id), int(losses[bucket][id])])
 		main.result_label(main.modal_body, " · ".join(parts), 16, Color("#ffc28b")).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var loot: Dictionary = fight.get("loot", {})
+	var loot_value: Variant = fight.get("loot")
+	var loot: Dictionary = loot_value if loot_value is Dictionary else {}   # null on a lost / unverified fight
 	var resources: Dictionary = loot.get("resources", loot)
 	var chips := HFlowContainer.new()
 	chips.alignment = FlowContainer.ALIGNMENT_CENTER

@@ -122,6 +122,8 @@ func on_stage_changed() -> void:
 	turns.clear()
 	mechanisms.clear()
 	exit_paths.clear()
+	walk_plans.clear()
+	walk_from = {}
 	supplies_signature = ""
 	if is_instance_valid(beacon):
 		beacon.queue_free()
@@ -233,16 +235,35 @@ func drop(id: String) -> void:
 
 ## Moves an actor towards a computed ground pose, measures its real speed for locomotion.
 ## keep_y: the target height is used as is (cage floor, plate top) instead of the terrain.
-func place(id: String, actor: Rig, target: Vector3, yaw: float, delta: float, snap := false, keep_y := false) -> float:
+## max_speed (1028, QA №3 / №13): a walker never covers ground faster than this (m/s) and gains speed at
+## STEP_ACCEL from standing, so a new spot (the result of a fight, a re-formation at a door) is walked to
+## instead of slid to; state.pace is the speed it really moves at this frame (its legs follow it),
+## state.gap what is left to its spot. face_travel: farther than STEP_TURN_M from the spot it faces the
+## way it goes and turns to `yaw` on arrival.
+const STEP_ACCEL := 7.0
+const STEP_TURN_M := 0.7
+const STEP_SETTLE_RATE := 9.0
+func place(id: String, actor: Rig, target: Vector3, yaw: float, delta: float, snap := false, keep_y := false, max_speed := 0.0, face_travel := false) -> float:
 	var state: Dictionary = motion.get(id, {})
 	var ground: Vector3 = target if keep_y else game.ground(target.x, target.z)
 	if state.is_empty() or snap or state.position.distance_to(ground) > 8.0:
-		state = {"position":ground, "yaw":yaw, "speed":0.0}
+		state = {"position":ground, "yaw":yaw, "speed":0.0, "pace":0.0, "gap":0.0}
 	else:
 		var previous: Vector3 = state.position
-		var next := previous.lerp(ground, 1.0 - exp(-14.0 * delta))
+		# (a walker settles onto its spot over ~0.3 s; everything else keeps the quick 14/s follow)
+		var next := previous.lerp(ground, 1.0 - exp(-(STEP_SETTLE_RATE if max_speed > 0.0 else 14.0) * delta))
 		var moved := Vector2(next.x - previous.x, next.z - previous.z).length()
+		var gap := Vector2(ground.x - previous.x, ground.z - previous.z).length()
+		if max_speed > 0.0:
+			var pace := minf(max_speed, float(state.get("pace", 0.0)) + STEP_ACCEL * delta)
+			if moved > pace * delta:
+				next = previous.lerp(next, pace * delta / moved)
+				moved = pace * delta
+			if face_travel and gap > STEP_TURN_M:
+				yaw = PathMotion.yaw_of(ground - previous)
 		var measured := moved / maxf(delta, 0.0001)
+		state.pace = measured
+		state.gap = gap - moved
 		state.speed = lerpf(float(state.speed), measured, 1.0 - exp(-6.0 * delta))
 		state.position = next
 		if not turns.has(id):
@@ -447,10 +468,13 @@ func predict(action: String, fields: Dictionary) -> void:
 					# The points already lie on the drawn trail: no visual_path() remap (≈ 0.1 ms per metre
 					# of trail on the press frame).
 					predicted.route = PathMotion.build(path)
-					if float(predicted.route.total) - float(STAND_OFF.get(target_kind(target), 0.0)) < 0.6:
+					predicted.walk_key = "predicted|%d" % int(predicted.at)
+					capture_walk_from(String(predicted.walk_key), target, true)
+					if float(predicted.route.total) - stand_off_for(target) < 0.6:
 						# Already there (a step to the guardian from the guard stance): a nod instead of a walk.
 						predicted.erase("move")
 						predicted.erase("route")
+						walk_from = {}
 						predicted.gesture = ["lf_soldier_salute", "lf_soldier_idle", "Idle"]
 		"engage_guardian":
 			engage_pending_for = String(fields.get("siteId", ""))
@@ -551,14 +575,18 @@ func predicted_pose(index: int, now: float) -> Dictionary:
 		var route: Dictionary = predicted.get("route", {})
 		if route.is_empty():
 			return {}
-		var d := minf(float(route.total) - float(STAND_OFF.get(target_kind(String(move.targetId)), 0.0)), predicted_distance(move, now))
-		var behind := maxf(0.0, d - float(index) * 1.6)
-		var sample := PathMotion.sample(route, behind)
-		var tangent: Vector3 = sample.tangent
-		var side := Vector3(tangent.z, 0, -tangent.x)
+		var limit := float(route.total) - stand_off_for(String(move.targetId))
+		var d := minf(limit, predicted_distance(move, now))
 		var t := (now - float(move.departAt)) / 1000.0
-		return {"position": sample.position + side * SQUAD_FORMATION[index].x * 0.8, "yaw": PathMotion.yaw_of(tangent), "moving": true,
-			"speed": maxf(0.6, walk_speed_mps * minf(1.0, t / PREDICT_RAMP_S)), "predicted": true}
+		var rest_there := squad_rest_pose(index, String(move.targetId))
+		var walk := walk_pose("squad_%d" % index, String(predicted.get("walk_key", "predicted")), route, d, maxf(0.6, walk_speed_mps * minf(1.0, t / PREDICT_RAMP_S)), false, rest_there.position)
+		if d >= limit - 0.001 or not bool(walk.moving):
+			# As far as a guess goes: he waits for the server's walk in the target's pose.
+			rest_there.position = walk.position
+			rest_there.predicted = true
+			return rest_there
+		walk.predicted = true
+		return walk
 	if String(predicted.action) == "engage_guardian" and game.client.battle().is_empty():
 		var site_id := String(predicted.fields.get("siteId", ""))
 		var fake := {"siteId": site_id, "startedAt": float(predicted.server_at), "endsAt": float(predicted.server_at) + 60000.0, "timeline": []}
@@ -606,7 +634,7 @@ func move_sample(move: Dictionary, now: float, back := 0.0, stand_off := -1.0, w
 	# Presentation: the squad stops short of a cage / guardian / device / boss spot (the server
 	# node is the spot itself); the ribbon and arrival timing are unchanged.
 	if stand_off < 0.0:
-		stand_off = float(STAND_OFF.get(target_kind(String(move.get("targetId", ""))), 0.0))
+		stand_off = stand_off_for(String(move.get("targetId", "")))
 	var limit := float(route.total) - stand_off
 	var shown := minf(distance, maxf(limit, 0.0))
 	var sample := PathMotion.sample(route, maxf(0.0, shown - back))
@@ -619,6 +647,183 @@ func move_sample(move: Dictionary, now: float, back := 0.0, stand_off := -1.0, w
 	sample.distance = distance
 	sample.behind = shown - back
 	return sample
+
+## Build 1028 (QA №8 «Искра проходит сквозь капитана», №9 «ведомые бегут на месте», №13 «двойная остановка
+## у клетки»). Until 1027 every walker of a move sampled the one centre line of the route: the mare and the
+## captain at the same point of it, the followers held at its start (distance clamped at zero) with the
+## route's speed on their legs, everybody stopping STAND_OFF short of the node — and the server's «arrived»
+## then re-formed them at the target's real spots in a jump. Now each walker has a place in the column
+## (WALK_SLOTS: metres to the right of the route, metres behind its leading point; the mare walks a lane
+## of her own beside the captain) and a way of its own, see walk_plan / walk_point:
+## * the start: from where it stands when the move begins, easing into its place over the first metres
+##   (longer for one that stands ahead of its place: it lets the column come up instead of stepping back);
+## * the end: out of the column to its own resting spot at the target (squad_rest_pose / horse_rest_for),
+##   over the last WALK_JOIN_M before the spot — the mare, whose spot lies before the glade's centre, turns
+##   off and stops there while the squad walks on;
+## * the mare changes lanes ahead of the column in the middle of a long route when her spot at the target
+##   lies on the other side.
+## Each moves at the speed of its own way (its legs follow the ground it covers, update_squad), nobody
+## works his legs waiting for a turn, and the stop at the target's spot is the only one.
+const WALK_JOIN_M := 3.0
+const WALK_SLOTS := {"squad_0":Vector2(0.0, 0.0), "squad_1":Vector2(-0.68, 1.25), "squad_2":Vector2(0.68, 1.25), "horse":Vector2(2.1, -0.6)}
+const WALK_CROSS_MIN_M := 16.0
+const WALK_CROSS_AHEAD_M := 3.6
+const WALK_FRESH_MS := 1500.0
+const SQUAD_STEP_SPEED := 3.0
+const SQUAD_RUN_SPEED := 3.6
+const HORSE_STEP_SPEED := 3.4
+const HORSE_RUN_SPEED := 4.4
+var walk_plans: Dictionary = {}
+var walk_from: Dictionary = {}
+
+## {key, route, distance, speed, arrived} of a server move at `now` (the route mapped onto the drawn trail;
+## the lead of an optimistic start fades over HANDOFF_MS, see move_sample).
+func move_progress(move: Dictionary, now: float) -> Dictionary:
+	var key := "%s|%s|%s" % [str(move.get("departAt", 0)), str(move.get("arriveAt", 0)), str(move.get("targetId", ""))]
+	var route := route_for(key, move.get("path", []))
+	var distance := PathMotion.travelled(move, route, now)
+	var handoff_key := "%s|%s" % [str(move.get("departAt", 0)), str(move.get("targetId", ""))]
+	if handoffs.has(handoff_key):
+		var handoff: Dictionary = handoffs[handoff_key]
+		var fade := 1.0 - smoothstep(0.0, HANDOFF_MS, float(Time.get_ticks_msec() - int(handoff.at)))
+		distance = minf(float(route.total), distance + float(handoff.lead) * fade)
+	var arrived := now >= float(move.get("arriveAt", 0)) or distance >= float(route.total) - 0.001
+	if String(walk_from.get("key", "")) != key:
+		# First sight of this move: the walkers start from where they stand — the spots the optimistic
+		# start already left from, their spots now if the move has just begun, the route's start otherwise.
+		if bool(walk_from.get("predicted", false)) and String(walk_from.get("target", "")) == String(move.get("targetId", "")) \
+				and Time.get_ticks_msec() - int(walk_from.get("at", 0)) < PREDICT_TTL_MS:
+			walk_from.key = key
+			walk_from.predicted = false
+		elif now - float(move.get("departAt", now)) < WALK_FRESH_MS and not arrived:
+			capture_walk_from(key, String(move.get("targetId", "")), false)
+		else:
+			walk_from = {"key":key, "spots":{}}
+	return {"key":key, "route":route, "distance":distance, "speed":0.0 if arrived else PathMotion.speed(move, route), "arrived":arrived}
+
+func capture_walk_from(key: String, target_id: String, by_prediction: bool) -> void:
+	var spots := {}
+	for who in WALK_SLOTS:
+		var state: Dictionary = motion.get(who, {})
+		if not state.is_empty():
+			spots[who] = state.position
+	walk_from = {"key":key, "spots":spots, "target":target_id, "predicted":by_prediction, "at":Time.get_ticks_msec()}
+
+## Point of the route `station` m from its start (before the start: on its first tangent), `lateral` m to the right.
+static func lane_point(route: Dictionary, station: float, lateral: float) -> Vector3:
+	var sample := PathMotion.sample(route, station)
+	var tangent: Vector3 = sample.tangent
+	var p: Vector3 = sample.position
+	if station < 0.0:
+		p += tangent * station
+	if lateral != 0.0:
+		# The side is taken across a 2 m chord: at a corner of the trail's polyline the tangent turns at
+		# once and a walker beside the route would jump (outside of the bend) or halt (inside).
+		var chord: Vector3 = PathMotion.sample(route, station + 1.0).position - PathMotion.sample(route, station - 1.0).position
+		chord.y = 0.0
+		if chord.length_squared() > 0.01:
+			tangent = chord.normalized()
+	return p + Vector3(tangent.z, 0, -tangent.x) * lateral
+
+## {station (m along the route of the nearest point), lateral (m to the right of it)} of a ground point.
+static func route_station(route: Dictionary, p: Vector3) -> Dictionary:
+	var points: PackedVector3Array = route.get("points", PackedVector3Array())
+	var distances: PackedFloat32Array = route.get("distances", PackedFloat32Array())
+	var best := {"station":0.0, "lateral":0.0}
+	var nearest := INF
+	for i in range(1, points.size()):
+		var a := Vector2(points[i - 1].x, points[i - 1].z)
+		var b := Vector2(points[i].x, points[i].z)
+		var q := Vector2(p.x, p.z)
+		var span := (b - a).length()
+		if span < 0.0001:
+			continue
+		var along := clampf((q - a).dot(b - a) / (span * span), 0.0, 1.0)
+		var foot := a.lerp(b, along)
+		var gap := q.distance_to(foot)
+		if gap < nearest:
+			nearest = gap
+			var dir := (b - a) / span
+			best = {"station":distances[i - 1] + span * along, "lateral":(q - foot).dot(Vector2(dir.y, -dir.x))}
+	return best
+
+## The way of walker `who` on the walk `key`: its place in the column, where it starts and where it ends.
+func walk_plan(key: String, who: String, route: Dictionary, end_spot: Vector3) -> Dictionary:
+	var id := key + "|" + who
+	var cached: Dictionary = walk_plans.get(id, {})
+	if not cached.is_empty() and (cached.end_spot as Vector3).distance_to(end_spot) < 0.3:
+		return cached
+	var slot: Vector2 = WALK_SLOTS.get(who, Vector2.ZERO)
+	var total := float(route.total)
+	var start: Variant = cached.get("start") if not cached.is_empty() else (walk_from.get("spots", {}).get(who) if String(walk_from.get("key", "")) == key else null)
+	var ends := route_station(route, end_spot)
+	var plan := {"lateral":slot.x, "back":slot.y, "cross":false, "total":total, "end_spot":end_spot, "start":start,
+		"end_station":clampf(float(ends.station), 0.0, total - maxf(slot.y, 0.0)), "has_start":false, "start_off":Vector3.ZERO, "join":WALK_JOIN_M}
+	if who == "horse":
+		# Her lane: on the side she stands at the start; at the target on the side of her resting spot.
+		var end_side := 1.0 if float(ends.lateral) >= 0.0 else -1.0
+		var start_side := end_side
+		if start is Vector3:
+			var begins := route_station(route, start)
+			if absf(float(begins.lateral)) > 0.4 and float(begins.station) < total * 0.5:
+				start_side = 1.0 if float(begins.lateral) >= 0.0 else -1.0
+		plan.lateral = absf(slot.x) * start_side
+		plan.cross = start_side != end_side and total >= WALK_CROSS_MIN_M
+		if start_side != end_side and not plan.cross:
+			plan.lateral = absf(slot.x) * end_side
+	if start is Vector3:
+		var first := walk_point(plan, route, 0.0)
+		var off: Vector3 = (start as Vector3) - first
+		off.y = 0.0
+		var tangent: Vector3 = PathMotion.sample(route, 0.0).tangent
+		plan.start_off = off
+		plan.has_start = true
+		# One that stands ahead of its place eases in over a longer stretch: it never steps back.
+		plan.join = maxf(WALK_JOIN_M, 1.6 * maxf(0.0, off.dot(tangent)))
+	walk_plans[id] = plan
+	if walk_plans.size() > 32:
+		walk_plans.erase(walk_plans.keys()[0])
+	return plan
+
+## Where the walker of `plan` is when the route's leading point has covered `d` m.
+func walk_point(plan: Dictionary, route: Dictionary, d: float) -> Vector3:
+	var total := float(plan.total)
+	var lateral := float(plan.lateral)
+	var back := float(plan.back)
+	if bool(plan.cross):
+		# The lane change: she draws ahead of the captain, crosses the trail before him, falls back.
+		var u := clampf((d / maxf(total, 0.01) - 0.25) / 0.5, 0.0, 1.0)
+		lateral = lerpf(lateral, -lateral, smoothstep(0.35, 0.65, u))
+		back -= WALK_CROSS_AHEAD_M * sin(PI * u)
+	var own := d - back
+	var p := lane_point(route, minf(own, total), lateral)
+	if bool(plan.has_start):
+		p += (plan.start_off as Vector3) * (1.0 - smoothstep(0.0, float(plan.join), d))
+	var station := float(plan.end_station)
+	return p.lerp(plan.end_spot, smoothstep(station - WALK_JOIN_M, station, own))
+
+## Pose of walker `who` when the route's leading point has covered `travelled` m at `speed`.
+func walk_pose(who: String, key: String, route: Dictionary, travelled: float, speed: float, arrived: bool, end_spot: Vector3) -> Dictionary:
+	if end_spot == Vector3.INF:
+		end_spot = PathMotion.sample(route, float(route.total)).position
+	var plan := walk_plan(key, who, route, end_spot)
+	var total := float(route.total)
+	var d := total if arrived else clampf(travelled, 0.0, total)
+	var there := arrived or d >= total - 0.001 or d - float(plan.back) >= float(plan.end_station)
+	if there:
+		return {"position":end_spot, "yaw":PathMotion.yaw_of(PathMotion.sample(route, total).tangent), "moving":false, "speed":0.0}
+	var p := walk_point(plan, route, d)
+	var step := walk_point(plan, route, d + 0.1) - p
+	step.y = 0.0
+	var rate := step.length() / 0.1
+	var yaw := PathMotion.yaw_of(step) if rate > 0.08 else PathMotion.yaw_of(PathMotion.sample(route, maxf(0.0, d - float(plan.back))).tangent)
+	return {"position":p, "yaw":yaw, "moving":true, "speed":speed * rate}
+
+## Where the mare rests at `node` (the arena gap for the boss, her spot beside the squad at a glade).
+func horse_rest_for(node: String) -> Vector3:
+	if node == "lf_boss_ancient_maw":
+		return boss_gap_point(HORSE_BOSS_STAND_OFF, -2.5)
+	return horse_rest_point(node, game.target_position(node))
 
 # ------------------------------------------------------------------ root-yaw turns
 ## Starts a turn clip whose node yaw follows rootYawDeg * smoothstep(t / length) (meta).
@@ -695,23 +900,14 @@ func update_horse(now: float, delta: float) -> void:
 	else:
 		target = horse_rest_point(String(horse.get("node", "")), target)
 	if move is Dictionary and not (move.get("path", []) as Array).is_empty():
-		var boss_move := String(move.get("targetId", "")) == "lf_boss_ancient_maw"
-		var sample := move_sample(move, now, 0.0, HORSE_BOSS_STAND_OFF if boss_move else -1.0, "horse")
-		target = sample.position
-		yaw = PathMotion.yaw_of(sample.tangent)
-		moving = not sample.arrived
-		speed_now = float(sample.speed)
-		if not boss_move:
-			# Final 4 m: she steers off the path end to her own spot beside the squad.
-			var rest := horse_rest_point(String(move.get("targetId", "")), Vector3.INF)
-			if rest != Vector3.INF:
-				var left := float(sample.route.total) - float(sample.distance)
-				var w := smoothstep(4.0, 0.0, left)
-				if w > 0.0:
-					var blended: Vector3 = (sample.position as Vector3).lerp(rest, w)
-					if blended.distance_to(target) > 0.01:
-						yaw = PathMotion.yaw_of(blended - target) if moving else yaw
-					target = blended
+		# 1028 (QA №8): her own line beside the column, from where she stands to her resting spot (walk_pose).
+		var progress := move_progress(move, now)
+		var walk := walk_pose("horse", String(progress.key), progress.route, float(progress.distance), float(progress.speed), bool(progress.arrived), horse_rest_for(String(move.get("targetId", ""))))
+		target = walk.position
+		moving = bool(walk.moving)
+		speed_now = float(walk.speed)
+		if moving:
+			yaw = float(walk.yaw)
 	# 1024: a menacing creature nearby frightens her: an alarmed start (alert), then she backs off
 	# ~2.5 m away from it, turned away, and stays alert, looking back at it.
 	var fear := "" if moving else menace_near(actor.position, 24.0)
@@ -729,8 +925,8 @@ func update_horse(now: float, delta: float) -> void:
 		yaw = float(motion.get("horse", {}).get("yaw", yaw)) if startled else PathMotion.yaw_of(away)
 	else:
 		horse_afraid.clear()
-	var measured := place("horse", actor, target, yaw, delta)
-	var speed := speed_now if moving else measured
+	var measured := place("horse", actor, target, yaw, delta, false, false, minf(speed_now * 1.25 + 0.3, HORSE_RUN_SPEED) if moving else HORSE_STEP_SPEED)
+	var speed := float(motion.get("horse", {}).get("pace", measured))
 	var mood := "alert" if not fear.is_empty() else String(horse.get("mood", "calm"))
 	var walking := moving or measured > 0.35
 	if walking:
@@ -1057,17 +1253,32 @@ func update_squad(now: float, delta: float) -> void:
 				markers.append({"position":actor.position + Vector3.UP * 1.4, "kind":"squad", "id":id})
 			continue
 		var pose := squad_pose(index, now)
-		var speed := place(id, actor, pose.position, pose.yaw, delta, false, bool(pose.get("keep_y", false)))
-		if pose.has("clip"):
+		# 1028: a walk follows its way at its pace (a little faster to catch up, never a surge); a beat on
+		# the server's clock (a lunge, a reel: `at`) moves as the beat says; any other spot is walked to.
+		var on_way: bool = pose.get("moving", false)
+		var timed: bool = pose.has("at")
+		var cap := 0.0
+		if on_way:
+			# (a spot far off the route's end — a cage door — is reached at a jog a moment after the
+			# server's arrival, not at a sprint on it)
+			cap = minf(float(pose.get("speed", 0.0)) * 1.25 + 0.3, SQUAD_RUN_SPEED)
+		elif not timed:
+			cap = SQUAD_STEP_SPEED
+		place(id, actor, pose.position, pose.yaw, delta, false, bool(pose.get("keep_y", false)), cap, not on_way and not timed)
+		var state: Dictionary = motion.get(id, {})
+		var pace := float(state.get("pace", 0.0))
+		var stepping: bool = not on_way and not timed and float(state.get("gap", 0.0)) > (0.12 if state.get("stepping", false) else 0.35)
+		state.stepping = stepping
+		if pose.has("clip") and not stepping:
 			if pose.get("hold", false):
 				actor.hold_end(pose.clip)
 			elif pose.has("at"):
 				actor.pose_at(pose.clip, pose.at)
 			else:
 				actor.play(pose.clip, 0.2)
-		elif not soldier_one_shot(actor) or pose.get("predicted", false):
-			# Speed-matched: the authoritative path speed while moving, the measured speed otherwise.
-			actor.locomote(float(pose.get("speed", 0.0)) if pose.get("moving", false) else speed, GUARD_CLIPS if pose.get("guard", false) else SOLDIER_CLIPS)
+		elif stepping or not soldier_one_shot(actor) or pose.get("predicted", false):
+			# Speed-matched to the ground he really covers this frame: no stride on the spot, no slide.
+			actor.locomote(pace, GUARD_CLIPS if pose.get("guard", false) else SOLDIER_CLIPS)
 		if show_actor(actor, actor.position):
 			markers.append({"position":actor.position + Vector3.UP * 1.4, "kind":"squad", "id":id})
 	if count > 0:
@@ -1094,13 +1305,16 @@ func squad_pose(index: int, now: float) -> Dictionary:
 	var move: Variant = squad.get("move")
 	var busy: Variant = squad.get("busy")
 	var node := String(squad.get("node", "lf_horse_origin"))
-	var lateral: Vector3 = SQUAD_FORMATION[index]
 	if move is Dictionary and not (move.get("path", []) as Array).is_empty():
-		var sample := move_sample(move, now, float(index) * 1.6)
-		var tangent: Vector3 = sample.tangent
-		var side := Vector3(tangent.z, 0, -tangent.x)
-		var p: Vector3 = sample.position + side * lateral.x * 0.8
-		return {"position":p, "yaw":PathMotion.yaw_of(tangent), "moving":not sample.arrived, "speed":sample.speed}
+		var target_id := String(move.get("targetId", node))
+		var progress := move_progress(move, now)
+		var rest_there := squad_rest_pose(index, target_id)
+		var walk := walk_pose("squad_%d" % index, String(progress.key), progress.route, float(progress.distance), float(progress.speed), bool(progress.arrived), rest_there.position)
+		if not bool(walk.moving):
+			# There (or with no way to go): the stable pose of the target, whatever the server's node says yet.
+			rest_there.position = walk.position
+			return rest_there
+		return walk
 	var fight: Dictionary = game.client.battle()
 	if busy != null and String(busy) == "battle" and not fight.is_empty():
 		return battle_member_pose(index, fight, now)
@@ -1114,6 +1328,12 @@ func squad_pose(index: int, now: float) -> Dictionary:
 			var side := Vector3(tangent.z, 0, -tangent.x)
 			var standing := float(sample.behind) < 0.0
 			return {"position":sample.position + side * [0.0, -0.9, 0.9][index], "yaw":PathMotion.yaw_of(tangent), "moving":not sample.arrived and not standing, "speed":sample.speed}
+	return squad_rest_pose(index, node)
+
+## The stable pose of a squad member standing at `node` (also the end of a walk to it).
+func squad_rest_pose(index: int, node: String) -> Dictionary:
+	var squad: Dictionary = game.client.squad()
+	var lateral: Vector3 = SQUAD_FORMATION[index]
 	var center: Vector3 = game.target_position(node)
 	var rest: Variant = squad.get("position")
 	if rest is Dictionary and (center == Vector3.INF or node.contains("#")):
@@ -1168,9 +1388,13 @@ func squad_pose(index: int, now: float) -> Dictionary:
 			fwd.y = 0
 			fwd = fwd.normalized() if fwd.length_squared() > 0.01 else Vector3.FORWARD
 			var right_g := Vector3(fwd.z, 0, -fwd.x)
-			var base := center - fwd * float(STAND_OFF.guardian) if node.ends_with(":guardian") else center
+			var base := center - fwd * guardian_stand_off(site_here) if node.ends_with(":guardian") else center
 			var spot: Vector3 = base + right_g * [0.0, -1.3, 1.3][index] - fwd * [0.0, 0.5, 0.5][index]
 			return {"position":spot, "yaw":PathMotion.yaw_of(creature.position - spot), "guard":true}
+	if target_kind(node) == "guardian" and String(game.client.poi(site_here).get("guardian", {}).get("state", "alive")) == "defeated":
+		# 1028 (QA №3): the creature has fallen — they stay where they fought it, by the body.
+		var spot := melee_spot(site_here, index)
+		return {"position":spot.position, "yaw":spot.yaw}
 	var focus := focus_for_node(node, center)
 	var forward := (focus - center)
 	forward.y = 0
@@ -1179,7 +1403,7 @@ func squad_pose(index: int, now: float) -> Dictionary:
 	forward = forward.normalized()
 	var right := Vector3(forward.z, 0, -forward.x)
 	if target_kind(node) == "guardian":
-		center = center - forward * float(STAND_OFF.guardian)
+		center = center - forward * guardian_stand_off(site_here)
 	elif node.begins_with("lf_site_") and not node.contains(":"):
 		# Glade centre: the three stand abreast on the cage side, clear of the guardian's spot.
 		center = center - forward * 0.4
@@ -1193,7 +1417,9 @@ func focus_for_node(node: String, center: Vector3) -> Vector3:
 		var anchor: Dictionary = game.site_anchor(site_id)
 		match node.get_slice(":", 1):
 			"guardian":
-				return anchor.get("guardian", center) + (anchor.get("guardian", center) - anchor.get("approach", center)).normalized() * 0.1
+				# 1 m past the creature's spot on the approach axis (1028: the 0.1 m of 1027 sat exactly on
+				# squad_rest_pose's "no direction" threshold, 0.1² = 0.01, and the squad stood off to the side).
+				return anchor.get("guardian", center) + (anchor.get("guardian", center) - anchor.get("approach", center)).normalized() * 1.0
 			"cage":
 				return anchor.get("cage", center)
 	if node.begins_with("lf_site_"):
@@ -1820,6 +2046,7 @@ func update_guardian(site_id: String, poi: Dictionary, anchor: Dictionary, now: 
 	var actor := rig(id, paths[0], paths[1], (1.02 + 0.16 * level) * CreatureVisuals.display_scale(species))
 	if fresh:
 		actor.painted = false
+		actor.model_yaw = CREATURE_MODEL_YAW
 		actor.set_meta("occluder_height", 3.0)
 		if CreatureVisuals.active(species):
 			actor.creature_species = species
@@ -1848,7 +2075,7 @@ func update_guardian(site_id: String, poi: Dictionary, anchor: Dictionary, now: 
 	if not menacing:
 		menace.erase(site_id)
 	if in_battle:
-		var lunge := guardian_battle_offset(fight, now, home)
+		var lunge := guardian_battle_offset(fight, now, home, actor)
 		place(id, actor, home + lunge, PathMotion.yaw_of(battle_focus(fight) - home), delta)
 		guardian_battle_pose(actor, fight, now)
 	elif menacing:
@@ -2030,10 +2257,154 @@ func battle_focus(fight: Dictionary) -> Vector3:
 	var approach: Vector3 = anchor.get("approach", enemy + Vector3(0, 0, 4))
 	var away := Vector3(approach.x - enemy.x, 0, approach.z - enemy.z)
 	away = away.normalized() if away.length_squared() > 0.01 else Vector3.BACK
-	return enemy + away * MELEE
+	return enemy + away * melee_distance(site_id)
 
-## The creature's own motion in the fight: a lunge at the squad on each strike, a recoil on hits.
-func guardian_battle_offset(fight: Dictionary, now: float, home: Vector3) -> Vector3:
+## Build 1028: the creature models of 1027 are longer than the ones the fight was laid out for (Tenerys I
+## reaches 2.7 m ahead of its centre), and — see CREATURE_MODEL_YAW — they now face the squad: the squad
+## fights MELEE_GAP in front of the creature's muzzle, never closer than the old MELEE.
+const MELEE_GAP := 0.7
+## The creature models look along their +X (creature registry: "head at +X"; landscape.gd turns them by
+## the same quarter turn). Until 1027 the forest rigs left them unturned: a guardian stood with its flank
+## to the squad it menaced and fought, head 90° away.
+const CREATURE_MODEL_YAW := -PI * 0.5
+
+func melee_distance(site_id: String) -> float:
+	var spec: Dictionary = game.client.poi(site_id).get("guardian", {})
+	var species := String(spec.get("species", ""))
+	if species.is_empty() or not CreatureVisuals.active(species):
+		return MELEE
+	var reach: Array = CreatureVisuals.entry(species).get("authored_bounds_m", {}).get("x", [0.0, 0.0])
+	var muzzle := float(reach[1]) * (1.02 + 0.16 * clampi(int(spec.get("level", 1)), 1, 3)) * CreatureVisuals.display_scale(species)
+	return maxf(MELEE, muzzle + MELEE_GAP)
+
+## Where the squad stops before a guardian: its fighting distance plus the run of the charge.
+func guardian_stand_off(site_id: String) -> float:
+	return melee_distance(site_id) + CHARGE_FROM
+
+## STAND_OFF of a CONTRACT targetId (a guardian's follows its size).
+func stand_off_for(target_id: String) -> float:
+	var kind := target_kind(target_id)
+	if kind == "guardian":
+		return guardian_stand_off(target_id.get_slice(":", 0))
+	return float(STAND_OFF.get(kind, 0.0))
+
+## Build 1028 (QA №2 «Тенерис обрывает прыжок до отрыва лап»): a guardian strike is one authored clip from
+## wind-up to recovery, timed so that its contact frame (clip_manifest contact_s) falls on the server's
+## hit event. Until 1027 the clip started at the attack / ability event and the creature's own `hit`
+## event 0.35 s later took the pose away (the 1.6 s pounce never left the ground, the claw swipe was cut
+## before its contact). The strikes are read from the timeline once per fight: [{t, contact, kind,
+## attack, order, telegraph}] — `contact` = the hit event that follows the strike (≤ STRIKE_PAIR_S).
+const STRIKE_PAIR_S := 1.5
+const STRIKE_FALLBACK_CONTACT_S := 0.35
+## How far a pounce / charge carries the creature towards the squad's line (m from its fighting spot: its
+## front paws come down on the line MELEE_GAP before its muzzle).
+const STRIKE_REACH := 1.0
+## A plain strike's lunge (m) and its way back after the contact (s).
+const STRIKE_LUNGE := 1.0
+const STRIKE_LUNGE_BACK_S := 0.55
+## A reaction to a squad hit is shown for at least this long before a strike's wind-up takes over,
+## and never past the point where the strike commits (the paws leave the ground / the blow is thrown).
+const STRIKE_HIT_SHOWN_S := 0.3
+var _strikes_source: Array = []
+var _strikes: Array = []
+
+func guardian_strikes(fight: Dictionary) -> Array:
+	var events: Array = timeline(fight)
+	if is_same(events, _strikes_source):
+		return _strikes
+	_strikes_source = events
+	_strikes = []
+	_index_timeline(fight)
+	var telegraph_at := {}
+	for i in _tl_events.size():
+		var event: Dictionary = _tl_events[i]
+		if String(event.get("actor", "")) != "guardian":
+			continue
+		var kind := String(event.get("type", ""))
+		if kind == "telegraph":
+			telegraph_at[String(event.get("attack", ""))] = float(event.get("t", 0.0))
+			continue
+		if kind not in ["attack", "ability"]:
+			continue
+		var at := float(event.get("t", 0.0))
+		var contact := at + STRIKE_FALLBACK_CONTACT_S
+		for j in range(i + 1, _tl_events.size()):
+			var later: Dictionary = _tl_events[j]
+			if float(later.get("t", 0.0)) - at > STRIKE_PAIR_S:
+				break
+			if String(later.get("actor", "")) != "guardian":
+				continue
+			if String(later.get("type", "")) in ["attack", "ability"]:
+				break
+			if String(later.get("type", "")) == "hit":
+				contact = float(later.get("t", 0.0))
+				break
+		var attack := String(event.get("attack", ""))
+		var telegraph := float(telegraph_at.get(attack, -INF)) if kind == "ability" else -INF
+		telegraph_at.erase(attack)
+		_strikes.append({"t":at, "contact":contact, "kind":kind, "attack":attack, "order":int(event.get("order", 0)), "telegraph":telegraph})
+	return _strikes
+
+## The clip of a strike on this creature: {clip (candidates), contact_s, length, commit_s, short}.
+func guardian_strike_clip(actor: Rig, strike: Dictionary) -> Dictionary:
+	var candidates: Array = ["Attack"]
+	if String(strike.kind) == "ability":
+		# The server names the ability (pounce, antler_charge, tusk_sweep, shockwave): creatures v2 maps
+		# it to the species' own clip; the legacy models have the one Attack.
+		candidates = [String(strike.attack), "special", "attack_pounce", "Attack"]
+	elif int(strike.order) % 2 == 0:
+		candidates = ["attack_claw", "Attack"]
+	var result := {"clip":candidates, "contact_s":STRIKE_FALLBACK_CONTACT_S, "length":maxf(0.9, actor.clip_length(candidates)), "commit_s":0.15, "short":""}
+	var resolved_name := actor.resolve(candidates) if actor.is_ready() else ""
+	if not actor.creature_species.is_empty() and resolved_name.contains("__"):
+		var short := resolved_name.get_slice("__", resolved_name.get_slice_count("__") - 1)
+		var row: Dictionary = CreatureVisuals.clip_row(actor.creature_species, short)
+		if not row.is_empty():
+			result.short = short
+			result.contact_s = float(row.get("contact_s", STRIKE_FALLBACK_CONTACT_S))
+			result.length = float(row.get("length_s", result.length))
+			result.commit_s = maxf(0.0, float(result.contact_s) - 0.2)
+			var forward: Array = row.get("motion", {}).get("forward_m", [])
+			if not forward.is_empty():
+				var peak := 0.0
+				var leaves := -1
+				for i in forward.size():
+					peak = maxf(peak, float(forward[i]))
+					if leaves < 0 and float(forward[i]) > 0.001:
+						leaves = i
+				if peak > 0.05:
+					result.peak = peak
+					result.stays = float(forward.back()) > peak * 0.1
+					result.commit_s = maxf(0.0, float(maxi(leaves, 0)) / float(row.get("fps", 30.0)) - 0.15)
+	return result
+
+## The strike on screen at `elapsed`: {strike, spec, local, done, start} or {}. `done` = its clip has
+## played (a creature that landed a pounce is then on its way back; local keeps counting).
+func guardian_strike_now(actor: Rig, fight: Dictionary, elapsed: float) -> Dictionary:
+	var best := {}
+	for strike: Dictionary in guardian_strikes(fight):
+		var spec := guardian_strike_clip(actor, strike)
+		var start := float(strike.contact) - float(spec.contact_s)
+		if start > elapsed:
+			break
+		best = {"strike":strike, "spec":spec, "local":elapsed - start, "done":elapsed - start >= float(spec.length), "start":start}
+	return best
+
+## Seconds a displaced creature (a landed pounce) takes to back off to its fighting spot.
+func guardian_back_off_s(actor: Rig, fight: Dictionary, shown: Dictionary) -> float:
+	var free := INF
+	var clip_end := float(shown.start) + float(shown.spec.length)
+	for strike: Dictionary in guardian_strikes(fight):
+		var start := float(strike.contact) - float(guardian_strike_clip(actor, strike).contact_s)
+		if start > float(shown.start) + 0.001:
+			free = start - clip_end
+			break
+	return clampf(free, 0.3, 0.9)
+
+## The creature's own motion in the fight: towards the squad with each strike (a plain strike lunges
+## and comes back around its contact; a pounce / charge follows its clip's own forward curve, scaled to
+## STRIKE_REACH, and a clip that ends displaced backs off afterwards), a recoil on the squad's hits.
+func guardian_battle_offset(fight: Dictionary, now: float, home: Vector3, actor: Rig = null) -> Vector3:
 	var elapsed := battle_elapsed(fight, now)
 	var toward := battle_focus(fight) - home
 	toward.y = 0
@@ -2041,12 +2412,33 @@ func guardian_battle_offset(fight: Dictionary, now: float, home: Vector3) -> Vec
 	var amount := 0.0
 	for event in timeline_window(fight, elapsed - 1.0, elapsed):
 		var at := float(event.get("t", 0.0))
-		var kind := String(event.get("type", ""))
-		if String(event.get("actor", "")) == "guardian" and kind in ["attack", "ability"]:
-			amount += 1.1 * sin(PI * clampf((elapsed - at) / 0.9, 0.0, 1.0))
-		elif String(event.get("actor", "")) == "squad" and kind == "hit":
+		if String(event.get("actor", "")) == "squad" and String(event.get("type", "")) == "hit":
 			amount -= 0.35 * sin(PI * clampf((elapsed - at) / 0.45, 0.0, 1.0))
+	if actor != null and is_instance_valid(actor):
+		var shown := guardian_strike_now(actor, fight, elapsed)
+		if not shown.is_empty() and not guardian_fallen(fight, elapsed):
+			amount += guardian_strike_reach(actor, fight, shown)
 	return toward * amount
+
+## Metres towards the squad of the strike on screen (see guardian_battle_offset).
+func guardian_strike_reach(actor: Rig, fight: Dictionary, shown: Dictionary) -> float:
+	var spec: Dictionary = shown.spec
+	var local := float(shown.local)
+	if spec.has("peak"):
+		var carried := CreatureVisuals.motion_at(actor.creature_species, String(spec.short), minf(local, float(spec.length))).x / float(spec.peak)
+		if bool(spec.get("stays", false)) and local > float(spec.length):
+			carried *= 1.0 - smoothstep(0.0, guardian_back_off_s(actor, fight, shown), local - float(spec.length))
+		return STRIKE_REACH * carried
+	var contact := float(spec.contact_s)
+	if local <= contact:
+		return STRIKE_LUNGE * smoothstep(0.0, maxf(contact, 0.05), local)
+	return STRIKE_LUNGE * (1.0 - smoothstep(0.0, STRIKE_LUNGE_BACK_S, local - contact))
+
+func guardian_fallen(fight: Dictionary, elapsed: float) -> bool:
+	for event in timeline_window(fight, -1.0e9, elapsed):
+		if String(event.get("type", "")) == "death" and String(event.get("actor", "")) == "guardian":
+			return true
+	return false
 
 func guardian_battle_pose(actor: Rig, fight: Dictionary, now: float) -> void:
 	var elapsed := battle_elapsed(fight, now)
@@ -2062,20 +2454,38 @@ func guardian_battle_pose(actor: Rig, fight: Dictionary, now: float) -> void:
 		# The squad lost or withdrew: the creature roars over the field.
 		actor.play(["Roar", "Alert", "Idle"], 0.2)
 		return
-	var own := latest_event(fight, elapsed, "guardian", 1.3)
-	if not own.is_empty() and String(own.get("type", "")) in ["attack", "ability", "telegraph"]:
-		var kind := String(own.type)
-		var clip: Array = ["Roar", "Alert", "Attack"]
-		if kind == "attack":
-			clip = ["attack_claw", "Attack"] if int(own.get("order", 0)) % 2 == 0 else ["Attack"]
-		elif kind == "ability":
-			clip = ["attack_pounce", "Attack"]
-		actor.pose_at(clip, elapsed - float(own.get("t", 0.0)))
+	var struck := latest_event(fight, elapsed, "squad", 0.5, "hit")
+	var struck_for := elapsed - float(struck.get("t", 0.0)) if not struck.is_empty() else INF
+	var shown := guardian_strike_now(actor, fight, elapsed)
+	if not shown.is_empty() and not bool(shown.done):
+		var spec: Dictionary = shown.spec
+		var local := float(shown.local)
+		# A squad hit just before / in the first moments of the wind-up still reads (STRIKE_HIT_SHOWN_S),
+		# as long as the strike has not committed by the time the reaction ends.
+		if struck_for < STRIKE_HIT_SHOWN_S and local + (STRIKE_HIT_SHOWN_S - struck_for) <= float(spec.commit_s):
+			actor.pose_at(["Hit"], struck_for)
+			return
+		actor.pose_at(spec.clip, local)
 		return
-	var struck := latest_event(fight, elapsed, "squad", 0.6, "hit")
 	if not struck.is_empty():
-		actor.pose_at(["Hit"], maxf(0.0, elapsed - float(struck.get("t", 0.0))))
+		actor.pose_at(["Hit"], maxf(0.0, struck_for))
 		return
+	if not shown.is_empty() and shown.spec.has("peak") and bool(shown.spec.get("stays", false)):
+		# After a landed pounce: it backs off to its fighting spot, facing the squad (the walk cycle
+		# played backwards at the pace of the way back).
+		var back_s := guardian_back_off_s(actor, fight, shown)
+		var since := float(shown.local) - float(shown.spec.length)
+		if since < back_s:
+			var pace := STRIKE_REACH / back_s * 1.5 * (1.0 - absf(2.0 * since / back_s - 1.0)) + 0.2
+			var authored := maxf(0.3, CreatureVisuals.clip_speed(actor.creature_species, "Walk") * actor.model_scale)
+			actor.play(["Walk"], 0.15, false, -clampf(pace / authored, 0.3, 2.6))
+			return
+	for strike: Dictionary in guardian_strikes(fight):
+		# The telegraphed ability: the roar until its wind-up starts.
+		var from := float(strike.telegraph)
+		if from > -INF and elapsed >= from and elapsed < float(strike.t):
+			actor.pose_at(["Roar", "Alert", "Attack"], elapsed - from)
+			return
 	if elapsed < 1.2:
 		actor.pose_at(["Roar", "Alert", "Idle"], elapsed)
 		return
@@ -2104,7 +2514,7 @@ func battle_member_pose(index: int, fight: Dictionary, now: float) -> Dictionary
 	away = away.normalized() if away.length_squared() > 0.01 else Vector3.BACK
 	# boss fight: a tight wedge inside the entrance gap — at ±24° the wing soldiers stood behind the entrance
 	# rocks from the city camera (qa_forest_arena_camera: 2-17 % of their silhouette visible)
-	var distance: float = ([BOSS_FIGHT_DISTANCE, BOSS_FIGHT_DISTANCE - 1.2, BOSS_FIGHT_DISTANCE - 1.2][index]) if boss_fight else MELEE + [0.0, 0.35, 0.35][index]
+	var distance: float = ([BOSS_FIGHT_DISTANCE, BOSS_FIGHT_DISTANCE - 1.2, BOSS_FIGHT_DISTANCE - 1.2][index]) if boss_fight else melee_distance(site_id) + [0.0, 0.35, 0.35][index]
 	var spread: float = ([0.0, -0.17, 0.17] if boss_fight else [0.0, -0.62, 0.62])[index]
 	var p := enemy + away.rotated(Vector3.UP, spread) * distance
 	var yaw := PathMotion.yaw_of(enemy - p)
@@ -2113,11 +2523,15 @@ func battle_member_pose(index: int, fight: Dictionary, now: float) -> Dictionary
 	if not boss_fight:
 		var wounded := wounded_members(fight, elapsed)
 		if ended:
-			if String(fight.get("outcome", "")) != "victory":
-				# Defeat / withdrawal: back to the guard line, shields up.
+			var outcome := String(fight.get("outcome", "pending"))
+			if outcome not in ["victory", "pending", ""]:
+				# Defeat / withdrawal: back to the guard line, shields up (walked there: update_squad).
 				return {"position":enemy + away.rotated(Vector3.UP, spread) * (distance + CHARGE_FROM + 1.5), "yaw":yaw, "guard":true}
+			# Victory, or the timer has run out and the server's result is still on its way (QA №3: until
+			# 1027 `pending` took the defeat branch and the three slid 4 m back from the fallen creature in
+			# a quarter of a second): they hold their ground where they fought.
 			if wounded.has(index):
-				return {"position":p + away * 0.6, "yaw":yaw, "clip":["lf_soldier_help", "lf_soldier_guard", "Idle"]}
+				return {"position":p, "yaw":yaw, "clip":["lf_soldier_help", "lf_soldier_guard", "Idle"]}
 			return {"position":p, "yaw":yaw, "clip":["lf_soldier_guard", "lf_soldier_idle", "Idle"]}
 		if elapsed < CHARGE_S:
 			# The charge: from the guard line onto the melee spot (jog, speed-matched).
@@ -2143,6 +2557,17 @@ func battle_member_pose(index: int, fight: Dictionary, now: float) -> Dictionary
 			var reel := 0.0 if boss_fight else 0.5 * sin(PI * clampf((elapsed - at) / 0.6, 0.0, 1.0))
 			return {"position":p - (enemy - p).normalized() * reel, "yaw":yaw, "clip":["lf_soldier_hit", "Hit"], "at":elapsed - at}
 	return {"position":p, "yaw":yaw, "clip":["lf_soldier_guard", "lf_soldier_idle", "Shield_Block", "Idle"]}
+
+## Where squad member `index` fights a glade's guardian: {position, yaw} (MELEE m before it, on the approach side).
+func melee_spot(site_id: String, index: int) -> Dictionary:
+	var anchor: Dictionary = game.site_anchor(site_id)
+	var enemy: Vector3 = anchor.get("guardian", anchor.get("center", Vector3.ZERO))
+	var approach: Vector3 = anchor.get("approach", enemy + Vector3(0, 0, 4))
+	var away := (approach - enemy)
+	away.y = 0
+	away = away.normalized() if away.length_squared() > 0.01 else Vector3.BACK
+	var p: Vector3 = enemy + away.rotated(Vector3.UP, [0.0, -0.62, 0.62][index]) * (melee_distance(site_id) + [0.0, 0.35, 0.35][index])
+	return {"position":p, "yaw":PathMotion.yaw_of(enemy - p)}
 
 ## Sparks and sound hooks on the fight's contact moments (each timeline event once per fight).
 func update_fight_fx(now: float) -> void:
@@ -2302,23 +2727,23 @@ func update_boss(now: float, delta: float) -> void:
 		markers.append({"position":actor.position + Vector3.UP * 3.0, "kind":"boss", "id":"boss"})
 		tags.append({"position":actor.position + Vector3.UP * 6.5 * boss_scale, "text":game.content.species_name("ancient_maw"), "kind":"boss"})
 
-## Boss clip for the server timeline at `elapsed`: phase change → stagger then phase_roar;
-## the telegraphed attack (clip local time = schedule local time, so active_begin lines up
-## with the decal's active window); a squad volley landing in the recovery → hit.
+## Boss clip for the server timeline at `elapsed`: the telegraphed attack (clip local time = schedule
+## local time, so active_begin lines up with the decal's active window); the phase reaction (stagger,
+## phase_roar) around it, see boss_phase_beat; a squad volley landing in the recovery → hit.
 func boss_battle_pose(actor: Rig, fight: Dictionary, elapsed: float, attack: Dictionary) -> void:
-	var phase := latest_event(fight, elapsed, "boss", 3.9, "phase")
-	if not phase.is_empty() and float(phase.get("t", 0.0)) > 0.05:
-		var since := elapsed - float(phase.get("t", 0.0))
-		if since < 1.05:
-			actor.pose_at(["lf_boss_stagger", "Hit"], since)
-		else:
-			actor.pose_at(["lf_boss_phase_roar", "Roar"], since - 1.05, 0.3)
+	var beat := boss_phase_beat(fight, elapsed)
+	if not beat.is_empty():
+		actor.pose_at(beat.clip, float(beat.at), 0.25, float(beat.get("rate", 1.0)))
 		return
 	if not attack.is_empty():
 		var name := "lf_boss_" + String(attack.attack)
 		var local := float(attack.local)
 		var spec := actor.clip_meta(name)
 		var recovery := float(spec.get("markers", {}).get("active_end", spec.get("markers", {}).get("wave_2_end", 99.0)))
+		if String(attack.attack) == "lane_charge":
+			# The charge carries the body ~2.6 m off its mark and walks it back in the recovery: a hit
+			# reaction before it is back would snap it home.
+			recovery = float(boss_attack_window({"attack":"lane_charge", "start":0.0}).settle) - 0.2
 		var struck := latest_event(fight, elapsed, "squad", 0.55, "hit")
 		if local > recovery + 0.2 and not struck.is_empty() and float(struck.get("t", 0.0)) - (elapsed - local) > recovery:
 			actor.pose_at(["lf_boss_hit", "Hit"], elapsed - float(struck.get("t", 0.0)))
@@ -2330,6 +2755,104 @@ func boss_battle_pose(actor: Rig, fight: Dictionary, elapsed: float, attack: Dic
 		actor.pose_at(["lf_boss_hit", "Hit"], elapsed - float(struck_idle.get("t", 0.0)))
 		return
 	actor.play(["lf_boss_idle", "Idle"], 0.3)
+
+## Build 1028 (QA №1 «смена фазы перекрывает разгон и взмах хвостом»): the server's attacks run back to
+## back (a recovery ends where the next telegraph begins), and a phase change (an HP threshold) lands
+## anywhere inside them. Until 1027 the phase reaction owned the boss for 3.9 s from the phase event,
+## so the charge and the tail sweep whose telegraph it landed in dealt their damage under a roar.
+## Now every damaging attack keeps its committed wind-up (BOSS_COMMIT_LEAD s before the active window),
+## its active window and its recovery until the body is back on its mark (BOSS_SETTLE of the recovery);
+## the reaction takes the time around them:
+## * stagger — at the phase event, only in the early telegraph (cut where the wind-up commits);
+## * phase_roar — in the first gap after it between a settled recovery and the next committed wind-up
+##   (the early telegraph of the next attack; its ground decal keeps showing), slightly time-scaled so
+##   the roar itself (the jaw closes 2.2 s into the 2.8 s clip) fits the gap.
+const BOSS_COMMIT_LEAD := 0.75
+const BOSS_SETTLE := 0.85
+const BOSS_STAGGER_S := 1.05
+const BOSS_STAGGER_MIN := 0.5
+const BOSS_ROAR_CORE_S := 2.3
+const BOSS_ROAR_MIN := 1.6
+const BOSS_ROAR_MAX_RATE := 1.25
+const BOSS_PHASE_MEMORY_S := 12.0
+
+## {start, commit, active_from, active_to, settle, end} of a scheduled attack (battle seconds).
+func boss_attack_window(entry: Dictionary) -> Dictionary:
+	var attack := String(entry.get("attack", ""))
+	var spec: Dictionary = telegraphs.timing(attack) if telegraphs != null else Telegraphs.FALLBACK_TIMING.get(attack, Telegraphs.FALLBACK_TIMING.jaw_arc)
+	var start := float(entry.get("start", 0.0))
+	var telegraph := float(spec.get("telegraphSeconds", 2.4))
+	var active := float(spec.get("activeSeconds", 0.45))
+	if attack == "stomp_waves":
+		active = float(spec.get("waveStartIntervalSeconds", 0.9)) * (int(spec.get("waveCount", 2)) - 1) + float(spec.get("waveActiveSeconds", 0.4))
+	var recovery := float(spec.get("recoverySeconds", 1.4))
+	return {"attack":attack, "start":start, "commit":start + maxf(0.0, telegraph - BOSS_COMMIT_LEAD), "active_from":start + telegraph,
+		"active_to":start + telegraph + active, "settle":start + telegraph + active + recovery * BOSS_SETTLE, "end":start + telegraph + active + recovery}
+
+## The phase reaction shown at `elapsed`: {clip, at, rate} or {} (the attack / idle logic decides).
+func boss_phase_beat(fight: Dictionary, elapsed: float) -> Dictionary:
+	var phase := latest_event(fight, elapsed, "boss", BOSS_PHASE_MEMORY_S, "phase")
+	if phase.is_empty() or float(phase.get("t", 0.0)) <= 0.05:
+		return {}
+	var plan := boss_phase_plan(fight, float(phase.get("t", 0.0)))
+	if elapsed >= float(plan.stagger_from) and elapsed < float(plan.stagger_to):
+		return {"clip":["lf_boss_stagger", "Hit"], "at":elapsed - float(plan.stagger_from), "rate":1.0}
+	if elapsed >= float(plan.roar_from) and elapsed < float(plan.roar_to):
+		return {"clip":["lf_boss_phase_roar", "Roar"], "at":(elapsed - float(plan.roar_from)) * float(plan.roar_rate), "rate":float(plan.roar_rate)}
+	return {}
+
+## When the reaction to the phase event at `at` plays: {stagger_from, stagger_to, roar_from, roar_to,
+## roar_rate}; an empty span (from == to) = that beat is skipped. A pure function of the timeline.
+func boss_phase_plan(fight: Dictionary, at: float) -> Dictionary:
+	if telegraphs != null:
+		telegraphs.build_schedule(fight)
+	var windows: Array = []
+	for entry in (telegraphs.schedule if telegraphs != null else []):
+		windows.append(boss_attack_window(entry))
+	var death_at := INF
+	for event in timeline_window(fight, at, 1.0e9):
+		if String(event.get("type", "")) == "death":
+			death_at = minf(death_at, float(event.get("t", 0.0)))
+	var plan := {"stagger_from":at, "stagger_to":at, "roar_from":at, "roar_to":at, "roar_rate":1.0}
+	# Stagger: only where no attack is committed, recovering off its mark or striking.
+	var free_until := boss_free_until(windows, at)
+	if free_until - at >= BOSS_STAGGER_MIN:
+		plan.stagger_to = minf(at + BOSS_STAGGER_S, free_until)
+	# Roar: the first gap long enough for the roar itself.
+	var from := float(plan.stagger_to)
+	for attempt in 4:
+		var busy := boss_busy_until(windows, from)
+		if busy > from:
+			from = busy
+		var gap_end := minf(boss_free_until(windows, from), death_at)
+		if gap_end - from >= BOSS_ROAR_MIN:
+			var span := minf(gap_end - from, BOSS_ROAR_CORE_S + 0.5)
+			plan.roar_from = from
+			plan.roar_to = from + span
+			plan.roar_rate = clampf(BOSS_ROAR_CORE_S / span, 1.0, BOSS_ROAR_MAX_RATE)
+			break
+		if gap_end >= death_at or from - at > BOSS_PHASE_MEMORY_S - BOSS_ROAR_MIN:
+			break
+		from = gap_end + 0.001
+	return plan
+
+## End of the busy span (committed wind-up … settled recovery) that holds `t`, or `t` when it is free.
+func boss_busy_until(windows: Array, t: float) -> float:
+	var until := t
+	for w: Dictionary in windows:
+		if t >= float(w.commit) - 0.0005 and t < float(w.settle):
+			until = maxf(until, float(w.settle))
+	return until
+
+## Start of the next committed wind-up after the free moment `t` (INF when none follows; `t` when busy).
+func boss_free_until(windows: Array, t: float) -> float:
+	if boss_busy_until(windows, t) > t:
+		return t
+	var next := INF
+	for w: Dictionary in windows:
+		if float(w.commit) > t:
+			next = minf(next, float(w.commit))
+	return next
 
 func on_boss_started() -> void:
 	boss_awake_ms = now_ms()

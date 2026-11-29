@@ -383,6 +383,9 @@ func scenario_muster() -> void:
 const PATROLS := {"velkor":Vector2(-0.35, -60.13), "kamneklyk":Vector2(102.5, 20.0), "kornelom":Vector2(70.0, -70.0)}
 const FEET := {"kornelom":["Root_FL_02", "Root_L_02", "Root_BL_02", "Root_B_02", "Root_BR_02", "Root_R_02", "Root_FR_02"]}
 const PAWS := ["Foot_Front_L", "Foot_Front_R", "Foot_Hind_L", "Foot_Hind_R"]
+## Build 1030 QA: the bones that carry the contact (toes for the paws, the root ends for Kornelom)
+const CONTACTS := {"kornelom":["Root_FL_02", "Root_L_02", "Root_BL_02", "Root_B_02", "Root_BR_02", "Root_R_02", "Root_FR_02"]}
+const TOES := ["Toe_Front_L", "Toe_Front_R", "Toe_Hind_L", "Toe_Hind_R"]
 
 func scenario_turn() -> void:
 	var base: Dictionary = (cases.S14.snapshots[0].state as Dictionary).duplicate(true)
@@ -429,10 +432,13 @@ func scenario_turn() -> void:
 			var actor := stage.creatures.get_node_or_null(NodePath(String(encounter.id))) as Node3D
 			if actor != null:
 				var info: Dictionary = CombatV010.info(actor)
-				var row := {"t":float(k) / FPS, "yaw":actor.rotation.y, "p":[actor.position.x, actor.position.z], "clip":String(info.get("clip", "")), "feet":[]}
+				var row := {"t":float(k) / FPS, "yaw":actor.rotation.y, "p":[actor.position.x, actor.position.z], "clip":String(info.get("clip", "")), "feet":[], "toes":[]}
 				for bone in feet:
 					var foot := bone_world(actor, bone)
 					row.feet.append([foot.x, foot.y, foot.z])
+				for bone in CONTACTS.get(species, TOES):
+					var toe := bone_world(actor, bone)
+					row.toes.append([toe.x, toe.y, toe.z])
 				trace.append(row)
 			ms += 1000.0 / FPS
 			k += 1
@@ -484,6 +490,42 @@ func scenario_turn() -> void:
 		# 1027 for comparison: a foot 1.2 m off the centre swept π × 1.2 ≈ 3.8 m per turn-about on the ground.
 		var per_turn := slide / float(feet.size()) / 3.0
 		check(per_turn < 0.45 and lifted > 0, "%s: a standing foot travels %.2f m per turn-about on average (feet lifted in %d foot-frames)" % [species, per_turn, lifted])
+		# Build 1030 QA: the measure above calls a foot standing when its bone is near the lowest height it
+		# reaches over the whole trace, the walk over the hills included — Dragor's feet were never counted
+		# (0 of 2016 foot-frames), Velkor's once. Here a support (its contact bone: toe, root end) stands while
+		# it is within 1 cm × scale of its own planted height above the LOCAL ground under it (a paw settling
+		# the last centimetres of its landing is not standing yet); each support's coverage is counted and
+		# an empty one fails («опора не измерена»); a standing support travels in the world at most
+		# 3 cm × scale over one stance.
+		var rel: Array = []
+		for row: Dictionary in trace:
+			var hs: Array = []
+			for f in CONTACTS.get(species, TOES).size():
+				var under: Vector3 = stage.ground_point(Vector3(float(row.toes[f][0]), 0.0, float(row.toes[f][2])))
+				hs.append(float(row.toes[f][1]) - under.y)
+			rel.append(hs)
+		var contacts: Array = CONTACTS.get(species, TOES)
+		for f in contacts.size():
+			var planted := INF
+			for i in trace.size():
+				if String(trace[i].clip) == "turn_left":
+					planted = minf(planted, float(rel[i][f]))
+			var covered := 0
+			var worst := 0.0
+			var run_start := -1
+			for i in trace.size():
+				if String(trace[i].clip) == "turn_left" and float(rel[i][f]) < planted + 0.01 * scale:
+					covered += 1
+					if run_start < 0:
+						run_start = i
+					var a0: Array = trace[run_start].toes[f]
+					var b0: Array = trace[i].toes[f]
+					worst = maxf(worst, Vector2(float(b0[0]) - float(a0[0]), float(b0[2]) - float(a0[2])).length())
+				else:
+					run_start = -1
+			check(covered > 0, "%s %s: support measured in %d turn frames%s" % [species, contacts[f], covered, "" if covered > 0 else " — опора не измерена"])
+			if covered > 0:
+				check(worst <= 0.03 * scale + 0.005, "%s %s: a standing support travels %.3f m in the world over one stance (limit %.3f; %d frames measured)" % [species, contacts[f], worst, 0.03 * scale + 0.005, covered])
 		# The walk starts on the new heading.
 		var walking := 0
 		var skewed := 0

@@ -115,7 +115,7 @@ def leg_vertex_sets(rig):
     return sets
 
 
-def measure(rig, clip, speed=0.0, contact_h=0.012, ctl=None):
+def measure(rig, clip, speed=0.0, contact_h=0.012, ctl=None, loop=None):
     """Per leg and LOD: lowest point, and the slide of the contact point while the paw stands.
 
     A paw stands while its lowest point is within contact_h of the floor. Over each such stance the
@@ -155,7 +155,7 @@ def measure(rig, clip, speed=0.0, contact_h=0.012, ctl=None):
                                         "bone": rig.sk.names[m["dom"][idx[j]]], "vid": int(j), "mesh": mi}
         rows.append(row)
         legpos.append(lp)
-    loop = len(times) > 2
+    loop = (len(times) > 2) if loop is None else loop
     n = len(rows) - 1 if loop else len(rows)
     L = rows[-1]["t"]
 
@@ -179,6 +179,16 @@ def measure(rig, clip, speed=0.0, contact_h=0.012, ctl=None):
             runs = []
             if stance.all():
                 runs = [list(range(n))]
+            elif stance.any() and not loop:
+                cur = []
+                for i in range(n):
+                    if stance[i]:
+                        cur.append(i)
+                    elif cur:
+                        runs.append(cur)
+                        cur = []
+                if cur:
+                    runs.append(cur)
             elif stance.any():
                 s0 = int(np.argmin(stance))
                 cur = []

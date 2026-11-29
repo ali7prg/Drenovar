@@ -119,6 +119,7 @@ class Controller:
 
 
 class Fixer:
+    hoof = False   # --hoof: the hoof (metatarsus and toe) is held flat while planted, no heel lift
     def __init__(self, new_path, old_path, man_path):
         self.new = Rig(new_path)
         self.old = Rig(old_path)
@@ -140,6 +141,7 @@ class Fixer:
                     if side in n and i not in bones and ("Digit" in n or "Claw" in n):
                         bones.append(i)
                 d[side] = np.nonzero(np.isin(m["dom"], bones[1:]))[0]
+                d[side + ":heel"] = np.nonzero(np.isin(m["dom"], bones[1:3]))[0]   # shin and metatarsus
             self.leg_verts.append(d)
         a0 = self.old.anims["idle"]
         T, R = self.old.local(a0, 0.0)
@@ -280,8 +282,16 @@ class Fixer:
                     i += 1
             target = P.copy()
             anchors = []
+            turning_clip = (not loop) and len(ctl.yaw_c) > 0
             for (i, j) in ivs:
                 anchor = P[i:j + 1].mean(0)
+                if turning_clip and i == 0:
+                    # a turn step starts from the stance it is played from
+                    anchor = P[0].copy()
+                elif turning_clip and j == len(P) - 1:
+                    # ...and ends in that same stance turned by the step: the next step (the patrol plays four
+                    # in a row) starts where this one leaves the paw, so a paw planted across the seam stays put
+                    anchor = ctl.to_world(times[-1], P[0])
                 anchor[1] = self.new_rest[to][1, 3]  # the toe joint's height when the paw stands flat
                 target[i:j + 1] = anchor
                 anchors.append((i, j, anchor))
@@ -321,15 +331,44 @@ class Fixer:
                 ks = [q for q, k in enumerate(sel) if i <= k <= j]
                 if not ks:
                     continue
+                q_mid = ks[len(ks) // 2]
+                F_mid = Fw[q_mid].copy()
                 for q in ks:
                     # world-fixed flat toe: the rest toe turned by the yaw of the footfall, seen from this frame
-                    t_mid = times[ks[len(ks) // 2]]
+                    t_mid = times[q_mid]
                     Gw[q] = yaw_mat(ctl.yaw(t_mid) - ctl.yaw(times[q])) @ self.new_rest[to][:3, :3]
+                    if self.hoof:
+                        # a hoof does not roll on the ground: the metatarsus keeps its mid-stance attitude too
+                        Fw[q] = yaw_mat(ctl.yaw(t_mid) - ctl.yaw(times[q])) @ F_mid
+            # lift-off and touch-down: the paw's attitude eases between its planted (frozen) one and the
+            # swing's over BLEND frames, so the hoof or paw does not snap on the first frame in the air
+            BLEND = 3
+            for q in range(n):
+                if pl[q]:
+                    continue
+                for dirn in (-1, 1):
+                    for d in range(1, BLEND + 1):
+                        k = q + dirn * d
+                        if 0 <= k < n and pl[k]:
+                            w = 1.0 - d / (BLEND + 1.0)
+                            for arr in (Gw, Fw):
+                                qa, qb = mat_to_quat(arr[q]), mat_to_quat(arr[k])
+                                if qa @ qb < 0:
+                                    qb = -qb
+                                qm = qa * (1 - w) + qb * w
+                                arr[q] = quat_to_mat(qm / np.linalg.norm(qm))
+                            break
+                    else:
+                        continue
+                    break
             report["legs"][side] = {"stances": len(anchors), "planted_frames": int(pl.sum())}
             self._targets = getattr(self, "_targets", {})
             self._targets[(clip, side)] = (tgt, pl, Gw, Fw)
         # ---------------------------------------------------------- solve, measure, correct
         dy = {side: np.zeros(n) for side in self.chains}
+        # heel lift (rad) of each planted frame: the metatarsus turned up about the toe while the heel
+        # (shin, metatarsus) comes down to the toes' level — a digitigrade paw carries on its toes
+        tilt = {side: np.zeros(n) for side in self.chains}
         best = (1e9, None, None)
         pelvis = sk.index.get("Pelvis")
         drop = np.zeros(n)
@@ -350,7 +389,7 @@ class Fixer:
                 for side, ch in self.chains.items():
                     tgt, pl, Gw, Fw = self._targets[(clip, side)]
                     goal = tgt[q] + np.array([0, dy[side][q], 0])
-                    R = self.solve_leg(T, R, ch, goal, Fw[q], Gw[q])
+                    R = self.solve_leg(T, R, ch, goal, Fw[q], Gw[q], tilt[side][q])
                     if pl[q]:
                         Wq = sk.fk(T, R)
                         miss = Wq[ch[3]][:3, 3] - goal
@@ -366,6 +405,10 @@ class Fixer:
             for side in self.chains:
                 tgt, pl, Gw, Fw = self._targets[(clip, side)]
                 low = self.paw_low(TR, out_R, side)
+                heel = self.paw_low(TR, out_R, side + ":heel")
+                for q in range(n):
+                    if pl[q] and not self.hoof and heel[q] < low[q] + 0.012 and it < 8:
+                        tilt[side][q] = min(tilt[side][q] + 0.07, 0.9)
                 lift = self._lift[(clip, side)]
                 new_dy = dy[side].copy()
                 for q in range(n):
@@ -408,6 +451,26 @@ class Fixer:
             if verbose:
                 print("  %s iter %d lowest paw %s" % (clip, it, " ".join("%s %+.3f" % (s[:1] + s[-1], v) for s, v in worst.items())))
         out_R = best[1]
+        TRb = [(t, None) for t in best[3]]
+        # last pass: a paw in the air that still dips under the floor (a frame next to lift-off or
+        # touch-down) is lifted by just what it misses and its leg solved again for that frame
+        for _ in range(3):
+            fixed = 0
+            for side, ch in self.chains.items():
+                tgt, pl, Gw, Fw = self._targets[(clip, side)]
+                low = self.paw_low(TRb, out_R, side)
+                for q in range(n):
+                    if pl[q] or low[q] >= 0.0:
+                        continue
+                    T = best[3][q]
+                    W = sk.fk(T, out_R[q])
+                    goal = W[ch[3]][:3, 3] + np.array([0.0, 0.004 - low[q], 0.0])
+                    Gq = W[ch[3]][:3, :3]
+                    Fq = W[ch[2]][:3, :3]
+                    out_R[q] = self.solve_leg(T, out_R[q], ch, goal, Fq, Gq)
+                    fixed += 1
+            if not fixed:
+                break
         tail_lift = self.lift_tail(best[3], out_R, loop)
         if tail_lift:
             report["tail_lift_max_deg"] = round(float(np.degrees(max(tail_lift))), 1)
@@ -421,7 +484,7 @@ class Fixer:
         self.result[clip] = out_R
         return report
 
-    def solve_leg(self, T, R, ch, toe_goal, Fw, Gw):
+    def solve_leg(self, T, R, ch, toe_goal, Fw, Gw, tilt=0.0):
         sk = self.new.sk
         up, lo, ft, to = ch
         R = R.copy()
@@ -430,6 +493,17 @@ class Fixer:
         hip = W[up][:3, 3]
         t_toe = sk.t[to]
         ankle = toe_goal - Fw @ t_toe
+        if tilt > 0.0:
+            # heel up: the metatarsus turned about the toe joint, in the vertical plane through it
+            arm = ankle - toe_goal
+            side_axis = np.cross(np.array([0.0, 1.0, 0.0]), arm)
+            if np.linalg.norm(side_axis) > 1e-6:
+                side_axis /= np.linalg.norm(side_axis)
+                Rt = axis_angle(side_axis, -tilt)
+                if (Rt @ arm)[1] < arm[1]:
+                    Rt = axis_angle(side_axis, tilt)
+                ankle = toe_goal + Rt @ arm
+                Fw = Rt @ Fw
         a = np.linalg.norm(sk.t[lo])
         b = np.linalg.norm(sk.t[ft])
         reach = (a + b) * 0.995
@@ -615,6 +689,7 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     opts = dict(a[2:].split("=", 1) if "=" in a else (a[2:], "1") for a in sys.argv[1:] if a.startswith("--"))
     fx = Fixer(args[0], args[1], args[2])
+    fx.hoof = bool(opts.get("hoof"))
     clips = opts.get("clips")
     clips = clips.split(",") if clips else [c for c in fx.new.anims if c not in SKIP and c in fx.old.anims]
     reports = {}

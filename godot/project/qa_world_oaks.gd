@@ -1,0 +1,164 @@
+extends SceneTree
+
+# Build 1027: Древний Корнелом grows all over the shared world map (server patch
+# kornelom-world-v1 in ali7prg/drenovar-server: 18 oaks, 6 of each level, ids
+# kornelom-<level>-<n>, next to the unchanged Velkor, Kamneklyk and Dragor sites).
+# The world encounters below are the server's sites as world62.mjs places them.
+# Checks: every oak stands on the world map as the kornelom model of its level, on the
+# ground, idle or walking its patrol; every world creature has a tap marker; the hunt
+# list holds all 27 creatures nearest first with the species' own portraits.
+#   godot --headless --path . -s qa_world_oaks.gd
+
+var checks := 0
+var failures := 0
+
+# [id, species, level, x, z, patrol x, patrol z] (server world62.mjs, kornelom-world-v1)
+const SITES := [
+	["velkor-1", "velkor", 1, -0.346, -60.129, 2.054, -60.129],
+	["velkor-2", "velkor", 2, 13.213, -6.909, 11.516, -5.212],
+	["velkor-3", "velkor", 3, 14.467, -45.684, 16.867, -45.684],
+	["kamneklyk-1", "kamneklyk", 1, 102.5, 20, 104.9, 20],
+	["kamneklyk-2", "kamneklyk", 2, -77.5, 75, -75.1, 75],
+	["kamneklyk-3", "kamneklyk", 3, 92.5, 57.5, 94.197, 59.197],
+	["dragor-1", "dragor", 1, -72.5, -87.5, -70.1, -87.5],
+	["dragor-2", "dragor", 2, 70, -95, 72.4, -95],
+	["dragor-3", "dragor", 3, -102.5, -97.5, -100.1, -97.5],
+	["kornelom-2-1", "kornelom", 2, 7.5, 15, 9.9, 15],
+	["kornelom-2-2", "kornelom", 2, -122.5, -72.5, -120.1, -72.5],
+	["kornelom-1-1", "kornelom", 1, 120, 75, 122.4, 75],
+	["kornelom-1-2", "kornelom", 1, 110, -57.5, 112.4, -57.5],
+	["kornelom-3-1", "kornelom", 3, -107.5, 55, -105.1, 55],
+	["kornelom-2-3", "kornelom", 2, -37.5, 95, -35.1, 95],
+	["kornelom-1-3", "kornelom", 1, -60, -25, -57.6, -25],
+	["kornelom-3-2", "kornelom", 3, 35, -57.5, 37.4, -57.5],
+	["kornelom-2-4", "kornelom", 2, -120, -10, -117.6, -10],
+	["kornelom-3-3", "kornelom", 3, 10, 67.5, 12.4, 67.5],
+	["kornelom-3-4", "kornelom", 3, -57.5, 42.5, -55.1, 42.5],
+	["kornelom-1-4", "kornelom", 1, -5, -22.5, -2.6, -22.5],
+	["kornelom-2-5", "kornelom", 2, 45, 5, 47.4, 5],
+	["kornelom-2-6", "kornelom", 2, -37.5, 10, -35.1, 10],
+	["kornelom-1-5", "kornelom", 1, 70, -70, 72.4, -70],
+	["kornelom-1-6", "kornelom", 1, -25, 60, -22.6, 60],
+	["kornelom-3-5", "kornelom", 3, -112.5, -42.5, -110.1, -42.5],
+	["kornelom-3-6", "kornelom", 3, -102.5, 15, -100.1, 15],
+]
+# catalog.mjs: name, base hp, food by level, item
+const SPECIES := {
+	"velkor": ["Лесной Велькор", 1900, [1000, 3000, 8000], "antlers"],
+	"kamneklyk": ["Камнеклык", 2300, [1200, 3600, 9000], "bones"],
+	"dragor": ["Горный Драгор", 6500, [3000, 7500, 15000], "armor_plates"],
+	"kornelom": ["Древний Корнелом", 4200, [2000, 5000, 12000], "heartwood"],
+}
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func check(condition: bool, description: String) -> void:
+	checks += 1
+	if not condition:
+		failures += 1
+		push_error(description)
+
+func encounters() -> Array:
+	var rows: Array = []
+	for site: Array in SITES:
+		var kind: Array = SPECIES[site[1]]
+		var level: int = site[2]
+		var hp := roundi(float(kind[1]) * [1.0, 2.5, 6.0][level - 1])
+		var from := {"x": site[3], "z": site[4]}
+		rows.append({"id": site[0], "level": level, "status": "alive", "hp": hp, "respawnAt": 0,
+			"position": from.duplicate(), "patrol": [from, {"x": site[5], "z": site[6]}],
+			"spec": {"id": site[1], "name": kind[0], "level": level, "hp": hp, "item": kind[3],
+				"xp": [15, 40, 100][level - 1], "requiredHall": [1, 3, 5][level - 1],
+				"rewards": {"food": kind[2][level - 1], "material": [5, 15, 30][level - 1]}}})
+	return rows
+
+func run() -> void:
+	root.size = Vector2i(1366, 630)
+	var game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	while game.scene_loading or not is_instance_valid(game.stage):
+		await process_frame
+	game.set_process(false)
+	if game.map_name != "world":
+		await game.show_scene("world")
+	var stage = game.stage
+	check(stage.map_name == "world", "World map not shown")
+	var state: Dictionary = game.state.duplicate(true)
+	state.world.encounters = encounters()
+	state.world.armies = []
+	check(stage.data.creatureModels.has("kornelom"), "game.json has no creatureModels.kornelom")
+
+	# Every oak: the camera over it, a few presentation frames (one creature is built per frame).
+	var oaks := 0
+	for site: Array in SITES:
+		if site[1] != "kornelom":
+			continue
+		oaks += 1
+		var id: String = site[0]
+		var ground: Vector3 = stage.ground_point(stage.point({"x": site[3], "z": site[4]}))
+		stage.target = ground
+		stage.zoom = 40.0
+		stage.update_camera(0, true)
+		for i in 6:
+			stage.present_creatures(state, 600000.0 + i * 250.0, 0.25)
+			await process_frame
+		var actor: Node3D = stage.creatures.get_node_or_null(NodePath(id))
+		check(actor != null and actor.visible, id + " is not on the world map")
+		if actor == null:
+			continue
+		var scene := str(actor.scene_file_path)
+		check(scene.contains("kornelom"), "%s is not the oak model: %s" % [id, scene])
+		check(str(actor.get_meta("clip", "")) in ["Idle", "Walk"], "%s neither stands nor walks: %s" % [id, actor.get_meta("clip", "")])
+		var lift: float = actor.global_position.y - stage.ground_point(actor.global_position).y
+		check(absf(lift) < 0.35, "%s off the ground by %.2f m" % [id, lift])
+		var a: Vector3 = stage.point({"x": site[3], "z": site[4]})
+		var b: Vector3 = stage.point({"x": site[5], "z": site[6]})
+		var at := Vector2(actor.global_position.x, actor.global_position.z)
+		var on_patrol := Geometry2D.get_closest_point_to_segment(at, Vector2(a.x, a.z), Vector2(b.x, b.z)).distance_to(at)
+		check(on_patrol < 0.6, "%s left its patrol by %.2f m" % [id, on_patrol])
+	check(oaks == 18, "Expected 18 oaks in the server sites, got %d" % oaks)
+
+	var marked := {}
+	for marker: Dictionary in stage.creature_markers:
+		marked[str(marker.id)] = true
+	check(marked.size() == SITES.size(), "Tap markers for %d of %d world creatures" % [marked.size(), SITES.size()])
+
+	# The hunt list: all 27, nearest to the player's town first, each with its species portrait.
+	# The offline state has no town of the player on the world map: put it on settlement slot 0.
+	game.state.world.encounters = state.world.encounters
+	if str(game.player_id).is_empty():
+		game.player_id = "qa-player"
+	if not game.state.world.cities.any(func(city): return city.id == game.player_id):
+		game.state.world.cities.append({"id": game.player_id, "name": "Проверка", "level": 1, "slot": "slot-0",
+			"position": {"x": -40.97, "z": -29.41}, "pvp": false})
+	game.show_world_hunt()
+	await process_frame
+	var cards: Array = game.modal_body.get_children().filter(func(child): return String(child.name).begins_with("Hunt_"))
+	check(cards.size() == SITES.size(), "Hunt list holds %d of %d world creatures" % [cards.size(), SITES.size()])
+	var home := Vector2.INF
+	for city: Dictionary in game.state.world.cities:
+		if city.id == game.player_id:
+			home = Vector2(float(city.position.x), float(city.position.z))
+	check(home != Vector2.INF, "The player's town is not on the world map")
+	var last := -1.0
+	var ordered := true
+	for card: Control in cards:
+		var id := String(card.name).trim_prefix("Hunt_")
+		var row: Array = SITES.filter(func(s): return s[0] == id)
+		if row.is_empty():
+			ordered = false
+			continue
+		var d := home.distance_to(Vector2(row[0][3], row[0][4]))
+		if not is_finite(d) or d < last - 0.01:
+			ordered = false
+		last = d
+		if row[0][1] == "kornelom":
+			var icon: Texture2D = card.icon
+			check(icon != null and icon.resource_path.contains("kornelom"), "%s card has no oak portrait: %s" % [id, icon.resource_path if icon else "none"])
+	check(ordered, "Hunt list is not nearest first")
+	finish()
+
+func finish() -> void:
+	print("qa_world_oaks: %d checks, %d failures" % [checks, failures])
+	quit(1 if failures else 0)

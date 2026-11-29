@@ -211,6 +211,29 @@ func encounter(encounter: Dictionary) -> void:
 	attack.add_theme_constant_override("icon_max_width", 30)
 	last_open_usec = Time.get_ticks_usec() - started
 
+## World hunts nearest to the player's town first: Древний Корнелом alone grows on 18 sites all
+## over the map (server patch kornelom-world-v1). Distance to the lair (the first patrol point),
+## so the order does not shift while a creature walks its patrol.
+func nearest_first(encounters: Array) -> Array:
+	var home := Vector2.ZERO
+	var placed := false
+	for city: Dictionary in ui.state.get("world", {}).get("cities", []):
+		if city.id == ui.player_id and city.get("position") is Dictionary:
+			home = Vector2(float(city.position.get("x", 0)), float(city.position.get("z", 0)))
+			placed = true
+	if not placed:
+		return encounters
+	var away := func(e: Dictionary) -> float:
+		var patrol: Array = e.get("patrol", []) if e.get("patrol") is Array else []
+		var p: Dictionary = patrol[0] if not patrol.is_empty() and patrol[0] is Dictionary else e.get("position", {})
+		return home.distance_to(Vector2(float(p.get("x", 0)), float(p.get("z", 0))))
+	var rows := encounters.duplicate()
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var da: float = away.call(a)
+		var db: float = away.call(b)
+		return da < db if not is_equal_approx(da, db) else str(a.id) < str(b.id))
+	return rows
+
 ## The hunt list: a card per creature with its portrait, level, state and «Осмотреть».
 func hunts(encounters: Array) -> void:
 	var city_hunt: bool = ui.map_name == "city"

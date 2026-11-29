@@ -4327,7 +4327,7 @@ func show_city_hunt() -> void:
 
 func show_world_hunt() -> void:
 	open_modal("Цели охоты", "right", "ДРЕНОВАР · ДИКИЕ ЗЕМЛИ")
-	append_hunt_targets(state.world.encounters)
+	append_hunt_targets(v6_panels.world_view.nearest_first(state.world.encounters))
 	v6_panels.world_view.back_to_world()
 
 func append_hunt_targets(encounters: Array) -> void:

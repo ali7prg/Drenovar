@@ -1,12 +1,12 @@
 extends SceneTree
 
-# Build 1027: Древний Корнелом grows all over the shared world map (server patch
-# kornelom-world-v1 in ali7prg/drenovar-server: 18 oaks, 6 of each level, ids
-# kornelom-<level>-<n>, next to the unchanged Velkor, Kamneklyk and Dragor sites).
+# Build 1027: Древний Корнелом and Лесной Велькор all over the shared world map (server patch
+# kornelom-world-v1 in ali7prg/drenovar-server, live since 2026-11-29: 12 oaks and 12 Velkors,
+# 4 of each level, ids <species>-<level>-<n>; velkor-1..3, Kamneklyk and Dragor unchanged).
 # The world encounters below are the server's sites as world62.mjs places them.
 # Checks: every oak stands on the world map as the kornelom model of its level, on the
-# ground, idle or walking its patrol; every world creature has a tap marker; the hunt
-# list holds all 27 creatures nearest first with the species' own portraits.
+# ground, idle or walking its patrol, and so is every Velkor; every world creature has a tap
+# marker; the hunt list holds all 30 creatures nearest first with the species' own portraits.
 #   godot --headless --path . -s qa_world_oaks.gd
 
 var checks := 0
@@ -23,24 +23,27 @@ const SITES := [
 	["dragor-1", "dragor", 1, -72.5, -87.5, -70.1, -87.5],
 	["dragor-2", "dragor", 2, 70, -95, 72.4, -95],
 	["dragor-3", "dragor", 3, -102.5, -97.5, -100.1, -97.5],
-	["kornelom-2-1", "kornelom", 2, 7.5, 15, 9.9, 15],
-	["kornelom-2-2", "kornelom", 2, -122.5, -72.5, -120.1, -72.5],
-	["kornelom-1-1", "kornelom", 1, 120, 75, 122.4, 75],
-	["kornelom-1-2", "kornelom", 1, 110, -57.5, 112.4, -57.5],
-	["kornelom-3-1", "kornelom", 3, -107.5, 55, -105.1, 55],
-	["kornelom-2-3", "kornelom", 2, -37.5, 95, -35.1, 95],
-	["kornelom-1-3", "kornelom", 1, -60, -25, -57.6, -25],
-	["kornelom-3-2", "kornelom", 3, 35, -57.5, 37.4, -57.5],
-	["kornelom-2-4", "kornelom", 2, -120, -10, -117.6, -10],
-	["kornelom-3-3", "kornelom", 3, 10, 67.5, 12.4, 67.5],
-	["kornelom-3-4", "kornelom", 3, -57.5, 42.5, -55.1, 42.5],
-	["kornelom-1-4", "kornelom", 1, -5, -22.5, -2.6, -22.5],
-	["kornelom-2-5", "kornelom", 2, 45, 5, 47.4, 5],
-	["kornelom-2-6", "kornelom", 2, -37.5, 10, -35.1, 10],
-	["kornelom-1-5", "kornelom", 1, 70, -70, 72.4, -70],
-	["kornelom-1-6", "kornelom", 1, -25, 60, -22.6, 60],
-	["kornelom-3-5", "kornelom", 3, -112.5, -42.5, -110.1, -42.5],
-	["kornelom-3-6", "kornelom", 3, -102.5, 15, -100.1, 15],
+	["kornelom-3-1", "kornelom", 3, 7.5, 15, 9.9, 15],
+	["kornelom-2-1", "kornelom", 2, -122.5, -72.5, -120.1, -72.5],
+	["kornelom-2-2", "kornelom", 2, 110, -57.5, 112.4, -57.5],
+	["kornelom-1-1", "kornelom", 1, -47.5, 97.5, -45.1, 97.5],
+	["kornelom-3-2", "kornelom", 3, -102.5, 15, -100.1, 15],
+	["kornelom-2-3", "kornelom", 2, 35, -57.5, 37.4, -57.5],
+	["kornelom-1-2", "kornelom", 1, -57.5, -25, -55.1, -25],
+	["kornelom-3-3", "kornelom", 3, -57.5, 42.5, -55.1, 42.5],
+	["kornelom-2-4", "kornelom", 2, 10, 67.5, 12.4, 67.5],
+	["kornelom-1-3", "kornelom", 1, -117.5, -27.5, -115.1, -27.5],
+	["kornelom-3-4", "kornelom", 3, -5, -22.5, -2.6, -22.5],
+	["kornelom-1-4", "kornelom", 1, 45, 5, 47.4, 5],
+	["velkor-2-2", "velkor", 2, -107.5, 57.5, -105.1, 57.5],
+	["velkor-3-2", "velkor", 3, 120, 75, 122.4, 75],
+	["velkor-2-3", "velkor", 2, -112.5, -52.5, -110.1, -52.5],
+	["velkor-1-2", "velkor", 1, -22.5, 70, -20.1, 70],
+	["velkor-1-3", "velkor", 1, 95, -17.5, 97.4, -17.5],
+	["velkor-3-3", "velkor", 3, -52.5, 10, -50.1, 10],
+	["velkor-3-4", "velkor", 3, 70, -72.5, 72.4, -72.5],
+	["velkor-2-4", "velkor", 2, -115, -5, -112.6, -5],
+	["velkor-1-4", "velkor", 1, -75, -40, -72.6, -40],
 ]
 # catalog.mjs: name, base hp, food by level, item
 const SPECIES := {
@@ -91,10 +94,14 @@ func run() -> void:
 
 	# Every oak: the camera over it, a few presentation frames (one creature is built per frame).
 	var oaks := 0
+	var velkors := 0
 	for site: Array in SITES:
-		if site[1] != "kornelom":
+		if site[1] != "kornelom" and site[1] != "velkor":
 			continue
-		oaks += 1
+		if site[1] == "kornelom":
+			oaks += 1
+		else:
+			velkors += 1
 		var id: String = site[0]
 		var ground: Vector3 = stage.ground_point(stage.point({"x": site[3], "z": site[4]}))
 		stage.target = ground
@@ -108,7 +115,7 @@ func run() -> void:
 		if actor == null:
 			continue
 		var scene := str(actor.scene_file_path)
-		check(scene.contains("kornelom"), "%s is not the oak model: %s" % [id, scene])
+		check(scene.contains(site[1]), "%s is not the %s model: %s" % [id, site[1], scene])
 		check(str(actor.get_meta("clip", "")) in ["Idle", "Walk"], "%s neither stands nor walks: %s" % [id, actor.get_meta("clip", "")])
 		var lift: float = actor.global_position.y - stage.ground_point(actor.global_position).y
 		check(absf(lift) < 0.35, "%s off the ground by %.2f m" % [id, lift])
@@ -117,14 +124,14 @@ func run() -> void:
 		var at := Vector2(actor.global_position.x, actor.global_position.z)
 		var on_patrol := Geometry2D.get_closest_point_to_segment(at, Vector2(a.x, a.z), Vector2(b.x, b.z)).distance_to(at)
 		check(on_patrol < 0.6, "%s left its patrol by %.2f m" % [id, on_patrol])
-	check(oaks == 18, "Expected 18 oaks in the server sites, got %d" % oaks)
+	check(oaks == 12 and velkors == 12, "Expected 12 oaks and 12 Velkors in the server sites, got %d and %d" % [oaks, velkors])
 
 	var marked := {}
 	for marker: Dictionary in stage.creature_markers:
 		marked[str(marker.id)] = true
 	check(marked.size() == SITES.size(), "Tap markers for %d of %d world creatures" % [marked.size(), SITES.size()])
 
-	# The hunt list: all 27, nearest to the player's town first, each with its species portrait.
+	# The hunt list: all 30, nearest to the player's town first, each with its species portrait.
 	# The offline state has no town of the player on the world map: put it on settlement slot 0.
 	game.state.world.encounters = state.world.encounters
 	if str(game.player_id).is_empty():

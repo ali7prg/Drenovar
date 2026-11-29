@@ -1,5 +1,5 @@
 diff --git a/DRENOVAR-Server-v92/gameplay37/server/catalog.mjs b/DRENOVAR-Server-v92/gameplay37/server/catalog.mjs
-index 45b8c23..a58bfd4 100644
+index 22966ee..b1b1e04 100644
 --- a/DRENOVAR-Server-v92/gameplay37/server/catalog.mjs
 +++ b/DRENOVAR-Server-v92/gameplay37/server/catalog.mjs
 @@ -4,7 +4,8 @@ export const species={
@@ -11,30 +11,198 @@ index 45b8c23..a58bfd4 100644
 + kornelom:{name:'Древний Корнелом',map:'world',biome:'old_forest',strength:[20000,50000,110000],hp:4200,attack:150,defense:95,speed:2.4,range:3.2,cooldown:3,ability:'shockwave',food:[2000,5000,12000],item:'heartwood',rare:'forest_crystal',materials:[5,15,30],respawn:8*3600000}
  };
  export function creatureSpec(id,level){const s=species[id];if(!s||![1,2,3].includes(level))throw Error('Неизвестное существо');const i=level-1;return{...s,id,level,strength:s.strength[i],hp:Math.round(s.hp*[1,2.5,6][i]),attack:Math.round(s.attack*[1,1.7,3][i]),defense:Math.round(s.defense*[1,1.5,2.2][i]),xp:[15,40,100][i],requiredHall:level===1?1:level===2?3:5,respawn:s.respawn*level,rewards:{food:s.food[i],hides:[10,25,60][i],material:s.materials[i],rareChance:[0,.08,.2][i]},assetStatus:'animated_v2_prototype_art_pending'};}
- export const units=new Map(englishRoster.map(u=>[u.id,{...u,range:u.training_building==='RNG-01'?(u.id==='ENG-10'?7:16):1.8,cooldown:u.id==='ENG-04'?3.2:u.training_building==='RNG-01'?2:1.7}]));
+ export const units=new Map(englishRoster.map(u=>[u.id,{...u,range:u.training_building==='RNG-01'?16:1.8,cooldown:u.id==='ENG-04'?3.2:u.training_building==='RNG-01'?2:1.7}]));
 diff --git a/DRENOVAR-Server-v92/gameplay37/server/world62.mjs b/DRENOVAR-Server-v92/gameplay37/server/world62.mjs
-index be41ef3..f08eb23 100644
+index be41ef3..1a31d29 100644
 --- a/DRENOVAR-Server-v92/gameplay37/server/world62.mjs
 +++ b/DRENOVAR-Server-v92/gameplay37/server/world62.mjs
-@@ -42,7 +42,9 @@ export const velkorSites=[1,2,3].map((level,i)=>{
- // the creature's body; the battle, rewards and respawn rules are the Velkor ones with the species'
- // own catalog spec. Levels 1..3 each; ids kamneklyk-<level>, dragor-<level>.
- const flatness=(x,z,r)=>{const h0=height(x,z);let worst=0;for(let a=0;a<8;a++){const q=height(x+Math.cos(a*Math.PI/4)*r,z+Math.sin(a*Math.PI/4)*r);worst=Math.max(worst,Math.abs(q-h0));}return worst;};
+@@ -37,41 +37,46 @@ export const velkorSites=[1,2,3].map((level,i)=>{
+ });
+ 
+ // creatures-world-v1: Камнеклык on the hills and Горный Драгор in the highlands join the shared
+-// map next to the unchanged velkor-1..3. Sites are deterministic (same ids and positions on every
+-// server), on dry land, away from settlement slots and other creatures, on ground flat enough for
+-// the creature's body; the battle, rewards and respawn rules are the Velkor ones with the species'
+-// own catalog spec. Levels 1..3 each; ids kamneklyk-<level>, dragor-<level>.
+-const flatness=(x,z,r)=>{const h0=height(x,z);let worst=0;for(let a=0;a<8;a++){const q=height(x+Math.cos(a*Math.PI/4)*r,z+Math.sin(a*Math.PI/4)*r);worst=Math.max(worst,Math.abs(q-h0));}return worst;};
 -function placeCreatures(species,band,radius,slope,taken){
+- const candidates=[];
+- for(let x=-130;x<=130;x+=2.5)for(let z=-100;z<=100;z+=2.5){
+-  const h=height(x,z);
+-  if(h<band[0]||h>band[1])continue;
+-  if(sites.some(s=>Math.hypot(x-s.x,z-s.z)<16))continue;
+-  if(taken.some(t=>Math.hypot(x-t.x,z-t.z)<22))continue;
+-  if(flatness(x,z,radius)>radius*slope)continue;
+-  const near=Math.min(...sites.map(s=>Math.hypot(x-s.x,z-s.z)));
+-  candidates.push({x,z,score:h*0.05-near*0.01-flatness(x,z,radius)});
+- }
+- candidates.sort((a,b)=>b.score-a.score||a.x-b.x||a.z-b.z);
+- const chosen=[];
+- for(const c of candidates){
+-  if(chosen.length===3)break;
+-  if(chosen.some(o=>Math.hypot(c.x-o.x,c.z-o.z)<28))continue;
+-  chosen.push(c);
+- }
+- return chosen.map((from,i)=>{
+-  const level=i+1;
+-  const to=[0,1,2,3,4,5,6,7].map(k=>({x:from.x+Math.cos(k*Math.PI/4)*2.4,z:from.z+Math.sin(k*Math.PI/4)*2.4}))
+-   .find(p=>Math.abs(height(p.x,p.z)-height(from.x,from.z))<.55);
+-  taken.push({x:from.x,z:from.z});
+-  return {id:species+'-'+level,position:{x:from.x,z:from.z},patrol:to?[{x:from.x,z:from.z},to]:null,level,spec:creatureSpec(species,level)};
+- });
+-}
+-const occupied=velkorSites.map(s=>s.position);
+-export const worldCreatureSites=[...velkorSites,
+- ...placeCreatures('kamneklyk',[9,20],2.6,0.75,occupied),
+- ...placeCreatures('dragor',[21,34],3.4,0.5,occupied)];
++// map next to the unchanged velkor-1..3. kornelom-world-v1: Древний Корнелом and more Лесной
++// Велькор live all over the lowland forest (velkor-1..3 keep their sites and ids). Sites are
++// deterministic (same ids and positions on every server), on dry land, at least 16 m from every
++// settlement slot and 22 m from every other creature, on ground flat enough for the creature's
++// body; the battle, rewards and respawn rules are the Velkor ones with the species' own catalog
++// spec. The search that places them is v6/tools/world-creature-sites.mjs; this table is its result
++// (running it here cost about 90 ms of Worker startup in every isolate), and
++// v6/tests/world-creatures.test.mjs runs the search again and checks the table against it.
++// [id, species, level, x, z, patrol x, patrol z]
++const WORLD_CREATURE_SITES=[
++ ["kamneklyk-1","kamneklyk",1,102.5,20,104.9,20],
++ ["kamneklyk-2","kamneklyk",2,-77.5,75,-75.1,75],
++ ["kamneklyk-3","kamneklyk",3,92.5,57.5,94.19705627484771,59.19705627484771],
++ ["dragor-1","dragor",1,-72.5,-87.5,-70.1,-87.5],
++ ["dragor-2","dragor",2,70,-95,72.4,-95],
++ ["dragor-3","dragor",3,-102.5,-97.5,-100.1,-97.5],
++ ["kornelom-3-1","kornelom",3,7.5,15,9.9,15],
++ ["kornelom-2-1","kornelom",2,-122.5,-72.5,-120.1,-72.5],
++ ["kornelom-2-2","kornelom",2,110,-57.5,112.4,-57.5],
++ ["kornelom-1-1","kornelom",1,-47.5,97.5,-45.1,97.5],
++ ["kornelom-3-2","kornelom",3,-102.5,15,-100.1,15],
++ ["kornelom-2-3","kornelom",2,35,-57.5,37.4,-57.5],
++ ["kornelom-1-2","kornelom",1,-57.5,-25,-55.1,-25],
++ ["kornelom-3-3","kornelom",3,-57.5,42.5,-55.1,42.5],
++ ["kornelom-2-4","kornelom",2,10,67.5,12.4,67.5],
++ ["kornelom-1-3","kornelom",1,-117.5,-27.5,-115.1,-27.5],
++ ["kornelom-3-4","kornelom",3,-5,-22.5,-2.6,-22.5],
++ ["kornelom-1-4","kornelom",1,45,5,47.4,5],
++ ["velkor-2-2","velkor",2,-107.5,57.5,-105.1,57.5],
++ ["velkor-3-2","velkor",3,120,75,122.4,75],
++ ["velkor-2-3","velkor",2,-112.5,-52.5,-110.1,-52.5],
++ ["velkor-1-2","velkor",1,-22.5,70,-20.1,70],
++ ["velkor-1-3","velkor",1,95,-17.5,97.4,-17.5],
++ ["velkor-3-3","velkor",3,-52.5,10,-50.1,10],
++ ["velkor-3-4","velkor",3,70,-72.5,72.4,-72.5],
++ ["velkor-2-4","velkor",2,-115,-5,-112.6,-5],
++ ["velkor-1-4","velkor",1,-75,-40,-72.6,-40]
++];
++export const worldCreatureSites=[...velkorSites,...WORLD_CREATURE_SITES.map(([id,species,level,x,z,px,pz])=>
++ ({id,position:{x,z},patrol:[{x,z},{x:px,z:pz}],level,spec:creatureSpec(species,level)}))];
+ export const worldSite=id=>worldCreatureSites.find(s=>s.id===id);
+ const worldKindOf=site=>site.spec.id;
+ 
+diff --git a/v6/tests/world-creatures.test.mjs b/v6/tests/world-creatures.test.mjs
+index 0ea83c8..e0f2c10 100644
+--- a/v6/tests/world-creatures.test.mjs
++++ b/v6/tests/world-creatures.test.mjs
+@@ -5,14 +5,21 @@ import {velkorSites,worldCreatureSites,worldSite,publicWorld62} from '../../DREN
+ import {creatureSpec} from '../../DRENOVAR-Server-v92/gameplay37/server/catalog.mjs';
+ import {height} from '../../DRENOVAR-Server-v92/dist/environment/world-field56.js';
+ import {worldSites62} from '../../DRENOVAR-Server-v92/dist/environment/world-sites62.js';
++import {computeWorldCreatureSites} from '../tools/world-creature-sites.mjs';
+ 
+ const VELKOR_BEFORE={'velkor-1':[-0.3463220833800733,-60.12934748083353],'velkor-2':[13.212685558434668,-6.9091741899474535],'velkor-3':[14.46700602537021,-45.68362508993596]};
+ 
++test('the world creature table in world62.mjs is exactly what the placement search gives',()=>{
++ assert.deepEqual(worldCreatureSites.slice(3),computeWorldCreatureSites());
++});
++
+ test('world creature sites: velkor-1..3 unchanged, three Kamneklyk and three Dragor sites on dry ground away from towns',()=>{
+  assert.deepEqual(worldCreatureSites.slice(0,3),velkorSites);
+  for(const s of velkorSites){assert.equal(s.position.x,VELKOR_BEFORE[s.id][0]);assert.equal(s.position.z,VELKOR_BEFORE[s.id][1]);}
+  const ids=worldCreatureSites.map(s=>s.id);
+- assert.deepEqual(ids,['velkor-1','velkor-2','velkor-3','kamneklyk-1','kamneklyk-2','kamneklyk-3','dragor-1','dragor-2','dragor-3']);
++ assert.deepEqual(ids,['velkor-1','velkor-2','velkor-3','kamneklyk-1','kamneklyk-2','kamneklyk-3','dragor-1','dragor-2','dragor-3',
++  ...worldCreatureSites.filter(s=>s.spec.id==='kornelom').map(s=>s.id),
++  ...worldCreatureSites.filter(s=>/^velkor-\d-\d$/.test(s.id)).map(s=>s.id)]);
+  assert.equal(new Set(ids).size,ids.length);
+  const towns=worldSites62();
+  for(const s of worldCreatureSites.slice(3)){
+@@ -26,6 +33,28 @@ test('world creature sites: velkor-1..3 unchanged, three Kamneklyk and three Dra
+  // highlands for Dragor, hills for Kamneklyk (02_CREATURES.txt habitats)
+  for(const s of worldCreatureSites.filter(s=>s.spec.id==='dragor'))assert.ok(height(s.position.x,s.position.z)>=21,s.id+' in the highlands');
+  for(const s of worldCreatureSites.filter(s=>s.spec.id==='kamneklyk'))assert.ok(height(s.position.x,s.position.z)>=9,s.id+' on the hills');
++ for(const s of worldCreatureSites.filter(s=>s.spec.id==='kornelom')){const h=height(s.position.x,s.position.z);assert.ok(h>=2.5&&h<=9,s.id+' in the low old forest');}
++});
++
++// kornelom-world-v1: the forest creatures are not three lairs each, they live all over the lowland.
++test('Древний Корнелом and Лесной Велькор all over the map: 12 oaks and 12 Velkors, 4 of each level, spread over every part of the world',()=>{
++ const oaks=worldCreatureSites.filter(s=>s.spec.id==='kornelom'),velkors=worldCreatureSites.filter(s=>s.spec.id==='velkor'),towns=worldSites62();
++ const d=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
++ assert.equal(oaks.length,12);assert.equal(velkors.length,12);
++ for(const level of [1,2,3]){
++  assert.deepEqual(oaks.filter(s=>s.level===level).map(s=>s.id).sort(),[1,2,3,4].map(n=>`kornelom-${level}-${n}`).sort(),'four oaks of level '+level);
++  // velkor-<level> is the kept site; the new ones are velkor-<level>-2..4
++  assert.deepEqual(velkors.filter(s=>s.level===level).map(s=>s.id).sort(),['velkor-'+level,...[2,3,4].map(n=>`velkor-${level}-${n}`)].sort(),'four Velkors of level '+level);
++ }
++ for(const s of velkors){const h=height(s.position.x,s.position.z);assert.ok(h>4&&h<=14,s.id+' on the forest ground above the river');assert.deepEqual(s.spec,creatureSpec('velkor',s.level));}
++ for(const a of oaks)for(const b of oaks)if(a!==b)assert.ok(d(a.position,b.position)>=30,a.id+' and '+b.id+' do not crowd each other');
++ for(const [sx,sz] of [[1,1],[1,-1],[-1,1],[-1,-1]]){
++  const quarter=s=>Math.sign(s.position.x)===sx&&Math.sign(s.position.z)===sz;
++  assert.ok(oaks.filter(quarter).length>=2,`oaks in the ${sx}/${sz} quarter of the map`);
++  assert.ok(velkors.filter(quarter).length>=1,`a Velkor in the ${sx}/${sz} quarter of the map`);
++ }
++ for(const t of towns)
++  assert.ok([...oaks,...velkors].some(s=>d(s.position,t)<=60),`a forest creature within 60 m of the settlement slot at ${t.x.toFixed(0)}, ${t.z.toFixed(0)}`);
+ });
+ 
+ function world(){
+@@ -35,11 +64,11 @@ function world(){
+ }
+ 
+ // Party sizes that win while the creature still reaches its third (special) attack.
+-for(const [species,ability,level,party] of [['kamneklyk','tusk_sweep',3,150],['dragor','shockwave',1,60]])
++for(const [species,ability,level,party] of [['kamneklyk','tusk_sweep',3,150],['dragor','shockwave',1,60],['kornelom','shockwave',1,35],['velkor','antler_charge',2,40]])
+  test(`V6 world hunt of ${species}: species worldKind, server battle with ${ability}, reward once, return, cooldown`,()=>{
+   const {sql,game,player,clock}=world();
+   try{
+-   const id=player({'ENG-01':party*3}),target=worldSite(species+'-'+level);
++   const id=player({'ENG-01':party*3}),target=worldCreatureSites.find(s=>s.spec.id===species&&s.level===level&&/-\d+-\d+$/.test(s.id))??worldSite(species+'-'+level);
+    const action={kind:'worldMarch',worldKind:species,encounterId:target.id,units:{'ENG-01':party}};
+    const started=game.command(id,'world-'+species,action);
+    const order=()=>game.getPlayer(id).worldOrders62[0];
+diff --git a/v6/tools/world-creature-sites.mjs b/v6/tools/world-creature-sites.mjs
+new file mode 100644
+index 0000000..2baf7df
+--- /dev/null
++++ b/v6/tools/world-creature-sites.mjs
+@@ -0,0 +1,132 @@
++// creatures-world-v1 + kornelom-world-v1: the search that places the world creatures. It ran in
++// world62.mjs at module load (about 90 ms of Worker startup in every isolate); the server now keeps
++// its result as a table (WORLD_CREATURE_SITES in world62.mjs) and v6/tests/world-creatures.test.mjs
++// runs this search again and checks the table against it. Regenerate the table with
++//   node v6/tools/world-creature-sites.mjs
++import {height} from '../../DRENOVAR-Server-v92/dist/environment/world-field56.js';
++import {worldSites62} from '../../DRENOVAR-Server-v92/dist/environment/world-sites62.js';
++import {creatureSpec} from '../../DRENOVAR-Server-v92/gameplay37/server/catalog.mjs';
++import {velkorSites} from '../../DRENOVAR-Server-v92/gameplay37/server/world62.mjs';
++
++const sites=worldSites62();
++// creatures-world-v1: Камнеклык on the hills and Горный Драгор in the highlands join the shared
++// map next to the unchanged velkor-1..3. Sites are deterministic (same ids and positions on every
++// server), on dry land, away from settlement slots and other creatures, on ground flat enough for
++// the creature's body; the battle, rewards and respawn rules are the Velkor ones with the species'
++// own catalog spec. Levels 1..3 each; ids kamneklyk-<level>, dragor-<level>.
++const flatness=(x,z,r)=>{const h0=height(x,z);let worst=0;for(let a=0;a<8;a++){const q=height(x+Math.cos(a*Math.PI/4)*r,z+Math.sin(a*Math.PI/4)*r);worst=Math.max(worst,Math.abs(q-h0));}return worst;};
 +// Every 2.5 m grid point a creature may stand on: in its height band, away from settlement slots
 +// and other creatures, on ground flat enough for its body.
 +function creatureGround(band,radius,slope,taken){
-  const candidates=[];
-  for(let x=-130;x<=130;x+=2.5)for(let z=-100;z<=100;z+=2.5){
-   const h=height(x,z);
-@@ -50,9 +52,21 @@ function placeCreatures(species,band,radius,slope,taken){
-   if(sites.some(s=>Math.hypot(x-s.x,z-s.z)<16))continue;
-   if(taken.some(t=>Math.hypot(x-t.x,z-t.z)<22))continue;
-   if(flatness(x,z,radius)>radius*slope)continue;
--  const near=Math.min(...sites.map(s=>Math.hypot(x-s.x,z-s.z)));
--  candidates.push({x,z,score:h*0.05-near*0.01-flatness(x,z,radius)});
++ const candidates=[];
++ for(let x=-130;x<=130;x+=2.5)for(let z=-100;z<=100;z+=2.5){
++  const h=height(x,z);
++  if(h<band[0]||h>band[1])continue;
++  if(sites.some(s=>Math.hypot(x-s.x,z-s.z)<16))continue;
++  if(taken.some(t=>Math.hypot(x-t.x,z-t.z)<22))continue;
++  if(flatness(x,z,radius)>radius*slope)continue;
 +  candidates.push({x,z,h});
-  }
++ }
 + return candidates;
 +}
 +function creatureSite(species,id,level,from,taken){
@@ -48,130 +216,93 @@ index be41ef3..f08eb23 100644
 +  const near=Math.min(...sites.map(s=>Math.hypot(x-s.x,z-s.z)));
 +  return {x,z,score:h*0.05-near*0.01-flatness(x,z,radius)};
 + });
-  candidates.sort((a,b)=>b.score-a.score||a.x-b.x||a.z-b.z);
-  const chosen=[];
-  for(const c of candidates){
-@@ -60,18 +74,58 @@ function placeCreatures(species,band,radius,slope,taken){
-   if(chosen.some(o=>Math.hypot(c.x-o.x,c.z-o.z)<28))continue;
-   chosen.push(c);
-  }
-- return chosen.map((from,i)=>{
--  const level=i+1;
--  const to=[0,1,2,3,4,5,6,7].map(k=>({x:from.x+Math.cos(k*Math.PI/4)*2.4,z:from.z+Math.sin(k*Math.PI/4)*2.4}))
--   .find(p=>Math.abs(height(p.x,p.z)-height(from.x,from.z))<.55);
--  taken.push({x:from.x,z:from.z});
--  return {id:species+'-'+level,position:{x:from.x,z:from.z},patrol:to?[{x:from.x,z:from.z},to]:null,level,spec:creatureSpec(species,level)};
-- });
++ candidates.sort((a,b)=>b.score-a.score||a.x-b.x||a.z-b.z);
++ const chosen=[];
++ for(const c of candidates){
++  if(chosen.length===3)break;
++  if(chosen.some(o=>Math.hypot(c.x-o.x,c.z-o.z)<28))continue;
++  chosen.push(c);
++ }
 + return chosen.map((from,i)=>creatureSite(species,species+'-'+(i+1),i+1,from,taken));
 +}
-+// kornelom-world-v1: Древний Корнелом is not one lair per level; the old oaks grow all over the
-+// lowland forest. perLevel*3 sites are picked by farthest-point sampling over the same ground rules
-+// (the first is the one nearest the map centre, each next one the point farthest from all chosen so
-+// far), so every part of the lowland has an oak near it. Levels start as I, II, III in that order and
-+// are then swapped between sites while that brings the farthest settlement slot closer to an oak of
-+// every level, so each level is spread over the whole map too; the best spread set is level I.
-+// Ids <species>-<level>-<n>.
-+function spreadCreatures(species,band,radius,slope,taken,perLevel){
-+ const candidates=creatureGround(band,radius,slope,taken),chosen=[];
-+ while(chosen.length<perLevel*3&&chosen.length<candidates.length){
-+  let best=null,far=-Infinity;
-+  for(const c of candidates){
-+   const d=chosen.length?Math.min(...chosen.map(o=>Math.hypot(c.x-o.x,c.z-o.z))):-Math.hypot(c.x,c.z);
-+   if(d>far){far=d;best=c;}
-+  }
-+  chosen.push({x:best.x,z:best.z,level:chosen.length%3+1});
++// kornelom-world-v1: the forest creatures are not one lair per level, they live all over the
++// lowland: Древний Корнелом in the low old forest and Лесной Велькор beside it (velkor-1..3 keep
++// their sites and ids, so marches and cooldowns that name them stay valid). The groups take turns;
++// each pick is the point of its own ground farthest from the creatures of its species chosen so far
++// (the first oak: the point nearest the map centre), never within 22 m of any creature, so both
++// species are spread over every part of the map. Levels start as I, II, III in turn and are then
++// swapped between a group's new sites while that brings the farthest settlement slot closer to a
++// creature of every level; a group without kept sites gets its best spread set as level I (town
++// hall I). Ids <species>-<level>-<n>; n counts the kept sites of that level too.
++function spreadCreatures(groups,taken){
++ const D=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
++ const all=[...taken];
++ for(const g of groups){
++  g.ground=creatureGround(g.band,g.radius,g.slope,taken);
++  g.sites=g.seeds.map(s=>({x:s.position.x,z:s.position.z,level:s.level,kept:true}));
++  g.added=0;
 + }
-+ // farthest distance from a settlement slot to the nearest oak of that level
-+ const farthest=level=>{
-+  let worst=0;
-+  for(const s of sites){
-+   let d=Infinity;
-+   for(const o of chosen)if(o.level===level)d=Math.min(d,Math.hypot(s.x-o.x,s.z-o.z));
-+   worst=Math.max(worst,d);
-+  }
-+  return worst;
-+ };
-+ const reach=()=>{const r=[1,2,3].map(farthest);return Math.max(...r)*1000+r[0]+r[1]+r[2];};
-+ for(let cost=reach(),better=true;better;){
-+  better=false;
-+  for(const a of chosen)for(const b of chosen){
-+   if(a.level>=b.level)continue;
-+   [a.level,b.level]=[b.level,a.level];
-+   const next=reach();
-+   if(next<cost){cost=next;better=true;}else [a.level,b.level]=[b.level,a.level];
++ for(let open=true;open;){
++  open=false;
++  for(const g of groups){
++   if(g.added>=g.count)continue;
++   let best=null,far=-Infinity;
++   for(const c of g.ground){
++    if(all.some(o=>D(c,o)<22))continue;
++    const d=g.sites.length?Math.min(...g.sites.map(o=>D(c,o))):-Math.hypot(c.x,c.z);
++    if(d>far){far=d;best=c;}
++   }
++   if(!best)continue;
++   const site={x:best.x,z:best.z,level:g.sites.length%3+1};
++   g.sites.push(site);all.push(site);g.added++;open=true;
 +  }
 + }
-+ // the best spread set becomes level I: every new settlement (town hall I) hunts it
-+ const order=[1,2,3].map(level=>[farthest(level),level]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(([,level])=>level);
-+ for(const o of chosen)o.level=order.indexOf(o.level)+1;
-+ const count={1:0,2:0,3:0};
-+ return chosen.map(from=>creatureSite(species,species+'-'+from.level+'-'+(++count[from.level]),from.level,from,taken));
- }
- const occupied=velkorSites.map(s=>s.position);
- export const worldCreatureSites=[...velkorSites,
-  ...placeCreatures('kamneklyk',[9,20],2.6,0.75,occupied),
-- ...placeCreatures('dragor',[21,34],3.4,0.5,occupied)];
++ const out=[];
++ for(const g of groups){
++  // farthest distance from a settlement slot to the nearest creature of the group at that level
++  const farthest=level=>{
++   let worst=0;
++   for(const s of sites){
++    let d=Infinity;
++    for(const o of g.sites)if(o.level===level)d=Math.min(d,D(s,o));
++    worst=Math.max(worst,d);
++   }
++   return worst;
++  };
++  const reach=()=>{const r=[1,2,3].map(farthest);return Math.max(...r)*1000+r[0]+r[1]+r[2];};
++  const free=g.sites.filter(o=>!o.kept);
++  for(let cost=reach(),better=true;better;){
++   better=false;
++   for(const a of free)for(const b of free){
++    if(a.level>=b.level)continue;
++    [a.level,b.level]=[b.level,a.level];
++    const next=reach();
++    if(next<cost){cost=next;better=true;}else [a.level,b.level]=[b.level,a.level];
++   }
++  }
++  if(!g.seeds.length){
++   const order=[1,2,3].map(level=>[farthest(level),level]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(([,level])=>level);
++   for(const o of free)o.level=order.indexOf(o.level)+1;
++  }
++  const count={1:0,2:0,3:0};
++  for(const o of g.sites.filter(o=>o.kept))count[o.level]++;
++  for(const o of free)out.push(creatureSite(g.species,g.species+'-'+o.level+'-'+(++count[o.level]),o.level,o,taken));
++ }
++ return out;
++}
++export function computeWorldCreatureSites(){
++ const occupied=velkorSites.map(s=>s.position);
++ return [
++ ...placeCreatures('kamneklyk',[9,20],2.6,0.75,occupied),
 + ...placeCreatures('dragor',[21,34],3.4,0.5,occupied),
-+ // kornelom-world-v1: Древний Корнелом, the ancient oak: 18 oaks (6 per level) all over the low old
-+ // forest (2.5-9 m), below the boar hills
-+ ...spreadCreatures('kornelom',[2.5,9],3.2,0.6,occupied,6)];
- export const worldSite=id=>worldCreatureSites.find(s=>s.id===id);
- const worldKindOf=site=>site.spec.id;
- 
-diff --git a/v6/tests/world-creatures.test.mjs b/v6/tests/world-creatures.test.mjs
-index d94c708..ccbbf55 100644
---- a/v6/tests/world-creatures.test.mjs
-+++ b/v6/tests/world-creatures.test.mjs
-@@ -12,7 +12,8 @@ test('world creature sites: velkor-1..3 unchanged, three Kamneklyk and three Dra
-  assert.deepEqual(worldCreatureSites.slice(0,3),velkorSites);
-  for(const s of velkorSites){assert.equal(s.position.x,VELKOR_BEFORE[s.id][0]);assert.equal(s.position.z,VELKOR_BEFORE[s.id][1]);}
-  const ids=worldCreatureSites.map(s=>s.id);
-- assert.deepEqual(ids,['velkor-1','velkor-2','velkor-3','kamneklyk-1','kamneklyk-2','kamneklyk-3','dragor-1','dragor-2','dragor-3']);
-+ assert.deepEqual(ids,['velkor-1','velkor-2','velkor-3','kamneklyk-1','kamneklyk-2','kamneklyk-3','dragor-1','dragor-2','dragor-3',
-+  ...worldCreatureSites.filter(s=>s.spec.id==='kornelom').map(s=>s.id)]);
-  assert.equal(new Set(ids).size,ids.length);
-  const towns=worldSites62();
-  for(const s of worldCreatureSites.slice(3)){
-@@ -26,6 +27,28 @@ test('world creature sites: velkor-1..3 unchanged, three Kamneklyk and three Dra
-  // highlands for Dragor, hills for Kamneklyk (02_CREATURES.txt habitats)
-  for(const s of worldCreatureSites.filter(s=>s.spec.id==='dragor'))assert.ok(height(s.position.x,s.position.z)>=21,s.id+' in the highlands');
-  for(const s of worldCreatureSites.filter(s=>s.spec.id==='kamneklyk'))assert.ok(height(s.position.x,s.position.z)>=9,s.id+' on the hills');
-+ for(const s of worldCreatureSites.filter(s=>s.spec.id==='kornelom')){const h=height(s.position.x,s.position.z);assert.ok(h>=2.5&&h<=9,s.id+' in the low old forest');}
-+});
++ // kornelom-world-v1: 12 ancient oaks (4 per level) in the low old forest (2.5-9 m) and 9 more
++ // Velkors (with velkor-1..3, 4 per level) on the forest ground above the river (4-14 m)
++ ...spreadCreatures([
++  {species:'kornelom',band:[2.5,9],radius:3.2,slope:0.6,count:12,seeds:[]},
++  {species:'velkor',band:[4,14],radius:2.6,slope:0.75,count:9,seeds:velkorSites}],occupied)];
++}
 +
-+// kornelom-world-v1: the old oaks are not three lairs, they grow all over the lowland forest.
-+test('Древний Корнелом grows all over the map: 18 oaks, 6 of each level, spread over every part of the world',()=>{
-+ const oaks=worldCreatureSites.filter(s=>s.spec.id==='kornelom'),towns=worldSites62();
-+ assert.equal(oaks.length,18);
-+ for(const level of [1,2,3]){
-+  const own=oaks.filter(s=>s.level===level);
-+  assert.equal(own.length,6,'six oaks of level '+level);
-+  assert.deepEqual(own.map(s=>s.id).sort(),[1,2,3,4,5,6].map(n=>`kornelom-${level}-${n}`).sort());
-+ }
-+ const d=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-+ for(const a of oaks)for(const b of oaks)if(a!==b)assert.ok(d(a.position,b.position)>=28,a.id+' and '+b.id+' do not crowd each other');
-+ for(const [sx,sz] of [[1,1],[1,-1],[-1,1],[-1,-1]])
-+  assert.ok(oaks.filter(s=>Math.sign(s.position.x)===sx&&Math.sign(s.position.z)===sz).length>=2,`oaks in the ${sx}/${sz} quarter of the map`);
-+ for(const t of towns){
-+  assert.ok(oaks.some(s=>d(s.position,t)<=80),`an oak within 80 m of the settlement slot at ${t.x.toFixed(0)}, ${t.z.toFixed(0)}`);
-+  assert.ok(oaks.some(s=>s.level===1&&d(s.position,t)<=80),`a level I oak within 80 m of the settlement slot at ${t.x.toFixed(0)}, ${t.z.toFixed(0)}`);
-+ }
-+ // the same sites on every server and every start
-+ assert.deepEqual(oaks.map(s=>[s.id,s.position]),worldCreatureSites.filter(s=>s.spec.id==='kornelom').map(s=>[s.id,s.position]));
- });
- 
- function world(){
-@@ -35,11 +58,11 @@ function world(){
- }
- 
- // Party sizes that win while the creature still reaches its third (special) attack.
--for(const [species,ability,level,party] of [['kamneklyk','tusk_sweep',3,150],['dragor','shockwave',1,60]])
-+for(const [species,ability,level,party] of [['kamneklyk','tusk_sweep',3,150],['dragor','shockwave',1,60],['kornelom','shockwave',1,35]])
-  test(`V6 world hunt of ${species}: species worldKind, server battle with ${ability}, reward once, return, cooldown`,()=>{
-   const {sql,game,player,clock}=world();
-   try{
--   const id=player({'ENG-01':party*3}),target=worldSite(species+'-'+level);
-+   const id=player({'ENG-01':party*3}),target=worldCreatureSites.find(s=>s.spec.id===species&&s.level===level);
-    const action={kind:'worldMarch',worldKind:species,encounterId:target.id,units:{'ENG-01':party}};
-    const started=game.command(id,'world-'+species,action);
-    const order=()=>game.getPlayer(id).worldOrders62[0];
++// [id, species, level, x, z, patrol x, patrol z]: the rows of WORLD_CREATURE_SITES in world62.mjs.
++export const tableRows=()=>computeWorldCreatureSites().map(s=>[s.id,s.spec.id,s.level,s.position.x,s.position.z,s.patrol[1].x,s.patrol[1].z]);
++if(import.meta.url===`file://${process.argv[1]}`)
++ console.log(tableRows().map(r=>' '+JSON.stringify(r)).join(',\n'));

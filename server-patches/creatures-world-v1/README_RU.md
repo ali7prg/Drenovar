@@ -1,8 +1,12 @@
 # creatures-world-v1 — Камнеклык и Горный Драгор на общей карте
 
-**Статус:** одобрен владельцем 29.11.2026 вместе с `kornelom-world-v1` и применён в ветке
-`claude/festive-tesla-20848f` репозитория `ali7prg/drenovar-server` (коммит `b4c53bd`). Новый SHA-256 `world62.mjs` закреплён в
-`PATCHES/approved-original-modifications.json`. **На Worker (staging или production) не выложен.**
+**Статус:** одобрен владельцем 29.11.2026 и **выложен** на боевой Worker `drenovar-game` 29.11.2026 в 09:11 UTC,
+вместе с `kornelom-world-v1`. Версия `614b474d`, коммит выкладки `b335795`. Применён в `ali7prg/drenovar-server`, ветка
+`claude/festive-tesla-20848f-live` (коммит `921d96f`), поверх боевого кода `174a310` (`08db61a`). Журнал:
+`v6/runtime-evidence-1027/production-deployment.json` там же.
+
+Патч готовили на `c6dbdb4`, на боевую базу он лёг без изменений. Ветка `claude/festive-tesla-20848f`
+(коммит `b4c53bd`) устарела.
 
 База: `drenovar-server` ветка `codex/combat-live-repair-20261116`, коммит `c6dbdb4`
 (в ней работающий сейчас V6 runtime `e5062aa`). Патч применяется без конфликтов (`git apply --check`).

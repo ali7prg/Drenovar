@@ -144,13 +144,13 @@
       "library": "animations/troops/ENG-04.res",
       "lod_validation": [
         {
-          "bin_sha256": "287ff41196ca2cd95f05c719a6aa4bbeb0eac2f55c635236a3fdc218657be989",
+          "bin_sha256": "fabc0c2696772b730731e74cb076d9de4f1a3f074ef88e4ed463c315f039c211",
           "file": "res://assets/army/troops06/ENG-04-lod1.gltf",
           "missing_bindings": [],
           "sha256": "693f156d0d6647dc629b6e74f965215821fcba4f02b06e37f84273c185dae8c0"
         },
         {
-          "bin_sha256": "d886bdb74aca6d9e7dd21d001e3f2d41334dc85ef0ddf629abe4c09e634d80ed",
+          "bin_sha256": "e038d90f3db7c802a70993108fecb046817825a67f44fd4047b71a7cdb077229",
           "file": "res://assets/army/troops06/ENG-04-lod2.gltf",
           "missing_bindings": [],
           "sha256": "0a0000f00161ae176a21f0fb50172c573170d80147b0a71e0e65f26c54cac754"

@@ -38,6 +38,17 @@ animates, so every clip, gait table, combat library and server timing keeps work
    battle outline, level masks); `reimport.sh` — Godot keeps a glTF import while the `.gltf` text is
    unchanged even when its `.bin` changed, so the cached scenes are dropped before importing.
 
+After `install_units.sh` (build 1028, numpy only, both edit the installed model's `.bin` in place — run
+`reimport.sh` afterwards, then `combat_v010/tools/build_troop_animations_troops06.gd`):
+
+* `legweights.py --write <ENG-01-lod1.gltf> <ENG-01-lod2.gltf>` — the weight transfer leaves the lower half of
+  the spearman's right shin on the thigh's twist bone and some boot vertices on the toe (a hook over the heel
+  in Idle and Walk); the lower leg keeps the thigh only in the knee's blend. Without `--write` it reports.
+* `offhand.py <ENG-04-lod1.gltf> <ENG-04-lod2.gltf> --side L --holder wrist.R --from Attack:0.2333 --stance Idle
+  --ends Crossbow_Reload,Hit --write` — the off-hand lock of `rerig.py` follows the old model, whose Idle
+  carried the crossbow in one hand at the hip (the grip is out of the other arm's reach there); the stance
+  becomes the two-handed ready pose of the Attack clip, and Attack / Reload / Hit start and end in it.
+
 Checks while building: `preview.py` (numpy skinning filmstrips of any clip, `PV_WEIGHTS=1` colours by
 bone), `stretchcheck.py` (vertices torn away from their bone), `weaponcheck.py`, `hoofcheck.py`,
 `deathlow.py`.

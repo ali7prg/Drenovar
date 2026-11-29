@@ -1,5 +1,7 @@
 extends Node3D
 
+const CombatV010 = preload("res://combat_v010/runtime/combat_v010_presenter.gd")
+
 # Offline, synthetic audit fixtures. Uses the shipped renderer and presentation
 # clock at wall-clock speed. No account, API client or network request exists here.
 var cases: Array = []
@@ -93,6 +95,18 @@ func begin(which: int) -> void:
 	var target: Dictionary=rows.filter(func(e):return e.id==c.target)[0]
 	stage.target=stage.ground_point(stage.point(target.position))+Vector3(-3,2,-3)
 	stage.zoom=23.0 if c.map=="city" else 42.0;stage.update_camera(0,true)
+	# Build 1028 (QA №5): a case starts inside its battle, and the clock used to start while the
+	# case's troop models and combat libraries were still loading (the first case of a fresh
+	# process showed damage around an empty field). The clock now starts when they are loaded.
+	var wanted: Array=c.units.keys().filter(func(id):return data.unitModels.has(id))
+	stage.prewarm_troops(wanted)
+	var waited:=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-waited<20000:
+		var pending:=false
+		for id in wanted:
+			if not stage.model_ready(str(data.unitModels[id].field)) or not CombatV010.ready_for("troop",id):pending=true
+		if not pending:break
+		await get_tree().process_frame
 	# Every new fixture has its own monotonic clock and event generation.
 	stage.combat_view=load("res://src/combat_presentation.gd").new()
 	started=Time.get_ticks_msec();next_packet=-INF;last_frame=0;samples.clear();updates.clear();loading=false

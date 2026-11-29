@@ -114,6 +114,23 @@ static func ready(kind: String, key: String) -> bool:
 	_libraries[path] = ResourceLoader.load_threaded_get(path) if status == ResourceLoader.THREAD_LOAD_LOADED else null
 	return true
 
+# The library, now (a fight shown without its soldiers, see landscape.present_armies): waits for
+# the background load in progress instead of creating the soldier late or on the legacy clips.
+static func ready_now(kind: String, key: String) -> void:
+	if not enabled():
+		return
+	var path := library_path(kind, key)
+	if _libraries.has(path):
+		return
+	if not ResourceLoader.exists(path):
+		_libraries[path] = null
+		return
+	if _requests.has(path):
+		_requests.erase(path)
+		_libraries[path] = ResourceLoader.load_threaded_get(path)
+	else:
+		_libraries[path] = load(path)
+
 static func prewarm(kind: String, keys: Array) -> void:
 	if enabled():
 		for key in keys:
@@ -213,6 +230,11 @@ static func _install_v2(model: Node3D, key: String) -> bool:
 			_warn("creature %s: clip for %s missing" % [key, clip])
 			return false
 		clips[StringName(clip)] = name
+	# The authored 45° turns (a patrol's turn-about, landscape.present_creatures), where the species has them.
+	for clip in ["turn_left", "turn_right"]:
+		var name := CreatureVisuals.clip_name(species, clip)
+		if name != &"" and player.has_animation(name):
+			clips[StringName(clip)] = name
 	var info := {"kind": "creature", "key": key, "generation": generation, "player": player, "clip": &"",
 		"until": 0.0, "clips": clips, "species": species}
 	model.set_meta(META, info)

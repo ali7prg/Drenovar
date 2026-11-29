@@ -437,6 +437,21 @@ func model_ready(path: String) -> bool:
 		models[path] = ResourceLoader.load_threaded_get(path)
 	return true
 
+## Soldiers of a fight created in one frame when the fight is on screen without them (see present_armies).
+const URGENT_CREATIONS := 40
+
+# The model, now: waits for a background load in progress instead of leaving the soldier out.
+func model_now(path: String) -> void:
+	if models.has(path):
+		return
+	if model_requests.has(path):
+		model_requests.erase(path)
+		var loaded: Variant = ResourceLoader.load_threaded_get(path)
+		if loaded is PackedScene:
+			models[path] = loaded
+			return
+	scene_resource(path)
+
 func prewarm_troops(unit_ids: Array) -> void:
 	for id in unit_ids:
 		if data.unitModels.has(id):
@@ -1959,15 +1974,47 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 		if battles.has(id) or corpse:
 			path = []
 			moving = false
+		# Build 1028 (QA №7 «разворот на месте со скольжением опорных лап»): the turn-about at each end of a
+		# world patrol. Until 1027 the heading flipped by π the moment the creature arrived and the body
+		# was eased round in its Idle stance, the feet sliding about the model's centre. It now stops,
+		# turns round in four steps of its authored 45° turn clip (the body's yaw follows the clip's own
+		# yaw curve, so a standing foot stays where it is), stands a moment and walks back. The rest at
+		# each end lasts as long as that takes at the clip's own tempo (4 s for Velkor as before; longer
+		# for the heavier Kamneklyk, Dragor and Kornelom); the walk between the ends is unchanged.
+		var turn_clip := &""
+		var turn_time := -1.0
+		var turning := false
+		var on_patrol := false
 		if map_name == "world" and encounter.status == "alive" and path.size() >= 2:
-			var phase := fposmod(server_ms, 16000.0)
-			var fraction := clampf(phase / 4000.0 - 1.0, 0.0, 1.0) if phase < 12000.0 else 4.0 - phase / 4000.0
+			on_patrol = true
 			var a := point(path[0])
 			var b := point(path[1])
-			p = a.lerp(b, fraction)
-			heading = atan2(b.x - a.x, b.z - a.z) + (PI if phase >= 8000.0 else 0.0)
-			moving = (phase >= 4000.0 and phase < 8000.0) or phase >= 12000.0
-			ground_speed = Vector2(b.x - a.x, b.z - a.z).length() / 4.0
+			var step_s := CreatureVisuals.turn_step_s(species) if CreatureVisuals.active(species) else 0.0
+			var rest_ms := maxf(PATROL_LEG_MS, step_s * 4000.0 + 2.0 * PATROL_TURN_PAUSE_MS)
+			var leg_ms := rest_ms + PATROL_LEG_MS
+			var phase := fposmod(server_ms, 2.0 * leg_ms)
+			var at_far := phase >= leg_ms
+			var local := phase - (leg_ms if at_far else 0.0)
+			var walked := clampf((local - rest_ms) / PATROL_LEG_MS, 0.0, 1.0)
+			p = a.lerp(b, 1.0 - walked if at_far else walked)
+			# The way it walks next; it arrived here facing the other way.
+			var onward := atan2(b.x - a.x, b.z - a.z) + (PI if at_far else 0.0)
+			heading = onward
+			moving = local >= rest_ms
+			ground_speed = Vector2(b.x - a.x, b.z - a.z).length() / (PATROL_LEG_MS / 1000.0)
+			if not moving:
+				turning = true
+				if step_s > 0.0:
+					var steps := clampf((local - PATROL_TURN_PAUSE_MS) / (step_s * 1000.0), 0.0, 4.0)
+					if steps < 4.0:
+						var step := mini(3, int(floor(steps)))
+						turn_time = (steps - float(step)) * step_s
+						heading = onward - PI + float(step) * PI * 0.25 + CreatureVisuals.turn_yaw(species, "turn_left", turn_time)
+						if steps > 0.0:
+							turn_clip = &"turn_left"
+				else:
+					# A model without turn clips: an unhurried about-turn over the rest.
+					heading = onward - PI * (1.0 - smoothstep(0.1, 0.9, local / rest_ms))
 		elif encounter.status == "alive" and path.size() > 2:
 			var route: Dictionary = patrol_routes.get(id, {})
 			if route.get("source", []) != path:
@@ -2188,11 +2235,17 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 					fell = ended # a mark from an earlier fight of this actor
 				v010_time = maxf(0.0, server_ms - fell) / 1000.0
 			p.y -= smoothstep(CORPSE_MS - 2400.0, CORPSE_MS, age) * 2.6 * actor.scale.y
-		actor.rotation.y = lerp_angle(actor.rotation.y, heading + CREATURE_YAW, 1.0 - exp(-turn_rate * delta))
+		if turning and not battles.has(id) and not approaches.has(id) and not corpse:
+			# The patrol's turn-about: the yaw of the turn clip itself, frame for frame.
+			actor.rotation.y = heading + CREATURE_YAW
+		else:
+			actor.rotation.y = lerp_angle(actor.rotation.y, heading + CREATURE_YAW, 1.0 - exp(-turn_rate * delta))
 		if v2:
 			# Smoothed anchor (server position) plus the clip's own controller motion.
 			var anchor: Vector3 = actor.get_meta("anchor", actor.position)
-			anchor = anchor.lerp(p, 1.0 - exp(-5.0 * delta))
+			# (on its patrol the place is already a smooth function of the clock: easing it as well left the
+			# creature gliding ~0.1 m into each stop in its standing clip)
+			anchor = p if on_patrol and not battles.has(id) and not approaches.has(id) and not corpse else anchor.lerp(p, 1.0 - exp(-5.0 * delta))
 			actor.set_meta("anchor", anchor)
 			var yaw := actor.rotation.y - CREATURE_YAW
 			var offset := Vector3(sin(yaw), 0, cos(yaw)) * motion.x + Vector3(-cos(yaw), 0, sin(yaw)) * motion.y
@@ -2200,6 +2253,9 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 		else:
 			actor.position = actor.position.lerp(p, 1.0 - exp(-5.0 * delta))
 		if v010:
+			if v010_clip.is_empty() and turn_clip != &"" and clip == "Idle" and CombatV010.has_clip(actor, turn_clip):
+				v010_clip = turn_clip
+				v010_time = turn_time
 			if v010_clip.is_empty():
 				v010_clip = CombatV010.creature_clip(actor, clip)
 				if clip == "Idle" and battles.has(id):
@@ -2277,6 +2333,9 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 			cue.queue_free()
 
 const REACTION_GAP_MS := 360.0
+## A world patrol: the walk from one end to the other, and the pause before and after the turn-about.
+const PATROL_LEG_MS := 4000.0
+const PATROL_TURN_PAUSE_MS := 300.0
 
 # Damage timeline of one battle from the server events: soldier hits with the
 # creature's remaining hp, and the creature's strikes on formation members.
@@ -2954,6 +3013,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 	var lines := {}
 	army_markers.clear()
 	var creation_budget := 6
+	var urgent_budget := URGENT_CREATIONS
 	# Where soldiers walk outside a fight: the trees there fade (update_march_clearing).
 	var walkers := PackedVector2Array()
 	# A column mustering while its lane is still being planned (march_lanes.gd).
@@ -3002,6 +3062,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			cache.extent = formation_extent(cache.slots)
 			cache.erase("strike_memo")
 			cache.erase("regroup_ms")
+			cache.erase("muster")
 		if fighting:
 			cache.identity_events = army_battle_events(army)
 		var timeline: Variant = [army.get("events"), army.get("fallen"), army.get("battle"), army.get("presentation"), army_battle_events(army).size()]
@@ -3170,7 +3231,20 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 				# A retired unit id (DRENOVAR-V6-ROSTER-5) has no model: the server converts saves on load.
 				if not data.unitModels.has(slot.id):
 					continue
-				if creation_budget <= 0 or not model_ready(str(data.unitModels[slot.id].field)) \
+				if melee:
+					# Build 1028 (QA №5 «урон появляется раньше арбалетчиков»): a fight is never shown
+					# without its soldiers. Opened straight into a battle (the lab's first case in a
+					# fresh process, the game started while an army fights) the model and the combat
+					# library were still loading in the background and the frame budget spread the
+					# rest: the creature lost health to a crowd that was not there for seconds. In a
+					# fight the load is finished now (one short wait instead of an empty field) and
+					# the whole crowd is created at once.
+					if urgent_budget <= 0:
+						continue
+					urgent_budget -= 1
+					model_now(str(data.unitModels[slot.id].field))
+					CombatV010.ready_now("troop", slot.id)
+				elif creation_budget <= 0 or not model_ready(str(data.unitModels[slot.id].field)) \
 						or not CombatV010.ready_for("troop", slot.id):
 					continue
 				unit = add_warrior(actor, data.unitModels[slot.id].field, Transform3D.IDENTITY)
@@ -3183,6 +3257,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			var pack := lerpf(1.0, RAFT_PACK, packing)
 			var side := float(slot.side) * (1.0 + spread * 0.22) * pack
 			var rear := (float(slot.rear) + spread * (4.0 if slot.ranged else 2.5) * unit_k) * pack
+			var open_side := side
 			if cache.has("lane") and not fighting and packing <= 0.0:
 				# The column closes up where its lane passes close to trees, houses, the
 				# wall or the water (march_lanes.gd); each row where it walks.
@@ -3190,6 +3265,40 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			# Each row walks the route itself, `rear` metres behind the anchor.
 			var row: Array = column_point(cache, travel, side, rear, heading, returning and not plan.is_empty())
 			var place: Vector3 = row[0]
+			# Build 1028 (QA №6 «воины перестраиваются перед отправлением, оставаясь в стойке»): the lane is
+			# planned in the background and put in place 0.5-0.8 s after the column appeared, while it
+			# still waits for its start. That turned the first leg and closed the rows up to the lane's
+			# clearance at the muster point (down to 0.15 of the formed width: five soldiers in 1.5 m,
+			# standing in each other, a rider's horse 2.4 m aside) — every figure carried there in its
+			# Idle stance. A waiting soldier now keeps the place and facing it was first given, in the
+			# open formation; from the start it walks from that place into its place in the lane's
+			# column over the first MUSTER_BLEND_M of the march, the closing-up done by its steps.
+			var muster_pace := 1.0
+			if not returning and army.status == "outbound" and packing <= 0.0:
+				var musters: Dictionary = cache.get("muster", {})
+				cache.muster = musters
+				if server_ms < start:
+					if not musters.has(key):
+						var formed: Array = column_point(cache, 0.0, open_side, rear, heading, false)
+						musters[key] = [formed[0], float(formed[1])]
+					place = musters[key][0]
+					row[1] = musters[key][1]
+				elif musters.has(key):
+					var blend_m := MUSTER_BLEND_M * unit_k
+					if travel < blend_m:
+						var lane_side := open_side
+						if cache.has("lane"):
+							lane_side *= MarchLanes.squeeze(cache.lane, -rear, float(cache.lane_half), float(cache.lane_body))
+						var formed: Array = column_point(cache, 0.0, lane_side, rear, heading, false)
+						var off: Vector3 = (musters[key][0] as Vector3) - (formed[0] as Vector3)
+						off.y = 0.0
+						var u := travel / blend_m
+						place += off * (1.0 - u * u * (3.0 - 2.0 * u))
+						# Its own ground speed while it closes up: the column's, plus the way across.
+						var along := Vector3(sin(float(row[1])), 0.0, cos(float(row[1])))
+						muster_pace = (along - off * (6.0 * u * (1.0 - u) / blend_m)).length()
+					else:
+						musters.erase(key)
 			if spread > 0.0:
 				var angle: float = TAU * i / cache.slots.size()
 				place = place.lerp(p + Vector3(cos(angle), 0.0, sin(angle)) * (7.5 if slot.mounted else 4.8) * unit_k, spread)
@@ -3204,7 +3313,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			var clip := "walk" if walking else "idle"
 			var tempo := 1.0
 			if walking:
-				var gait := gait_for(slot.id, ground_speed, unit_scale, run_tempo_max)
+				var gait := gait_for(slot.id, ground_speed * muster_pace, unit_scale, run_tempo_max)
 				clip = gait[0]
 				tempo = gait[1]
 			# Where this soldier fights the creature, and whether it got there.
@@ -4104,6 +4213,8 @@ func route_heading(cache: Dictionary, travel: float, fallback: float, window := 
 # approach from this same point at the halt (it used the creature's facing
 # instead, so at the start of a charge rear soldiers jumped up to ~6 m).
 const COLUMN_TURN_M := 2.5
+## Metres of march (at unit scale 1) over which a soldier walks from its muster place into the column.
+const MUSTER_BLEND_M := 6.0
 
 func column_point(cache: Dictionary, travel: float, side: float, rear: float, fallback: float, from_start := false) -> Array:
 	var total := maxf(0.001, float(cache.distances[-1]))

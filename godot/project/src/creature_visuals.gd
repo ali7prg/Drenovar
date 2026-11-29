@@ -141,6 +141,21 @@ static func motion_at(species: String, state: String, t: float) -> Vector2:
 			out.y = v
 	return out
 
+## Length (s) of the species' authored 45° turn clip, 0 when it has none (or no yaw curve for it).
+static func turn_step_s(species: String) -> float:
+	var row := clip_row(species, "turn_left")
+	return float(row.get("length_s", 0.0)) if not (row.get("motion", {}).get("yaw", []) as Array).is_empty() else 0.0
+
+## Controller yaw (rad, left positive) of a turn clip at time t (s): the manifest's per-frame curve.
+static func turn_yaw(species: String, state: String, t: float) -> float:
+	var row := clip_row(species, short_name(species, state))
+	var curve: Array = row.get("motion", {}).get("yaw", [])
+	if curve.is_empty():
+		return 0.0
+	var f := clampf(t * float(row.get("fps", 30.0)), 0.0, float(curve.size() - 1))
+	var i := int(floor(f))
+	return lerpf(float(curve[i]), float(curve[mini(i + 1, curve.size() - 1)]), f - float(i))
+
 ## Native ground speed (m/s at scale 1) of a locomotion clip, for tempo matching.
 static func clip_speed(species: String, state: String) -> float:
 	return float(clip_row(species, short_name(species, state)).get("speed_mps", 0.0))

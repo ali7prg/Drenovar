@@ -5798,7 +5798,7 @@ func show_report(report: Dictionary, announced := false) -> void:
 		if int(resources.get(id, 0)) > 0:
 			add_reward_chip(loot, RESOURCE_NAMES[id], int(resources[id]), id)
 	var item_names := {"horn":"Рог", "velkor-horn":"Рог Велькора", "hides":"Шкуры", "claws":"Когти",
-		"antlers":"Рога", "bones":"Кости", "armor_plates":"Пластины", "dusk_crystal":"Сумеречный кристалл",
+		"antlers":"Рога", "bones":"Кости", "armor_plates":"Пластины", "heartwood":"Сердцевина древнего дуба", "dusk_crystal":"Сумеречный кристалл",
 		"stone":"Камень", "iron":"Железо",
 		"forest_crystal":"Лесной кристалл", "stone_crystal":"Каменный кристалл", "ember_crystal":"Огненный кристалл"}
 	for id in items:

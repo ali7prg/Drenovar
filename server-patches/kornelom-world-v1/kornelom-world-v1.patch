@@ -1,0 +1,68 @@
+diff --git a/DRENOVAR-Server-v92/gameplay37/server/catalog.mjs b/DRENOVAR-Server-v92/gameplay37/server/catalog.mjs
+index 45b8c23..a58bfd4 100644
+--- a/DRENOVAR-Server-v92/gameplay37/server/catalog.mjs
++++ b/DRENOVAR-Server-v92/gameplay37/server/catalog.mjs
+@@ -4,7 +4,8 @@ export const species={
+  tenerys:{name:'Тенерис',map:'city',biome:'woodland',strength:[15000,35000,90000],hp:1400,attack:80,defense:25,speed:6,range:2,cooldown:1.8,ability:'pounce',food:[1500,4000,10000],item:'claws',rare:'dusk_crystal',materials:[5,15,30],respawn:4*3600000},
+  velkor:{name:'Лесной Велькор',map:'world',biome:'forest',strength:[10000,25000,60000],hp:1900,attack:95,defense:35,speed:4,range:2.5,cooldown:2.2,ability:'antler_charge',food:[1000,3000,8000],item:'antlers',rare:'forest_crystal',materials:[5,15,30],respawn:6*3600000},
+  kamneklyk:{name:'Камнеклык',map:'world',biome:'rocky_woodland',strength:[12000,30000,75000],hp:2300,attack:110,defense:70,speed:3.8,range:2,cooldown:2.4,ability:'tusk_sweep',food:[1200,3600,9000],item:'bones',rare:'stone_crystal',materials:[5,15,30],respawn:8*3600000},
+- dragor:{name:'Горный Драгор',map:'world',biome:'highland',strength:[30000,75000,150000],hp:6500,attack:190,defense:120,speed:3,range:3,cooldown:2.8,ability:'shockwave',food:[3000,7500,15000],item:'armor_plates',rare:'ember_crystal',materials:[5,15,30],respawn:8*3600000}
++ dragor:{name:'Горный Драгор',map:'world',biome:'highland',strength:[30000,75000,150000],hp:6500,attack:190,defense:120,speed:3,range:3,cooldown:2.8,ability:'shockwave',food:[3000,7500,15000],item:'armor_plates',rare:'ember_crystal',materials:[5,15,30],respawn:8*3600000},
++ kornelom:{name:'Древний Корнелом',map:'world',biome:'old_forest',strength:[20000,50000,110000],hp:4200,attack:150,defense:95,speed:2.4,range:3.2,cooldown:3,ability:'shockwave',food:[2000,5000,12000],item:'heartwood',rare:'forest_crystal',materials:[5,15,30],respawn:8*3600000}
+ };
+ export function creatureSpec(id,level){const s=species[id];if(!s||![1,2,3].includes(level))throw Error('Неизвестное существо');const i=level-1;return{...s,id,level,strength:s.strength[i],hp:Math.round(s.hp*[1,2.5,6][i]),attack:Math.round(s.attack*[1,1.7,3][i]),defense:Math.round(s.defense*[1,1.5,2.2][i]),xp:[15,40,100][i],requiredHall:level===1?1:level===2?3:5,respawn:s.respawn*level,rewards:{food:s.food[i],hides:[10,25,60][i],material:s.materials[i],rareChance:[0,.08,.2][i]},assetStatus:'animated_v2_prototype_art_pending'};}
+ export const units=new Map(englishRoster.map(u=>[u.id,{...u,range:u.training_building==='RNG-01'?(u.id==='ENG-10'?7:16):1.8,cooldown:u.id==='ENG-04'?3.2:u.training_building==='RNG-01'?2:1.7}]));
+diff --git a/DRENOVAR-Server-v92/gameplay37/server/world62.mjs b/DRENOVAR-Server-v92/gameplay37/server/world62.mjs
+index be41ef3..febf758 100644
+--- a/DRENOVAR-Server-v92/gameplay37/server/world62.mjs
++++ b/DRENOVAR-Server-v92/gameplay37/server/world62.mjs
+@@ -40,7 +40,7 @@ export const velkorSites=[1,2,3].map((level,i)=>{
+ // map next to the unchanged velkor-1..3. Sites are deterministic (same ids and positions on every
+ // server), on dry land, away from settlement slots and other creatures, on ground flat enough for
+ // the creature's body; the battle, rewards and respawn rules are the Velkor ones with the species'
+-// own catalog spec. Levels 1..3 each; ids kamneklyk-<level>, dragor-<level>.
++// own catalog spec. Levels 1..3 each; ids kamneklyk-<level>, dragor-<level>, kornelom-<level>.
+ const flatness=(x,z,r)=>{const h0=height(x,z);let worst=0;for(let a=0;a<8;a++){const q=height(x+Math.cos(a*Math.PI/4)*r,z+Math.sin(a*Math.PI/4)*r);worst=Math.max(worst,Math.abs(q-h0));}return worst;};
+ function placeCreatures(species,band,radius,slope,taken){
+  const candidates=[];
+@@ -71,7 +71,9 @@ function placeCreatures(species,band,radius,slope,taken){
+ const occupied=velkorSites.map(s=>s.position);
+ export const worldCreatureSites=[...velkorSites,
+  ...placeCreatures('kamneklyk',[9,20],2.6,0.75,occupied),
+- ...placeCreatures('dragor',[21,34],3.4,0.5,occupied)];
++ ...placeCreatures('dragor',[21,34],3.4,0.5,occupied),
++ // kornelom-world-v1: Древний Корнелом, the ancient oak, in the low old forest (2.5-9 m) below the boar hills
++ ...placeCreatures('kornelom',[2.5,9],3.2,0.6,occupied)];
+ export const worldSite=id=>worldCreatureSites.find(s=>s.id===id);
+ const worldKindOf=site=>site.spec.id;
+ 
+diff --git a/v6/tests/world-creatures.test.mjs b/v6/tests/world-creatures.test.mjs
+index d94c708..d2c87db 100644
+--- a/v6/tests/world-creatures.test.mjs
++++ b/v6/tests/world-creatures.test.mjs
+@@ -12,7 +12,7 @@ test('world creature sites: velkor-1..3 unchanged, three Kamneklyk and three Dra
+  assert.deepEqual(worldCreatureSites.slice(0,3),velkorSites);
+  for(const s of velkorSites){assert.equal(s.position.x,VELKOR_BEFORE[s.id][0]);assert.equal(s.position.z,VELKOR_BEFORE[s.id][1]);}
+  const ids=worldCreatureSites.map(s=>s.id);
+- assert.deepEqual(ids,['velkor-1','velkor-2','velkor-3','kamneklyk-1','kamneklyk-2','kamneklyk-3','dragor-1','dragor-2','dragor-3']);
++ assert.deepEqual(ids,['velkor-1','velkor-2','velkor-3','kamneklyk-1','kamneklyk-2','kamneklyk-3','dragor-1','dragor-2','dragor-3','kornelom-1','kornelom-2','kornelom-3']);
+  assert.equal(new Set(ids).size,ids.length);
+  const towns=worldSites62();
+  for(const s of worldCreatureSites.slice(3)){
+@@ -26,6 +26,7 @@ test('world creature sites: velkor-1..3 unchanged, three Kamneklyk and three Dra
+  // highlands for Dragor, hills for Kamneklyk (02_CREATURES.txt habitats)
+  for(const s of worldCreatureSites.filter(s=>s.spec.id==='dragor'))assert.ok(height(s.position.x,s.position.z)>=21,s.id+' in the highlands');
+  for(const s of worldCreatureSites.filter(s=>s.spec.id==='kamneklyk'))assert.ok(height(s.position.x,s.position.z)>=9,s.id+' on the hills');
++ for(const s of worldCreatureSites.filter(s=>s.spec.id==='kornelom')){const h=height(s.position.x,s.position.z);assert.ok(h>=2.5&&h<=9,s.id+' in the low old forest');}
+ });
+ 
+ function world(){
+@@ -35,7 +36,7 @@ function world(){
+ }
+ 
+ // Party sizes that win while the creature still reaches its third (special) attack.
+-for(const [species,ability,level,party] of [['kamneklyk','tusk_sweep',3,150],['dragor','shockwave',1,60]])
++for(const [species,ability,level,party] of [['kamneklyk','tusk_sweep',3,150],['dragor','shockwave',1,60],['kornelom','shockwave',1,35]])
+  test(`V6 world hunt of ${species}: species worldKind, server battle with ${ability}, reward once, return, cooldown`,()=>{
+   const {sql,game,player,clock}=world();
+   try{

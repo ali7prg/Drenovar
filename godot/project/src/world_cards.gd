@@ -15,7 +15,8 @@ const UiKit = preload("res://src/ui_kit.gd")
 const KitMore = preload("res://src/kit_more.gd")
 const CreatureVisuals = preload("res://src/creature_visuals.gd")
 const ROMAN := ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"]
-const MATERIALS := {"claws":"когтей", "horns":"рогов", "fangs":"клыков", "scales":"чешуи"}
+const MATERIALS := {"claws":"когтей", "horns":"рогов", "fangs":"клыков", "scales":"чешуи", "antlers":"рогов", "bones":"костей",
+	"armor_plates":"пластин", "heartwood":"сердцевины дуба"}
 
 var panels
 var ui

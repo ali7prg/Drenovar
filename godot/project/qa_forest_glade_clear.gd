@@ -5,7 +5,10 @@ extends SceneTree
 ## «Шёпот елей», the fight inside limestone ledges).
 ##   godot --headless --path godot/project -s qa_forest_glade_clear.gd
 ## Prints every solid that reaches into a glade (quarry terraces, crane, landmarks, large
-## understory rocks/trunks) and fails if any does.
+## understory rocks/trunks) and fails if any does. With a renderer and `-- --out=/abs/file.png`
+## it also takes a still of «Шёпот елей» and the quarry from the city camera (fog cleared):
+##   xvfb-run -a -s "-screen 0 1366x630x24" godot --path godot/project --rendering-driver vulkan \
+##     -s qa_forest_glade_clear.gd -- --out=/abs/site04.png
 
 const ForestFlags = preload("res://src/forest_rescue/world/forest_flags.gd")
 const Rules = preload("res://src/forest_rescue/world/forest_layout_rules.gd")
@@ -103,5 +106,37 @@ func run() -> void:
 			if d < KEEP + 2.0:
 				print("NEAR understory %s scale %.2f at %.1f m from %s «%s»" % [kind, float(entry[5]), d, glade[0], glade[1]])
 	check(hits == 0, "no quarry ledge or crane reaches a place (%d hits)" % hits)
+	var out := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--out="):
+			out = arg.trim_prefix("--out=")
+	if not out.is_empty() and DisplayServer.get_name() != "headless":
+		root.size = Vector2i(1366, 630)
+		var bits := PackedByteArray()
+		bits.resize(392)
+		bits.fill(255)
+		world.apply_adventure({"campaignId": "forest_rescue_v1", "schemaVersion": 1, "serverTime": 1794370000000,
+			"access": {"unlocked": true, "hallLevel": 3, "requiredHall": 3, "reason": null},
+			"intro": {"status": "acknowledged", "deferred": false, "offer": false},
+			"fog": {"explorationLocked": false, "columns": 56, "rows": 56, "cellSize": 4,
+				"origin": {"x": -112, "z": -112}, "visibleBase64": Marshalls.raw_to_base64(bits), "revision": 3},
+			"pois": [], "horse": {"visible": true, "node": "lf_horse_origin"},
+			"squad": {"units": {}, "members": 3, "node": "lf_site_04", "move": null, "busy": null},
+			"boss": {"state": "locked"}})
+		world.fog.finish_now()
+		# between «Шёпот елей» (-40, 87) and the quarry pit (-13, 99)
+		var target := Vector3(-30, 0, 92)
+		stage.target = target
+		stage.zoom = 40.0
+		stage.camera_target = target
+		stage.camera_zoom = 40.0
+		stage.apply_camera_pose()
+		stage.refresh_camera_visibility(true)
+		world.on_camera_changed()
+		for i in 12:
+			await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(out)
+		print("SHOT ", out)
 	print("FOREST_GLADE_CLEAR ", "OK" if failures.is_empty() else "FAILED " + ", ".join(failures))
 	quit(0 if failures.is_empty() else 1)

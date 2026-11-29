@@ -1,4 +1,5 @@
 extends RefCounted
+const Lang = preload("res://src/i18n/loc.gd")
 ## Story intro cast helpers: the story clip library on any human_shared rig, small hand props, the
 ## wrist mark, the "light along the bars" sweep on the cage. Presentation only (no game state).
 
@@ -29,8 +30,8 @@ static var source_root: Node
 static func add_portrait_speakers(dialogue: Node, ids: Array) -> void:
 	for id: String in ids:
 		var entry: Array = SPEAKER_PORTRAITS[id]
-		dialogue.add_image_speaker(id, String(entry[0]), PORTRAITS + String(entry[1]),
-			{"height": float(entry[2]), "faces": "right", "edge": 0.0, "epithet": String(entry[3]), "accent": Color(String(entry[4])),
+		dialogue.add_image_speaker(id, Lang.en(String(entry[0])), PORTRAITS + String(entry[1]),
+			{"height": float(entry[2]), "faces": "right", "edge": 0.0, "epithet": Lang.en(String(entry[3])), "accent": Color(String(entry[4])),
 			"inset": float(entry[5]) if entry.size() > 5 else 0.86})
 
 ## Adds every lf_story_* clip to `rig` (track prefix retargeted to the rig's own armature) and merges

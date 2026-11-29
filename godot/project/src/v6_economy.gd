@@ -15,6 +15,7 @@ extends RefCounted
 ## is done, «Как выполнить» (it goes there) when it is not.
 ## «Архив прежних зданий»: a card per archived building with its diorama, level, former plot
 ## and the compensation with icons.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 const KitMore = preload("res://src/kit_more.gd")
@@ -60,7 +61,7 @@ func trade_terms() -> Dictionary:
 
 func trade() -> void:
 	var started := Time.get_ticks_usec()
-	ui.open_modal("Рынок", "full", "ОБЩИЙ ДНЕВНОЙ ОБОРОТ", ui.v6_card("B05"))
+	ui.open_modal(Lang.t("Рынок"), "full", Lang.t("ОБЩИЙ ДНЕВНОЙ ОБОРОТ"), ui.v6_card("B05"))
 	panels.warnings()
 	var terms := trade_terms()
 	var left := maxi(0, int(terms.daily) - int(terms.used)) if int(terms.daily) > 0 else 0
@@ -68,15 +69,15 @@ func trade() -> void:
 	turnover.name = "Turnover"
 	turnover.icon = UiKit.tex("kit_emb_trade")
 	turnover.icon_mode = "disc"
-	turnover.title = "Оборот за день"
-	turnover.subtitle = "Пошлина рынка %s%% · счёт обнуляется в полночь по серверу" % String.num(float(terms.fee_bp) / 100.0, 1).trim_suffix(".0")
+	turnover.title = Lang.t("Оборот за день")
+	turnover.subtitle = Lang.t("Пошлина рынка %s%% · счёт обнуляется в полночь по серверу") % String.num(float(terms.fee_bp) / 100.0, 1).trim_suffix(".0")
 	if int(terms.daily) > 0:
 		turnover.bar = float(terms.used) / float(terms.daily)
-		turnover.bar_text = "%s из %s монет" % [ui.format_balance(int(terms.used)), ui.format_balance(int(terms.daily))]
-	turnover.chips = [[icon("coins"), "В казне: %s" % ui.format_balance(int(v6().stock.get("coins", 0))), UiKit.BRONZE]]
+		turnover.bar_text = Lang.t("%s из %s монет") % [ui.format_balance(int(terms.used)), ui.format_balance(int(terms.daily))]
+	turnover.chips = [[icon("coins"), Lang.t("В казне: %s") % ui.format_balance(int(v6().stock.get("coins", 0))), UiKit.BRONZE]]
 	turnover.custom_minimum_size.y = 118
 	ui.modal_body.add_child(turnover)
-	UiKit.section_header(ui.modal_body, "Сделка")
+	UiKit.section_header(ui.modal_body, Lang.t("Сделка"))
 	var pair: Array = UiKit.quantity(ui.modal_body, 1, 10000000, 1)
 	var slider: HSlider = pair[0]
 	amount = pair[1]
@@ -103,9 +104,9 @@ func trade() -> void:
 		row.title = str(ui.RESOURCE_NAMES[r])
 		row.custom_minimum_size.y = 96
 		ui.modal_body.add_child(row)
-		var buy: Button = row.add_action("Купить " + str(ui.RESOURCE_NAMES[r]), "green", Vector2(200, 50))
+		var buy: Button = row.add_action(Lang.t("Купить ") + str(ui.RESOURCE_NAMES[r]), "green", Vector2(200, 50))
 		buy.pressed.connect(func(): panels.send({"kind":"trade", "direction":"buy", "resource":r, "quantity":int(amount.value)}))
-		var sell: Button = row.add_action("Продать " + str(ui.RESOURCE_NAMES[r]), "secondary", Vector2(200, 50))
+		var sell: Button = row.add_action(Lang.t("Продать ") + str(ui.RESOURCE_NAMES[r]), "secondary", Vector2(200, 50))
 		sell.pressed.connect(func(): panels.send({"kind":"trade", "direction":"sell", "resource":r, "quantity":int(amount.value)}))
 		deal_cards[r] = row
 	amount.value_changed.connect(func(_v): refresh_deals())
@@ -126,9 +127,9 @@ func refresh_deals() -> void:
 		if not is_instance_valid(row):
 			continue
 		var nominal := q * int(BASE_PRICES.get(r, 2))
-		row.subtitle = "В запасе %s из %s" % [UiKit.compact(int(stock.get(r, 0))), UiKit.compact(int(caps.get(r, 0)))]
-		row.chips = [[icon("coins"), "купить −%s" % ui.format_balance(ceili(nominal * (1.0 + fee))), UiKit.BAD if ceili(nominal * (1.0 + fee)) > int(stock.get("coins", 0)) else UiKit.INK],
-			[icon("coins"), "продать +%s" % ui.format_balance(floori(nominal * (1.0 - fee))), UiKit.GOOD]]
+		row.subtitle = Lang.t("В запасе %s из %s") % [UiKit.compact(int(stock.get(r, 0))), UiKit.compact(int(caps.get(r, 0)))]
+		row.chips = [[icon("coins"), Lang.t("купить −%s") % ui.format_balance(ceili(nominal * (1.0 + fee))), UiKit.BAD if ceili(nominal * (1.0 + fee)) > int(stock.get("coins", 0)) else UiKit.INK],
+			[icon("coins"), Lang.t("продать +%s") % ui.format_balance(floori(nominal * (1.0 - fee))), UiKit.GOOD]]
 		row.queue_redraw()
 
 # ------------------------------------------------------------------ economy
@@ -136,27 +137,27 @@ func refresh_deals() -> void:
 func duration_text(seconds: float) -> String:
 	var s := int(seconds)
 	if s >= 86400:
-		return "%d д %d ч" % [s / 86400, (s % 86400) / 3600]
+		return Lang.t("%d д %d ч") % [s / 86400, (s % 86400) / 3600]
 	if s >= 3600:
-		return "%d ч %d мин" % [s / 3600, (s % 3600) / 60]
-	return "%d мин" % maxi(1, s / 60)
+		return Lang.t("%d ч %d мин") % [s / 3600, (s % 3600) / 60]
+	return Lang.t("%d мин") % maxi(1, s / 60)
 
 func economy() -> void:
 	var started := Time.get_ticks_usec()
-	ui.open_modal("Экономика поселения", "full", "ЗАПАСЫ И ДОХОД В ЧАС")
+	ui.open_modal(Lang.t("Экономика поселения"), "full", Lang.t("ЗАПАСЫ И ДОХОД В ЧАС"))
 	panels.warnings()
 	var s := v6()
 	var income := KitMore.Card.new()
 	income.name = "Income"
 	income.icon = UiKit.tex("kit_emb_sheaf")
 	income.icon_mode = "disc"
-	income.title = "Доход в час"
+	income.title = Lang.t("Доход в час")
 	income.custom_minimum_size.y = 96
 	for r: String in ["wood", "food", "stone", "iron", "coins"]:
 		var stopped: bool = s.production_stopped[r]
-		income.chips.append([icon(r), ("+" + panels.per_hour(float(s.production_per_hour[r]))) if not stopped else "стоит", UiKit.GOOD if not stopped else UiKit.WARN])
+		income.chips.append([icon(r), ("+" + panels.per_hour(float(s.production_per_hour[r]))) if not stopped else Lang.t("стоит"), UiKit.GOOD if not stopped else UiKit.WARN])
 	ui.modal_body.add_child(income)
-	UiKit.section_header(ui.modal_body, "Запасы и доход")
+	UiKit.section_header(ui.modal_body, Lang.t("Запасы и доход"))
 	var grid := GridContainer.new()
 	grid.name = "Resources"
 	grid.columns = 2
@@ -175,48 +176,48 @@ func economy() -> void:
 		card.custom_minimum_size = Vector2(0, 124)
 		var line := "%s / %s" % [ui.format_balance(stock), ui.format_balance(cap)]
 		if int(s.escrow[r]) > 0:
-			line += " · резерв %s" % ui.format_balance(int(s.escrow[r]))
+			line += Lang.t(" · резерв %s") % ui.format_balance(int(s.escrow[r]))
 		card.subtitle = line
 		card.bar = float(stock) / float(maxi(1, cap))
 		card.bar_green = card.bar < 0.9
 		if stopped:
-			card.ribbon = "Склад полон" if stock >= cap else "Стоит"
+			card.ribbon = Lang.t("Склад полон") if stock >= cap else Lang.t("Стоит")
 			card.ribbon_colour = Color("#9c4f10")
-			card.line = "Освободите место на складе" if stock >= cap else "Производство приостановлено"
+			card.line = Lang.t("Освободите место на складе") if stock >= cap else Lang.t("Производство приостановлено")
 			card.line_colour = UiKit.WARN
 		else:
-			card.line = "+%s/ч" % panels.per_hour(rate)
+			card.line = Lang.t("+%s/ч") % panels.per_hour(rate)
 			card.line_colour = UiKit.GOOD
 			if rate > 0.0 and stock < cap:
-				card.line += " · склад заполнится через " + duration_text((cap - stock) / rate * 3600.0)
+				card.line += Lang.t(" · склад заполнится через ") + duration_text((cap - stock) / rate * 3600.0)
 		grid.add_child(card)
-	UiKit.section_header(ui.modal_body, "Люди и войско")
+	UiKit.section_header(ui.modal_body, Lang.t("Люди и войско"))
 	var people := GridContainer.new()
 	people.columns = 2
 	people.add_theme_constant_override("h_separation", 12)
 	ui.modal_body.add_child(people)
-	for entry: Array in [["Работники", int(s.workforce.used), int(s.workforce.capacity), "kit_emb_craft"],
-			["Армия", int(s.army_used), int(s.army_capacity), "kit_emb_sword"]]:
+	for entry: Array in [[Lang.t("Работники"), int(s.workforce.used), int(s.workforce.capacity), "kit_emb_craft"],
+			[Lang.t("Армия"), int(s.army_used), int(s.army_capacity), "kit_emb_sword"]]:
 		var card := KitMore.Card.new()
 		card.icon = UiKit.tex(entry[3])
 		card.icon_mode = "disc"
 		card.title = entry[0]
-		card.subtitle = "%s из %s" % [ui.format_balance(entry[1]), ui.format_balance(entry[2])]
+		card.subtitle = Lang.t("%s из %s") % [ui.format_balance(entry[1]), ui.format_balance(entry[2])]
 		card.bar = float(entry[1]) / float(maxi(1, entry[2]))
 		card.custom_minimum_size = Vector2(0, 100)
 		people.add_child(card)
 	var more: HFlowContainer = panels.links()
-	panels.link(more, "Очереди и отмена", panels.queues)
-	panels.link(more, "Цели поселения", panels.objectives)
+	panels.link(more, Lang.t("Очереди и отмена"), panels.queues)
+	panels.link(more, Lang.t("Цели поселения"), panels.objectives)
 	if not panels.building("B05").is_empty():
-		panels.link(more, "Рынок", panels.trade)
+		panels.link(more, Lang.t("Рынок"), panels.trade)
 	last_open_usec = Time.get_ticks_usec() - started
 
 # ------------------------------------------------------------------ objectives
 
 func objectives() -> void:
 	var started := Time.get_ticks_usec()
-	ui.open_modal("Цели поселения", "full", "НАГРАДЫ")
+	ui.open_modal(Lang.t("Цели поселения"), "full", Lang.t("НАГРАДЫ"))
 	var steps: Array = v6().get("starter", [])
 	var done := steps.filter(func(o): return o.get("claimed", false)).size()
 	var current := {}
@@ -226,18 +227,18 @@ func objectives() -> void:
 			break
 	var oak := KitMore.ProfileCard.new()
 	oak.emblem = UiKit.tex("kit_emb_award")
-	oak.title = "Первые шаги"
+	oak.title = Lang.t("Первые шаги")
 	oak.banner = Color("#9a6a1a")
-	oak.pill = "%d из %d наград" % [done, steps.size()]
-	oak.lines = [["Получено", "%d" % done, null], ["Осталось", "%d" % (steps.size() - done), null]]
+	oak.pill = Lang.t("%d из %d наград") % [done, steps.size()]
+	oak.lines = [[Lang.t("Получено"), "%d" % done, null], [Lang.t("Осталось"), "%d" % (steps.size() - done), null]]
 	if not current.is_empty():
-		oak.lines.append(["Сейчас", str(current.get("title", "")), null])
-	oak.note = "Награды приходят в запасы сразу." if not steps.is_empty() else ""
+		oak.lines.append([Lang.t("Сейчас"), str(current.get("title", "")), null])
+	oak.note = Lang.t("Награды приходят в запасы сразу.") if not steps.is_empty() else ""
 	panels.menu_view.oak_column(oak, 0.3)
 	if steps.is_empty():
-		UiKit.label(ui.modal_body, "Все первые цели этого поселения пройдены. Новые цели появятся вместе с новыми зданиями.", 17, UiKit.INK_MUTED)
+		UiKit.label(ui.modal_body, Lang.t("Все первые цели этого поселения пройдены. Новые цели появятся вместе с новыми зданиями."), 17, UiKit.INK_MUTED)
 		return
-	UiKit.section_header(ui.modal_body, "Цели и награды")
+	UiKit.section_header(ui.modal_body, Lang.t("Цели и награды"))
 	for index in steps.size():
 		var step: Dictionary = steps[index]
 		var id := str(step.get("id", ""))
@@ -246,30 +247,30 @@ func objectives() -> void:
 		card.icon = UiKit.tex(OBJECTIVE_HINTS.get(id, ["", "kit_emb_award"])[1])
 		card.icon_mode = "disc"
 		card.title = "%s. %s" % [ROMAN[index], str(step.get("title", ""))]
-		card.subtitle = str(OBJECTIVE_HINTS.get(id, ["", ""])[0])
+		card.subtitle = Lang.t(str(OBJECTIVE_HINTS.get(id, ["", ""])[0]))
 		card.custom_minimum_size.y = 112
 		for resource: String in step.get("reward", {}):
 			card.chips.append([icon(resource), "+%s" % ui.format_balance(int(step.reward[resource])), UiKit.GOOD])
 		ui.modal_body.add_child(card)
 		if step.get("claimed", false):
-			card.ribbon = "Получено"
+			card.ribbon = Lang.t("Получено")
 			card.ribbon_colour = Color("#5d6b4a")
 			card.plate = "dim"
 		elif step == current and step.get("ready", false):
-			card.ribbon = "Готово"
+			card.ribbon = Lang.t("Готово")
 			card.ribbon_colour = UiKit.GOOD
 			card.plate = "gold"
-			var claim: Button = card.add_action("Получить награду", "green", Vector2(230, 54))
+			var claim: Button = card.add_action(Lang.t("Получить награду"), "green", Vector2(230, 54))
 			claim.name = "ClaimReward"
 			claim.pressed.connect(claim_reward.bind(step, claim))
 		elif step == current:
-			card.ribbon = "Сейчас"
+			card.ribbon = Lang.t("Сейчас")
 			card.ribbon_colour = Color("#2a5d93")
-			var how: Button = card.add_action("Как выполнить", "tertiary", Vector2(200, 50))
+			var how: Button = card.add_action(Lang.t("Как выполнить"), "tertiary", Vector2(200, 50))
 			how.name = "HowTo"
 			how.pressed.connect(go_to.bind(id))
 		else:
-			card.ribbon = "Готово · после текущей" if step.get("ready", false) else "Впереди"
+			card.ribbon = Lang.t("Готово · после текущей") if step.get("ready", false) else Lang.t("Впереди")
 			card.ribbon_colour = Color("#7a6a52")
 	last_open_usec = Time.get_ticks_usec() - started
 
@@ -277,13 +278,13 @@ func claim_reward(step: Dictionary, control: Button) -> void:
 	if control.disabled:
 		return
 	control.disabled = true
-	control.text = "Получаем…"
+	control.text = Lang.t("Получаем…")
 	var parts: PackedStringArray = []
 	for resource: String in step.get("reward", {}):
 		parts.append("%s +%s" % [ui.RESOURCE_NAMES.get(resource, resource), ui.format_balance(int(step.reward[resource]))])
 	var accepted: bool = await ui.command({"kind":"starter71", "objectiveId":str(step.id)}, panels.objectives)
 	if accepted:
-		ui.message.text = "Готово: награда получена · " + ", ".join(parts)
+		ui.message.text = Lang.t("Готово: награда получена · ") + ", ".join(parts)
 
 ## Where an objective is done.
 func go_to(id: String) -> void:
@@ -305,30 +306,30 @@ func go_to(id: String) -> void:
 # ------------------------------------------------------------------ archive
 
 func archive() -> void:
-	ui.open_modal("Архив прежних зданий", "full", "ТЕСТОВЫЙ ВАРИАНТ COMPAT-P2")
+	ui.open_modal(Lang.t("Архив прежних зданий"), "full", Lang.t("ТЕСТОВЫЙ ВАРИАНТ COMPAT-P2"))
 	var lead := KitMore.Card.new()
 	lead.icon = UiKit.tex("kit_emb_chest")
 	lead.icon_mode = "disc"
 	lead.plate = "gold"
-	lead.title = "Здания прежней версии"
-	lead.subtitle = "Исходные здания сохранены в архиве и не дают второй игровой эффект."
-	lead.line = "Компенсация за преобразование выдаётся один раз."
+	lead.title = Lang.t("Здания прежней версии")
+	lead.subtitle = Lang.t("Исходные здания сохранены в архиве и не дают второй игровой эффект.")
+	lead.line = Lang.t("Компенсация за преобразование выдаётся один раз.")
 	lead.custom_minimum_size.y = 104
 	ui.modal_body.add_child(lead)
-	UiKit.section_header(ui.modal_body, "В архиве")
+	UiKit.section_header(ui.modal_body, Lang.t("В архиве"))
 	for entry: Dictionary in v6().get("legacy_building_archive", []):
 		var previous: Dictionary = entry.instance
 		var row: Dictionary = panels.row_for(str(previous.to_type), int(previous.level))
 		var card := KitMore.Card.new()
 		card.icon = ui.v6_card(str(previous.to_type))
 		card.icon_mode = "portrait"
-		card.title = "%s · %s" % [str(row.get("name_ru", "Прежнее здание")), ROMAN[clampi(int(previous.level), 1, 11) - 1]]
-		card.subtitle = "Прежний участок %s" % str(previous.plot)
-		card.ribbon = "Компенсация"
+		card.title = "%s · %s" % [str(row.get("name_ru", Lang.t("Прежнее здание"))), ROMAN[clampi(int(previous.level), 1, 11) - 1]]
+		card.subtitle = Lang.t("Прежний участок %s") % str(previous.plot)
+		card.ribbon = Lang.t("Компенсация")
 		card.ribbon_colour = Color("#7a5222")
 		for resource: String in entry.get("proposed_compensation", {}):
 			card.chips.append([icon(resource), ui.format_balance(int(entry.proposed_compensation[resource])), UiKit.INK])
 		card.custom_minimum_size.y = 108
 		ui.modal_body.add_child(card)
 		# Kept for screen readers and tests that read the old rows.
-		card.accessibility_name = "%s · %s · прежний участок %s" % [str(row.get("name_ru", "Прежнее здание")), ROMAN[clampi(int(previous.level), 1, 11) - 1], str(previous.plot)]
+		card.accessibility_name = Lang.t("%s · %s · прежний участок %s") % [str(row.get("name_ru", Lang.t("Прежнее здание"))), ROMAN[clampi(int(previous.level), 1, 11) - 1], str(previous.plot)]

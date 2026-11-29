@@ -39,7 +39,8 @@ func check(ok: bool, what: String) -> void:
 		failures.append(what)
 
 func fixture(name: String) -> Dictionary:
-	return JSON.parse_string(FileAccess.get_file_as_string(FIXTURES + name + ".json"))
+	# 1032: a fixture stands for a server answer, translated as api_pool.gd translates one.
+	return JSON.parse_string(preload("res://src/i18n/loc.gd").localize_json(FileAccess.get_file_as_string(FIXTURES + name + ".json")))
 
 func frames(count: int) -> void:
 	for i in count:

@@ -32,6 +32,7 @@ general/ios/mix_with_others=true
 
 [autoload]
 
+Loc="*res://src/i18n/loc.gd"
 Sound="*res://src/audio/sound.gd"
 
 [display]

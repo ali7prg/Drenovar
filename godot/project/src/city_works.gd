@@ -1,4 +1,5 @@
 extends Node3D
+const Lang = preload("res://src/i18n/loc.gd")
 
 # Visible work in the city:
 # - tree felling: a lumberjack walks to the tree and swings the axe, chips fly;
@@ -692,7 +693,7 @@ func observe_city(city: Dictionary, plots: Dictionary) -> void:
 			var before: int = known_levels.get(building.id, 0)
 			var worked: bool = seen_work.has(str(building.id)) or seen_work.has(str(building.plotId))
 			if before != int(building.level) and plots.has(building.plotId) and worked:
-				celebrate(plots[building.plotId], "Построено!" if before == 0 else "Уровень %d" % int(building.level))
+				celebrate(plots[building.plotId], Lang.t("Построено!") if before == 0 else Lang.t("Уровень %d") % int(building.level))
 	known_felled = felled
 	known_levels = levels
 	primed = true
@@ -726,7 +727,7 @@ func topple_tree(id: String) -> void:
 	# The recording creaks, then crashes about 1.3 s in: as the trunk lands.
 	fall.tween_callback(func(): Sound.sfx("city/tree_fall", trunk))
 	fall.tween_property(pivot, "rotation:x", deg_to_rad(86.0), 1.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	var reward := "+%d дерева" % int(tree.get("wood", 0))
+	var reward := Lang.t("+%d дерева") % int(tree.get("wood", 0))
 	fall.tween_callback(func():
 		dust.global_position = trunk + away * 4.0 + Vector3.UP * 0.4
 		dust.restart()

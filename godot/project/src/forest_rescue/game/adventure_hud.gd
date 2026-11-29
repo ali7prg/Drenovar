@@ -8,6 +8,7 @@ extends Control
 ## Premium UI stage 4b (ui_premium/STAGE4B.md): the row is a linen task card, a carved oak
 ## reward strip, two bronze medallions («Маршрут», «Отряд») like the city's HUD actions and a
 ## gilded «Продолжить» plate; toasts, banner and cards use the same kit as the city.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 const Style = preload("res://src/forest_rescue/game/hud_style.gd")
@@ -606,7 +607,7 @@ func show_locked(reason: String) -> void:
 	else:
 		locked_body.text = text("forest.locked.body")
 		# Build 1025 (story chapters): the entrance names its condition, «Town Hall III».
-		locked_progress.text = "Условие: «Town Hall III» · " + text("forest.locked.progress", {"level":clampi(game.client.hall_level() if game.client.known else game.main.hall_level(), 1, 3)})
+		locked_progress.text = Lang.t("Условие: «Town Hall III» · ") + text("forest.locked.progress", {"level":clampi(game.client.hall_level() if game.client.known else game.main.hall_level(), 1, 3)})
 		locked_progress.show()
 		locked_cta.show()
 	locked_card.show()

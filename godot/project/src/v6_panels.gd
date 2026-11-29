@@ -1,4 +1,5 @@
 extends RefCounted
+const Lang = preload("res://src/i18n/loc.gd")
 
 const VERSION := "DRENOVAR-V6-C1.0"
 const UnitStage = preload("res://src/unit_stage.gd")
@@ -159,7 +160,7 @@ func load_catalogue() -> bool:
 	elif response.has("error"):
 		ui.show_error(response)
 	else:
-		ui.show_error({"error":"Получен каталог другой версии. Повторите подключение к общему серверу.", "code":"CATALOGUE_VERSION_MISMATCH"})
+		ui.show_error({"error":Lang.t("Получен каталог другой версии. Повторите подключение к общему серверу."), "code":"CATALOGUE_VERSION_MISMATCH"})
 	catalogue_loading = false
 	catalogue_loaded.emit(success and enabled())
 	return success and enabled()
@@ -181,7 +182,7 @@ func inspect_instance(id: String) -> void:
 		return
 	var b := instance(id)
 	if b.is_empty():
-		ui.show_error({"error":"Здание изменилось. Обновите город и выберите его снова."})
+		ui.show_error({"error":Lang.t("Здание изменилось. Обновите город и выберите его снова.")})
 		return
 	await inspect(str(b.type))
 
@@ -198,21 +199,21 @@ func open_ring(marker: Dictionary) -> void:
 		return
 	var b := instance(instance_id)
 	if b.is_empty():
-		ui.show_error({"error":"Здание изменилось. Выберите его снова после обновления города."})
+		ui.show_error({"error":Lang.t("Здание изменилось. Выберите его снова после обновления города.")})
 		return
 	var type: String = b.type
 	var level := int(b.level)
 	# Past the open level (main.gd MAX_OPEN_BUILDING_LEVEL) the ring offers the window, not an
 	# upgrade: «Сведения» always, «Улучшить» below the open level, a dim «Скоро» from it on.
 	var upgradable: bool = level < 11 and level_open(type, level + 1)
-	var actions: Array = [["Сведения", "info", inspect_instance.bind(str(b.id)), {"primary": false}]]
+	var actions: Array = [[Lang.t("Сведения"), "info", inspect_instance.bind(str(b.id)), {"primary": false}]]
 	if upgradable:
-		actions.append(["Улучшить", "upgrade", inspect_instance.bind(str(b.id)), {"primary": true}])
+		actions.append([Lang.t("Улучшить"), "upgrade", inspect_instance.bind(str(b.id)), {"primary": true}])
 	elif level < 11:
-		actions.append(["Скоро", "upgrade", inspect_instance.bind(str(b.id)), {"soon": true}])
+		actions.append([Lang.t("Скоро"), "upgrade", inspect_instance.bind(str(b.id)), {"soon": true}])
 	if type in ["B11", "B12", "B13", "B15", "B16", "B17"]:
 		var emblem: String = {"B11": "kit_emb_inf", "B12": "kit_emb_bow", "B13": "kit_emb_horse", "B15": "kit_emb_book", "B16": "kit_emb_heal", "B17": "kit_emb_ram"}[type]
-		actions.append(["Обучение" if trains(type) else ("Исследования" if type == "B15" else ("Лечение" if type == "B16" else "Работы здания")),
+		actions.append([Lang.t("Обучение") if trains(type) else (Lang.t("Исследования") if type == "B15" else (Lang.t("Лечение") if type == "B16" else Lang.t("Работы здания"))),
 			"heal" if type == "B16" else "train", services.bind(type), {"emblem": emblem}])
 		warm_recruitment(type)
 	# A running job here: «Ускорить» with its time left (or «Очередь» for jobs no item speeds up).
@@ -220,16 +221,16 @@ func open_ring(marker: Dictionary) -> void:
 	if not job.is_empty():
 		var started: bool = float(job.get("starts_at", 0)) * 1000.0 <= ui.timer_now()
 		if job.kind in ["construction", "train", "siege"] and started:
-			actions.append(["Ускорить", "speed", speedups.bind(job), {"ends": float(job.ends_at) * 1000.0}])
+			actions.append([Lang.t("Ускорить"), "speed", speedups.bind(job), {"ends": float(job.ends_at) * 1000.0}])
 		else:
-			actions.append(["Очередь", "queue", queue_view.open.bind(job), {"ends": float(job.ends_at) * 1000.0}])
+			actions.append([Lang.t("Очередь"), "queue", queue_view.open.bind(job), {"ends": float(job.ends_at) * 1000.0}])
 	if type == "B05":
-		actions.append(["Рынок", "trade", trade])
+		actions.append([Lang.t("Рынок"), "trade", trade])
 	if type in ["B18", "B19"]:
-		actions.append(["Оборона", "defence", inspect_instance.bind(str(b.id))])
+		actions.append([Lang.t("Оборона"), "defence", inspect_instance.bind(str(b.id))])
 	if type in ["B06", "B07", "B08", "B09", "B10", "B22", "B24"]:
-		actions.append(["Производство", "collect", economy])
-	actions.append(["Переместить", "move", move_building.bind(b, str(row_for(type,int(b.level)).environment))])
+		actions.append([Lang.t("Производство"), "collect", economy])
+	actions.append([Lang.t("Переместить"), "move", move_building.bind(b, str(row_for(type,int(b.level)).environment))])
 	ui.action_ring.open(str(b.id), "%s · %s" % [row_for(type,1).name_ru, ROMAN[int(b.level)-1]], marker.position, ui.stage.camera, actions)
 
 ## The job running in a building now: its construction, or the first started order of the
@@ -280,7 +281,7 @@ func row_for(type: String, level: int) -> Dictionary:
 
 func warnings() -> void:
 	for warning: Dictionary in ui.state.v6.get("warnings", []):
-		var alarm: Label = ui.UiKit.label(ui.modal_body, "Башня обнаружила нападение · до прибытия %d с" % int(warning.eta_seconds), 18, ui.UiKit.BAD, ui.UiKit.LABEL_FONT)
+		var alarm: Label = ui.UiKit.label(ui.modal_body, Lang.t("Башня обнаружила нападение · до прибытия %d с") % int(warning.eta_seconds), 18, ui.UiKit.BAD, ui.UiKit.LABEL_FONT)
 		alarm.name = "AttackWarning"
 
 func per_hour(value: float) -> String:
@@ -316,7 +317,7 @@ func economy() -> void:
 
 func move_building(b: Dictionary, environment: String) -> void:
 	begin_view()
-	ui.open_modal("Переместить здание", "full", "ПОДХОДЯЩИЕ УЧАСТКИ", ui.v6_card(str(b.type)))
+	ui.open_modal(Lang.t("Переместить здание"), "full", Lang.t("ПОДХОДЯЩИЕ УЧАСТКИ"), ui.v6_card(str(b.type)))
 	for plot: String in ui.state.get("v6_plots", {}):
 		if environment not in ui.state.v6_plots[plot]:
 			continue
@@ -352,12 +353,12 @@ func inspect(type: String) -> void:
 	if navigation != navigation_request or generation != ui.modal_generation:
 		return
 	if row_for(type,1).is_empty():
-		ui.show_error({"error":"Неизвестный тип здания в текущем каталоге."})
+		ui.show_error({"error":Lang.t("Неизвестный тип здания в текущем каталоге.")})
 		return
 	var b: Dictionary = building(type)
 	var level: int = int(b.get("level", 0))
 	var row: Dictionary = row_for(type, maxi(1, level))
-	ui.open_modal(str(row.name_ru), "full", "УРОВЕНЬ " + (ROMAN[level-1] if level > 0 else "НЕ ПОСТРОЕНО"))
+	ui.open_modal(str(row.name_ru), "full", Lang.t("УРОВЕНЬ ") + (ROMAN[level-1] if level > 0 else Lang.t("НЕ ПОСТРОЕНО")))
 	# The next level is offered only up to the open level; past it «После» is a «Скоро» card.
 	var open := level < 11 and level_open(type, level + 1)
 	var stage := BuildingStage.new()
@@ -386,7 +387,7 @@ func inspect(type: String) -> void:
 		soon_section(level)
 	elif level < 11:
 		var next: Dictionary = upcoming
-		section_title(("Улучшение до ур. " + ROMAN[level]) if level > 0 else "Строительство · ур. I")
+		section_title((Lang.t("Улучшение до ур. ") + ROMAN[level]) if level > 0 else Lang.t("Строительство · ур. I"))
 		cost_cards(next.cost)
 		var missing: Array = []
 		for d: Dictionary in next.requirements:
@@ -400,24 +401,24 @@ func inspect(type: String) -> void:
 		go.add_theme_constant_override("separation", 14)
 		ui.modal_body.add_child(go)
 		var seconds: int = build.build_seconds(int(next.duration_seconds))
-		ui.UiKit.timer_pill(go, "Время" if seconds == int(next.duration_seconds) else "Время · с бонусом", duration(seconds))
+		ui.UiKit.timer_pill(go, Lang.t("Время") if seconds == int(next.duration_seconds) else Lang.t("Время · с бонусом"), duration(seconds))
 		var pill: Control = go.get_child(0)
 		pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		pill.tooltip_text = "Базовое время %s" % duration(int(next.duration_seconds))
+		pill.tooltip_text = Lang.t("Базовое время %s") % duration(int(next.duration_seconds))
 		var main: Button
 		if not missing.is_empty():
 			var first: Dictionary = missing[0]
-			main = ui.panel_action(go, "Сначала: %s %s" % [row_for(first.building_id, 1).get("name_ru", first.building_id), ROMAN[int(first.level)-1]], inspect.bind(str(first.building_id)))
+			main = ui.panel_action(go, Lang.t("Сначала: %s %s") % [row_for(first.building_id, 1).get("name_ru", first.building_id), ROMAN[int(first.level)-1]], inspect.bind(str(first.building_id)))
 			ui.UiKit.style_button(main, "secondary", 19)
 		elif level > 0:
-			main = ui.panel_action(go, "Улучшить", confirm.bind(action))
+			main = ui.panel_action(go, Lang.t("Улучшить"), confirm.bind(action))
 		else:
-			main = ui.panel_action(go, "Построить", build.begin_placement.bind(type))
+			main = ui.panel_action(go, Lang.t("Построить"), build.begin_placement.bind(type))
 		main.custom_minimum_size.x = 300
 		requirement_chips(type, next)
 		if level == 0:
-			section_title("Или участок из списка")
+			section_title(Lang.t("Или участок из списка"))
 			var plots := HFlowContainer.new()
 			plots.name = "PlotList"
 			plots.add_theme_constant_override("h_separation", 10)
@@ -429,33 +430,33 @@ func inspect(type: String) -> void:
 				var choice: Button = ui.button(plots, build.plot_name(plot), confirm.bind(placement))
 				choice.custom_minimum_size = Vector2(180, 48)
 			if plots.get_child_count() == 0:
-				muted("Нет свободного участка: %s." % build.TERRAIN.get(str(next.environment), str(next.environment)))
+				muted(Lang.t("Нет свободного участка: %s.") % Lang.t(build.TERRAIN.get(str(next.environment), str(next.environment))))
 	else:
-		ui.row(ui.modal_body, "XI — окончательный уровень.")
+		ui.row(ui.modal_body, Lang.t("XI — окончательный уровень."))
 	if type == "B18" and level > 0:
-		ui.UiKit.stat_row(ui.modal_body, "Прочность стены", "%d / %d" % [int(ui.state.v6.wall_hp), int(ui.state.v6.wall_max_hp)])
+		ui.UiKit.stat_row(ui.modal_body, Lang.t("Прочность стены"), "%d / %d" % [int(ui.state.v6.wall_hp), int(ui.state.v6.wall_max_hp)])
 		ui.UiKit.progress_bar(ui.modal_body, float(ui.state.v6.wall_hp) / maxf(1.0, float(ui.state.v6.wall_max_hp)), true)
 	var more := links()
 	if type in ["B11", "B12", "B13", "B17", "B15", "B16"] and level > 0:
-		link(more, "Работы здания", services.bind(type))
+		link(more, Lang.t("Работы здания"), services.bind(type))
 	if type == "B06" and level > 0:
-		link(more, "Посетить лагерь", func(): await ui.command({"kind":"v6collect"}); objectives())
+		link(more, Lang.t("Посетить лагерь"), func(): await ui.command({"kind":"v6collect"}); objectives())
 	if type == "B18" and level > 0:
-		link(more, "Ремонт стены", confirm.bind({"kind":"repair_wall"}))
+		link(more, Lang.t("Ремонт стены"), confirm.bind({"kind":"repair_wall"}))
 	if type == "B05" and level > 0:
-		link(more, "Рынок", trade)
+		link(more, Lang.t("Рынок"), trade)
 	if type in ["B22", "B24"] and level > 0:
-		link(more, "Сменить пищевую специализацию", send.bind({"kind":"switch_food", "variant":"B24" if type == "B22" else "B22"}))
+		link(more, Lang.t("Сменить пищевую специализацию"), send.bind({"kind":"switch_food", "variant":"B24" if type == "B22" else "B22"}))
 	if level > 0:
-		link(more, "Переместить здание", move_building.bind(b, str(row.environment)))
-	link(more, "Очереди и отмена", queues)
+		link(more, Lang.t("Переместить здание"), move_building.bind(b, str(row.environment)))
+	link(more, Lang.t("Очереди и отмена"), queues)
 
 ## Requirements of the next level as chips: the building's diorama, its name and level, a
 ## tick or a cross; a missing one opens that building's window.
 ## Past the open level: no cost, no time, no requirements; one line and a disabled «Скоро»
 ## where «Улучшить» would be (in the same row, so the window keeps its shape).
 func soon_section(level: int) -> void:
-	section_title("Следующий уровень · скоро" if level > 0 else "Строительство · скоро")
+	section_title(Lang.t("Следующий уровень · скоро") if level > 0 else Lang.t("Строительство · скоро"))
 	var go := HBoxContainer.new()
 	go.name = "KitTimeAction"
 	go.add_theme_constant_override("separation", 14)
@@ -464,7 +465,7 @@ func soon_section(level: int) -> void:
 	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var main: Button = ui.panel_action(go, "Скоро", func(): pass, false)
+	var main: Button = ui.panel_action(go, Lang.t("Скоро"), func(): pass, false)
 	main.name = "SoonAction"
 	main.tooltip_text = ui.SOON_LINE
 	main.custom_minimum_size.x = 300
@@ -487,7 +488,7 @@ func requirement_chips(type: String, next: Dictionary) -> void:
 			chip.pressed.connect(inspect.bind(other))
 		needs.add_child(chip)
 	if needs.get_child_count() > 0:
-		muted("Требуется")
+		muted(Lang.t("Требуется"))
 		ui.modal_body.add_child(needs)
 	else:
 		needs.free()
@@ -505,7 +506,7 @@ func delta_value(metric: String, now: Variant, later: Variant) -> String:
 		if metric.ends_with("_bp"):
 			return sign + String.num(absf(change) / 100.0, 2).trim_suffix("0").trim_suffix("0").trim_suffix(".") + "%"
 		if metric.ends_with("_rate_h") or metric.ends_with("_hp_h"):
-			return sign + "%s/ч" % plain_number(absf(change))
+			return sign + Lang.t("%s/ч") % plain_number(absf(change))
 		return sign + plain_number(absf(change))
 	return metric_value(metric, later)
 
@@ -523,18 +524,18 @@ func confirm(action: Dictionary) -> void:
 	var request_id := quote_request
 	var type := str(action.get("building", ""))
 	var target := int(action.get("target", 0))
-	var eyebrow := "УЛУЧШЕНИЕ ПОСЕЛЕНИЯ"
+	var eyebrow := Lang.t("УЛУЧШЕНИЕ ПОСЕЛЕНИЯ")
 	if action.get("kind", "") == "construction" and target > 0:
-		eyebrow = "СТРОИТЕЛЬСТВО · УР. I" if target == 1 else "УЛУЧШЕНИЕ ДО УР. " + ROMAN[clampi(target, 1, 11) - 1]
+		eyebrow = Lang.t("СТРОИТЕЛЬСТВО · УР. I") if target == 1 else Lang.t("УЛУЧШЕНИЕ ДО УР. ") + ROMAN[clampi(target, 1, 11) - 1]
 		if action.has("plot"):
 			eyebrow += " · " + build.plot_name(str(action.plot), false).to_upper()
 	elif action.get("kind", "") == "repair_wall":
-		eyebrow = "РЕМОНТ СТЕНЫ"
-	ui.open_modal("Подтвердить работу", "full", eyebrow, ui.v6_card(type))
+		eyebrow = Lang.t("РЕМОНТ СТЕНЫ")
+	ui.open_modal(Lang.t("Подтвердить работу"), "full", eyebrow, ui.v6_card(type))
 	if target > 0 and ui.has_method("building_hero"):
 		ui.building_hero(type, target)
 	var panel_generation: int = ui.modal_generation
-	ui.row(ui.modal_body, "Рассчитываем стоимость и время…")
+	ui.row(ui.modal_body, Lang.t("Рассчитываем стоимость и время…"))
 	var intent: Dictionary = action.duplicate(true)
 	intent.economy_version = VERSION
 	var response: Dictionary = await ui.request("command", {"kind":"v6quote", "intent":intent})
@@ -542,20 +543,20 @@ func confirm(action: Dictionary) -> void:
 		return
 	ui.empty(ui.modal_body)
 	if not response.get("ok", false):
-		ui.row(ui.modal_body, str(response.get("reason", {}).get("message", response.get("error", "Нет ответа сервера"))))
+		ui.row(ui.modal_body, str(response.get("reason", {}).get("message", response.get("error", Lang.t("Нет ответа сервера")))))
 		var reason: Dictionary = response.get("reason", {})
 		if reason.has("resource") and reason.has("required") and reason.has("available"):
-			ui.row(ui.modal_body, "%s: нужно %s, доступно %s" % [ui.RESOURCE_NAMES.get(reason.resource, reason.resource), str(reason.get("required", "")), str(reason.get("available", ""))])
+			ui.row(ui.modal_body, Lang.t("%s: нужно %s, доступно %s") % [ui.RESOURCE_NAMES.get(reason.resource, reason.resource), str(reason.get("required", "")), str(reason.get("available", ""))])
 		elif reason.has("building"):
-			ui.row(ui.modal_body, "Требуется: " + str(row_for(str(reason.building),1).get("name_ru",reason.building)))
+			ui.row(ui.modal_body, Lang.t("Требуется: ") + str(row_for(str(reason.building),1).get("name_ru",reason.building)))
 		if response.has("error"):
-			ui.button(ui.modal_body, "Повторить расчёт", confirm.bind(action))
+			ui.button(ui.modal_body, Lang.t("Повторить расчёт"), confirm.bind(action))
 		return
 	var q: Dictionary = response.quote
 	var before: Dictionary = q.get("effects_before", {})
 	var after: Dictionary = q.get("effects_after", {})
 	if not after.is_empty():
-		section_title("Что даст работа")
+		section_title(Lang.t("Что даст работа"))
 		var stats := VBoxContainer.new()
 		stats.name = "Effects"
 		stats.add_theme_constant_override("separation", 0)
@@ -569,31 +570,31 @@ func confirm(action: Dictionary) -> void:
 				ui.UiKit.stat_row(stats, name, metric_value(metric, after[metric]), "", true)
 			else:
 				ui.UiKit.stat_row(stats, name, metric_value(metric, now), delta_value(metric, now, after[metric]), true, true)
-	section_title("Стоимость работы")
+	section_title(Lang.t("Стоимость работы"))
 	cost_cards(q.cost)
-	time_card("До завершения", int(q.duration_seconds))
+	time_card(Lang.t("До завершения"), int(q.duration_seconds))
 	if int(q.speed_bp) > 0:
-		muted("Базовое время %s · бонус скорости +%s%%" % [duration(int(q.get("base_seconds", q.duration_seconds))), String.num(float(q.speed_bp)/100.0, 2).trim_suffix("0").trim_suffix("0").trim_suffix(".")])
+		muted(Lang.t("Базовое время %s · бонус скорости +%s%%") % [duration(int(q.get("base_seconds", q.duration_seconds))), String.num(float(q.speed_bp)/100.0, 2).trim_suffix("0").trim_suffix("0").trim_suffix(".")])
 	if q.get("kind", "") in ["construction", "repair_wall"]:
 		var builders: Array = build.builder_use()
-		var note := "Строители: свободно %d из %d" % [maxi(0, int(builders[1]) - int(builders[0])), int(builders[1])]
+		var note := Lang.t("Строители: свободно %d из %d") % [maxi(0, int(builders[1]) - int(builders[0])), int(builders[1])]
 		if int(q.get("reserved_workers", 0)) > 0:
 			var force: Dictionary = ui.state.v6.get("workforce", {})
-			note += " · работники +%d (заняты %d из %d)" % [int(q.reserved_workers), int(force.get("used", 0)), int(force.get("capacity", 0))]
+			note += Lang.t(" · работники +%d (заняты %d из %d)") % [int(q.reserved_workers), int(force.get("used", 0)), int(force.get("capacity", 0))]
 		muted(note)
-	muted("Отмена вернёт резерв невыполненной части ремонта." if action.kind == "repair_wall" else "Ресурсы резервируются при начале работы. При отмене до завершения резерв возвращается.")
+	muted(Lang.t("Отмена вернёт резерв невыполненной части ремонта.") if action.kind == "repair_wall" else Lang.t("Ресурсы резервируются при начале работы. При отмене до завершения резерв возвращается."))
 	intent.expected_duration_seconds = int(q.duration_seconds)
 	ui.modal_footer.show()
-	work_button(ui.modal_footer, "Начать", send.bind(intent), true)
+	work_button(ui.modal_footer, Lang.t("Начать"), send.bind(intent), true)
 
 func duration(seconds: int) -> String:
 	seconds = maxi(0, seconds)
 	if seconds >= 3600:
 		var minutes := (seconds % 3600) / 60
-		return "%d ч %d мин" % [seconds / 3600, minutes] if minutes else "%d ч" % (seconds / 3600)
+		return Lang.t("%d ч %d мин") % [seconds / 3600, minutes] if minutes else Lang.t("%d ч") % (seconds / 3600)
 	if seconds >= 60:
-		return "%d мин%s" % [seconds / 60, " %d с" % (seconds % 60) if seconds % 60 else ""]
-	return "%d с" % seconds
+		return Lang.t("%d мин%s") % [seconds / 60, Lang.t(" %d с") % (seconds % 60) if seconds % 60 else ""]
+	return Lang.t("%d с") % seconds
 
 func section_title(text: String) -> void:
 	ui.UiKit.section_header(ui.modal_body, text)
@@ -630,7 +631,7 @@ func work_button(parent: Container, title: String, action: Callable, primary := 
 			for item: Node in root.find_children("*", "Button", true, false):
 				previous.append([item, item.disabled])
 				item.disabled = true
-		control.text = "Выполняем…"
+		control.text = Lang.t("Выполняем…")
 		await action.call()
 		submitting = false
 		for entry: Array in previous:
@@ -677,24 +678,24 @@ func services(type: String) -> void:
 	if type == "B16" and int(building(type).get("level", 0)) > 0:
 		service_view.hospital()
 		return
-	ui.open_modal(str(row_for(type, 1).name_ru), "full", "РАБОТЫ ЗДАНИЯ", ui.v6_card(type))
-	section_title("Количество")
+	ui.open_modal(str(row_for(type, 1).name_ru), "full", Lang.t("РАБОТЫ ЗДАНИЯ"), ui.v6_card(type))
+	section_title(Lang.t("Количество"))
 	var amount: SpinBox = ui.UiKit.quantity(ui.modal_body, 1, 4000, 1)[1]
-	section_title({"B15":"Исследования", "B16":"Раненые"}.get(type, "Отряды"))
+	section_title({"B15":Lang.t("Исследования"), "B16":Lang.t("Раненые")}.get(type, Lang.t("Отряды")))
 	if type == "B17":
 		for machine: Dictionary in ui.state.v6.get("machines", []):
 			if machine.location == "home" and int(machine.hp) < int(machine.max_hp):
-				ui.button(ui.modal_body, "Ремонт тарана · %d / %d" % [int(machine.hp), int(machine.max_hp)], confirm.bind({"kind":"repair_ram", "machine_id":machine.id}))
+				ui.button(ui.modal_body, Lang.t("Ремонт тарана · %d / %d") % [int(machine.hp), int(machine.max_hp)], confirm.bind({"kind":"repair_ram", "machine_id":machine.id}))
 	if type == "B15":
 		for family: String in ["R_BUILD", "R_ECON", "R_ATTACK", "R_DEFENCE"]:
 			var rank: int = int(ui.state.v6.research.get(family, 0))
 			if rank < 11:
-				var title: String = {"R_BUILD":"Организация строительства", "R_ECON":"Экономика", "R_ATTACK":"Атака войск", "R_DEFENCE":"Защита войск"}[family]
+				var title: String = {"R_BUILD":Lang.t("Организация строительства"), "R_ECON":Lang.t("Экономика"), "R_ATTACK":Lang.t("Атака войск"), "R_DEFENCE":Lang.t("Защита войск")}[family]
 				ui.button(ui.modal_body, "%s → %s" % [title, ROMAN[rank]], confirm.bind({"kind":"research", "research":family + "-" + str(rank+1)}))
 	elif type == "B16":
 		for unit: String in ui.state.v6.wounded:
 			var unit_id := unit
-			ui.button(ui.modal_body, "%s · раненых %d" % [unit_id, int(ui.state.v6.wounded[unit_id])], func(): confirm({"kind":"heal", "units":{unit_id:int(amount.value)}}))
+			ui.button(ui.modal_body, Lang.t("%s · раненых %d") % [unit_id, int(ui.state.v6.wounded[unit_id])], func(): confirm({"kind":"heal", "units":{unit_id:int(amount.value)}}))
 	else:
 		for unit: Dictionary in catalogue.units:
 			if unit.building_id == type:
@@ -732,7 +733,7 @@ func metric_value(metric: String, value: Variant) -> String:
 	if metric.ends_with("_bp"):
 		return String.num(float(value) / 100.0, 2) + "%"
 	if metric.ends_with("_rate_h") or metric.ends_with("_hp_h"):
-		return "%s/ч" % plain_number(value)
+		return Lang.t("%s/ч") % plain_number(value)
 	return plain_number(value)
 
 # 3000.0 reads "3 000"; fractions keep up to two decimals.
@@ -776,7 +777,7 @@ func objectives() -> void:
 ## window it came from (the recruitment window) when the job is done.
 func speedups(order: Dictionary, back := Callable()) -> void:
 	begin_view()
-	queue_view.open(order, back, "Ускорить работу")
+	queue_view.open(order, back, Lang.t("Ускорить работу"))
 
 func army() -> void:
 	var navigation := begin_view()

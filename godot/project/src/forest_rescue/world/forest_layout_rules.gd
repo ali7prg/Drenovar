@@ -100,7 +100,7 @@ const UNDERSTORY_KIT := {
 const LARGE_UNDERSTORY := ["rock", "trunk", "quarry_rock"]
 
 ## Resource-tree species by the tree's in-game name (data.woods[].name).
-const RESOURCE_SPECIES := {"Дуб": OAK, "Сосна": PINE}
+const RESOURCE_SPECIES := {"Дуб": OAK, "Сосна": PINE, "Oak": OAK, "Pine": PINE}
 
 ## Remap limits (resource trees keep their ids; visual slot within this distance of the old
 ## spiral point, except trees pushed out of a route/glade/arena/bridge clearance).

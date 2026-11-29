@@ -21,7 +21,12 @@ func run() -> void:
 		await process_frame
 	if game.endpoint != "https://drenovar-game.ali069587.workers.dev": failures.append("unexpected game server")
 	if game.api.requests_total != 0: failures.append("fresh install must wait for account confirmation")
-	if not game.modal.visible or game.modal_title.text != "Аккаунт": failures.append("account entry missing")
+	# Build 1032: a fresh install opens in English (the default; «Language · Язык» in the menu switches it),
+	# with the English table and the story layer's Russian table packed.
+	var Lang = load("res://src/i18n/loc.gd")
+	if Lang.language != "en": failures.append("a fresh install must start in English")
+	if Lang.table.size() < 2000 or Lang.ru_table.is_empty() or Lang.patterns.is_empty(): failures.append("language tables missing from the pack")
+	if not game.modal.visible or game.modal_title.text != Lang.t("Аккаунт"): failures.append("account entry missing")
 	if not is_instance_valid(game.stage.combat_view): failures.append("combat presentation missing from main game")
 	# Build 1021: data read at run time by the march lanes and the town plan.
 	for data_file in ["res://assets/environment/scenery-footprints.json", "res://assets/city/town_lots.json"]:

@@ -3,6 +3,7 @@ extends RefCounted
 ## the game's look, scrolling and touch handling: route, squad formation, journal (12 sites,
 ## captives, testimony), reward reserve (escrow) with claim and auto-refill, site, horse, boss,
 ## battle result. All strings come from the authored JSON files (see adventure_content.gd).
+const Lang = preload("res://src/i18n/loc.gd")
 
 const Style = preload("res://src/forest_rescue/game/hud_style.gd")
 const UiKit = preload("res://src/ui_kit.gd")
@@ -269,7 +270,7 @@ func open_route() -> void:
 	if move is Dictionary:
 		var left := maxi(0, ceili((float(move.get("arriveAt", 0)) - client.server_now()) / 1000.0))
 		var walk := card(body)
-		eyebrow(walk, t("hud.squad") + " · в пути")
+		eyebrow(walk, t("hud.squad") + Lang.t(" · в пути"))
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 12)
 		walk.add_child(line)
@@ -287,7 +288,7 @@ func open_route() -> void:
 	var hint := String(step.get("hint", ""))
 	if not suggested.is_empty() and String(step.get("action", "")) == "move":
 		var goal := card(body, true)
-		eyebrow(goal, "Следующая цель")
+		eyebrow(goal, Lang.t("Следующая цель"))
 		var head := HBoxContainer.new()
 		head.add_theme_constant_override("separation", 12)
 		goal.add_child(head)
@@ -322,7 +323,7 @@ func open_route() -> void:
 	if String(client.adv.get("boss", {}).get("state", "locked")) != "locked" and not targets.has("lf_boss_ancient_maw"):
 		targets.append("lf_boss_ancient_maw")
 	targets.append("lf_home_reception")
-	heading("Места леса")
+	heading(Lang.t("Места леса"))
 	var here := String(squad.get("node", ""))
 	for id in targets:
 		var site_entry: Dictionary = client.site_state(id)
@@ -347,11 +348,11 @@ func open_route() -> void:
 		if not sub.is_empty():
 			text_label(texts, sub, 14, UiKit.INK_MUTED, null, false)
 		if here == id:
-			chip(row, "Отряд здесь", "green", 13)
+			chip(row, Lang.t("Отряд здесь"), "green", 13)
 		elif not site_entry.is_empty():
 			var done := int(site_entry.get("step", 0))
 			if done >= 5:
-				chip(row, "Пройдено", "bronze", 13)
+				chip(row, Lang.t("Пройдено"), "bronze", 13)
 			else:
 				row.add_child(Pips.new(done, 5, 5.0))
 		elif enabled:
@@ -392,7 +393,7 @@ func guardian_line(id: String) -> String:
 	var guardian: Dictionary = site.get("guardian", {})
 	if guardian.is_empty():
 		return ""
-	return "Страж: %s · ур. %d" % [content.species_name(String(guardian.get("species", ""))), int(guardian.get("level", 1))]
+	return Lang.t("Страж: %s · ур. %d") % [content.species_name(String(guardian.get("species", ""))), int(guardian.get("level", 1))]
 
 # ------------------------------------------------------------------ squad («Отряд»)
 ## The squad window: a carved band with the squad size and the healthy warriors, then one card per
@@ -425,8 +426,8 @@ func open_squad() -> void:
 		var chosen := 0
 		for id in spins:
 			chosen += int(spins[id].value)
-		band.cells = [[UiKit.tex("kit_emb_shield"), content.format_amount(chosen), "в отряде"],
-			[UiKit.tex("kit_emb_helm"), content.format_amount(available), "здоровых воинов"]]
+		band.cells = [[UiKit.tex("kit_emb_shield"), content.format_amount(chosen), Lang.t("в отряде")],
+			[UiKit.tex("kit_emb_helm"), content.format_amount(available), Lang.t("здоровых воинов")]]
 		band.queue_redraw()
 	var note := HBoxContainer.new()
 	note.add_theme_constant_override("separation", 8)
@@ -465,7 +466,7 @@ func open_squad() -> void:
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name.clip_text = true
 		name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		text_label(head, "из " + content.format_amount(int(pool[id])), 14, UiKit.INK_MUTED, null, false)
+		text_label(head, Lang.t("из ") + content.format_amount(int(pool[id])), 14, UiKit.INK_MUTED, null, false)
 		var pair: Array = UiKit.quantity(column, 0, int(pool[id]), int(current.get(id, 0)))
 		var spin: SpinBox = pair[1]
 		spin.name = "Squad_" + id
@@ -576,7 +577,7 @@ func open_journal() -> void:
 	var unlocked_acts: Array = camp.get("actUnlocked", [true, false, false, false])
 	for act in 4:
 		var act_open: bool = bool(unlocked_acts[act]) if act < unlocked_acts.size() else false
-		heading(CIRCLES[act])
+		heading(Lang.t(CIRCLES[act]))
 		if not act_open:
 			var shut := card(body)
 			var line := HBoxContainer.new()
@@ -710,7 +711,7 @@ func add_site_summary(site_id: String, detailed: bool) -> void:
 	for state_name in ["font_color", "font_hover_color", "font_focus_color"]:
 		toggle.add_theme_color_override(state_name, UiKit.BRONZE)
 	toggle.add_theme_color_override("font_pressed_color", Color("#5a3510"))
-	var caption := "Что рассказали спасённые"
+	var caption := Lang.t("Что рассказали спасённые")
 	toggle.text = ("▾  " if detailed else "▸  ") + caption
 	toggle.pressed.connect(func():
 		talk.visible = not talk.visible
@@ -727,7 +728,7 @@ func add_site_summary(site_id: String, detailed: bool) -> void:
 		var who := text_label(line, String(spoken[0]), 15, UiKit.BRONZE, Style.TITLE_FONT, false)
 		who.custom_minimum_size.x = 64
 		who.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		var words := text_label(line, "«%s»" % spoken[1], 15, UiKit.INK if not spoken[2] else Color("#4a2a0c"), Style.italic())
+		var words := text_label(line, Lang.quote(str(spoken[1])), 15, UiKit.INK if not spoken[2] else Color("#4a2a0c"), Style.italic())
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if not post.is_empty():
 		var after := HBoxContainer.new()
@@ -935,7 +936,7 @@ func open_horse() -> void:
 		body_label(String(paragraph), 17)
 	if int(client.site_state("lf_site_01").get("step", 0)) >= 5:
 		var spoken: Dictionary = content.line("horse_return")
-		body_label("%s: «%s»" % [spoken.get("speaker", ""), spoken.get("text", "")], 17, Color("#5a3510"))
+		body_label("%s: %s" % [spoken.get("speaker", ""), Lang.quote(str(spoken.get("text", "")))], 17, Color("#5a3510"))
 	if client.phase() == "prologue":
 		action(t("button.follow"), close_then(func(): game.on_continue_pressed()), true, true)
 

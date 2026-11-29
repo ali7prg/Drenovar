@@ -1,4 +1,5 @@
 extends CanvasLayer
+const Lang = preload("res://src/i18n/loc.gd")
 
 ## The DRENOVAR emblem (crown, crossed swords, shield with the D, the name and the banner) cut
 ## out of the app icon onto transparency, so the launch scene shows through around it.
@@ -62,7 +63,7 @@ func _ready() -> void:
 	crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stack.add_child(crest)
 	# The name is written on the emblem itself; the motto stays under it.
-	stack.add_child(centered_label("ЗЕМЛИ СЕМИ ЗНАМЁН", 21, Color("#f1cd90"), true))
+	stack.add_child(centered_label(Lang.t("ЗЕМЛИ СЕМИ ЗНАМЁН"), 21, Color("#f1cd90"), true))
 	if DisplayServer.get_name() != "headless":
 		crest.pivot_offset = crest.custom_minimum_size * 0.5
 		crest.modulate.a = 0.0
@@ -80,7 +81,7 @@ func _ready() -> void:
 	footer.offset_bottom = -48
 	footer.add_theme_constant_override("separation", 12)
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	status = centered_label("Открываем земли семи знамён…", 18, Color("#f4e5cb"))
+	status = centered_label(Lang.t("Открываем земли семи знамён…"), 18, Color("#f4e5cb"))
 	footer.add_child(status)
 	progress = ProgressBar.new()
 	progress.show_percentage = false
@@ -113,7 +114,7 @@ func show_step(value: String, amount: int) -> void:
 	progress.value = amount
 
 func finish() -> void:
-	show_step("Поселение готово", 100)
+	show_step(Lang.t("Поселение готово"), 100)
 	if DisplayServer.get_name() == "headless":
 		queue_free()
 		return

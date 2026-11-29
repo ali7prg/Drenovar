@@ -1,4 +1,5 @@
 extends Node3D
+const Lang = preload("res://src/i18n/loc.gd")
 
 const CombatV010 = preload("res://combat_v010/runtime/combat_v010_presenter.gd")
 
@@ -26,7 +27,7 @@ var captured := false
 var selector := OptionButton.new()
 
 static func load_game_data() -> Dictionary:
-	var result: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/game.json"))
+	var result: Dictionary=JSON.parse_string(Lang.localize_json(FileAccess.get_file_as_string("res://assets/game.json")))
 	# Same manifest merge as the current main.gd entry (including levels VI–XI).
 	var art: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/city/architecture-v6/manifest.json"))
 	for type: String in art.get("levels",{}):
@@ -61,13 +62,13 @@ func _ready() -> void:
 	)
 	var buttons := HBoxContainer.new(); column.add_child(buttons)
 	for label in ["Предыдущий","Пауза","Следующий","Опоры","Звук"]:
-		var button := Button.new(); button.text=label; button.custom_minimum_size=Vector2(130,48);button.size_flags_horizontal=Control.SIZE_EXPAND_FILL;buttons.add_child(button)
+		var button := Button.new(); button.text=Lang.t(label); button.custom_minimum_size=Vector2(130,48);button.size_flags_horizontal=Control.SIZE_EXPAND_FILL;buttons.add_child(button)
 		button.pressed.connect(func():
 			if loading: return
 			match label:
 				"Звук":
 					stage.combat_audio.enabled=not stage.combat_audio.enabled
-					button.text="Звук: вкл" if stage.combat_audio.enabled else "Звук: выкл"
+					button.text=Lang.t("Звук: вкл") if stage.combat_audio.enabled else Lang.t("Звук: выкл")
 				"Предыдущий": begin(posmod(index-1,cases.size()))
 				"Следующий": begin((index+1)%cases.size())
 				"Пауза":
@@ -85,7 +86,7 @@ func begin(which: int) -> void:
 	loading=true;index=which;paused=false;captured=false
 	selector.select(which)
 	var c: Dictionary=cases[index]
-	title.text="Загрузка · автономная лаборатория 1009"
+	title.text=Lang.t("Загрузка · автономная лаборатория 1009")
 	if stage == null or stage.map_name != c.map:
 		if stage != null: stage.queue_free();await get_tree().process_frame
 		stage=load("res://src/landscape.gd").new();add_child(stage)
@@ -157,7 +158,7 @@ func _process(delta: float) -> void:
 	updates.append((Time.get_ticks_usec()-t0)/1000.0)
 	if last_frame>0: samples.append(float(tick-last_frame))
 	last_frame=tick
-	title.text="1009 · %s · %s · %.1f c · запись аудита / 1×"%[c.name,JSON.stringify(c.units),elapsed/1000.0]
+	title.text=Lang.t("1009 · %s · %s · %.1f c · запись аудита / 1×")%[c.name,JSON.stringify(c.units),elapsed/1000.0]
 	if not captured and elapsed>=float(c.first_hit)+1800.0 and not output.is_empty():
 		captured=true;save_frame(c.name)
 	var final_state: Dictionary=c.snapshots[-1].state

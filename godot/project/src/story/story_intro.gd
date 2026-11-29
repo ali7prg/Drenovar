@@ -1,4 +1,5 @@
 extends Node
+const Lang = preload("res://src/i18n/loc.gd")
 ## DRENOVAR story intro «The Birch Clearing» (build 1025).
 ##
 ## Plays on the REAL maps: the forest of the town (Birch Clearing, lf_site_01 of the forest campaign:
@@ -167,7 +168,7 @@ func build_ui() -> void:
 	layer.add_child(caption)
 	skip_button = Button.new()
 	skip_button.name = "Skip"
-	skip_button.text = "Skip  ›"
+	skip_button.text = Lang.en("Skip  ›")
 	skip_button.flat = true
 	skip_button.focus_mode = Control.FOCUS_NONE
 	skip_button.add_theme_font_override("font", UiKit.LABEL_FONT)
@@ -589,7 +590,7 @@ func face(id: String, target: Variant, seconds := 0.45) -> void:
 
 func say(line_id: String) -> void:
 	var spec: Array = LINES[line_id]
-	dialogue.show_line(String(spec[0]), String(spec[1]), String(spec[2]))
+	dialogue.show_line(String(spec[0]), Lang.en(String(spec[1])), String(spec[2]))
 	var stream: AudioStream = load(VOICE + line_id + ".ogg") if ResourceLoader.exists(VOICE + line_id + ".ogg") else null
 	var seconds := 0.6 + String(spec[1]).length() / 15.0
 	if stream != null:
@@ -664,7 +665,7 @@ func script_timeline() -> void:
 		walk("lada", [Vector2(-74.5, -20.3), exit + Vector2(-0.8, -2.6)], 2.9, ["lf_story_run"])
 		walk("sava", [Vector2(-73.6, -22.0), exit + Vector2(0.4, -3.6)], 2.95, ["lf_story_run"])
 		sfx(FR_AUDIO + "fr_forest_wind.ogg", -10.0))
-	at(0.6, func() -> void: show_caption("Birch Clearing"))
+	at(0.6, func() -> void: show_caption(Lang.en("Birch Clearing")))
 	cam(0.0, Vector3(-77.0, 0, -17.5), 27.0)
 	cam(6.5, Vector3(-79.0, 0, -15.0), 23.0)
 	at(1.4, func() -> void: play("orc", ["lf_orc_look"], 0.25))
@@ -898,7 +899,7 @@ func script_timeline() -> void:
 	cam(61.6 + D, p3(fallen.lerp(catch_at, 0.5) + out2 * 0.2), 5.8, Vector3.ZERO, town_yaw, TOWN_PITCH)
 	fade(56.6, 1.0)
 	fade(57.3, 0.0)
-	at(57.2, func() -> void: show_caption("Drenovar"))
+	at(57.2, func() -> void: show_caption(Lang.en("Drenovar")))
 	at(run_end, func() -> void:
 		walk("danko", [trip_at], 0.95, ["lf_civilian_follow_tired"], []))
 	at(run_end - 0.3, func() -> void:

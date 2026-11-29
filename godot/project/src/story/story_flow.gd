@@ -1,4 +1,5 @@
 extends Node
+const Lang = preload("res://src/i18n/loc.gd")
 ## Story chapters for Town Hall I–V (build 1025).
 ##
 ## * The quest flag: a compact button under the profile on the settlement screen with the current
@@ -68,7 +69,7 @@ func build_flag(outer: Container) -> void:
 	flag.mouse_filter = Control.MOUSE_FILTER_STOP
 	flag.pressed.connect(open_journal)
 	flag.draw.connect(draw_flag)
-	flag.tooltip_text = "Quest journal"
+	flag.tooltip_text = Lang.en("Quest journal")
 	row.add_child(flag)
 	flag_eyebrow = Label.new()
 	flag_eyebrow.add_theme_font_override("font", UiKit.LABEL_FONT)
@@ -215,9 +216,9 @@ func starter_flag() -> bool:
 	if current.is_empty():
 		return false
 	flag.visible = String(ui.map_name) == "city" and not ((intro != null and is_instance_valid(intro)))
-	flag_eyebrow.text = "FIRST STEPS · %d/%d" % [done + 1, (steps as Array).size()]
+	flag_eyebrow.text = Lang.en("FIRST STEPS · %d/%d") % [done + 1, (steps as Array).size()]
 	flag_title.text = String(current.get("title", ""))
-	flag_count.text = "Claim" if current.get("ready", false) else "→"
+	flag_count.text = Lang.en("Claim") if current.get("ready", false) else "→"
 	flag.queue_redraw()
 	return true
 
@@ -231,16 +232,16 @@ func refresh_flag() -> void:
 	if story.is_empty() or goal.is_empty() or playing or String(ui.map_name) != "city":
 		flag.visible = not story.is_empty() and not playing and String(ui.map_name) == "city"
 		if flag.visible:
-			flag_eyebrow.text = "QUEST JOURNAL"
-			flag_title.text = "All goals done"
+			flag_eyebrow.text = Lang.en("QUEST JOURNAL")
+			flag_title.text = Lang.en("All goals done")
 			flag_count.text = "✓"
 		return
 	flag.visible = true
 	var chapter := chapter_of(String(goal.get("id", "")))
-	flag_eyebrow.text = "CHAPTER %s · %s" % [ROMAN[clampi(int(chapter.get("hall", 1)), 1, 5) - 1], String(chapter.get("title", "")).to_upper()]
+	flag_eyebrow.text = Lang.en("CHAPTER %s · %s") % [ROMAN[clampi(int(chapter.get("hall", 1)), 1, 5) - 1], String(chapter.get("title", "")).to_upper()]
 	flag_title.text = String(goal.get("title", ""))
 	if goal.get("state", "") == "ready":
-		flag_count.text = "Claim"
+		flag_count.text = Lang.en("Claim")
 	else:
 		flag_count.text = "%s/%s" % [short_number(int(goal.get("have", 0))), short_number(int(goal.get("need", 1)))]
 	flag.queue_redraw()
@@ -288,7 +289,7 @@ func check_scenes() -> void:
 
 func play_intro(replay := false) -> void:
 	if ui.forest_game == null or not ui.forest_game.world_ready():
-		ui.message.text = "The forest is still loading."
+		ui.message.text = Lang.en("The forest is still loading.")
 		return
 	if ui.modal.visible:
 		ui.close_modal()
@@ -357,7 +358,7 @@ func draw_hall_pointer() -> void:
 	hall_pointer.draw_colored_polygon(arrow, Color("#f2c75c"))
 	hall_pointer.draw_polyline(arrow + PackedVector2Array([arrow[0]]), Color("#3a2410"), 2.0)
 	var font: Font = UiKit.LABEL_FONT
-	var text := "Tap the town hall"
+	var text := Lang.en("Tap the Town Hall")
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	var plate := Rect2(Vector2(110 - width * 0.5 - 12, 0 - bob), Vector2(width + 24, 30))
 	var box := StyleBoxFlat.new()
@@ -434,7 +435,7 @@ func focus_current_card() -> void:
 	scroll.scroll_vertical = maxi(0, int(top - 110.0 * card.get_global_transform().get_scale().y))
 
 func build_journal() -> void:
-	ui.open_modal("Quest Journal", "full", "TOWN HALL " + ROMAN[clampi(int(story.get("hall", 1)), 1, 5) - 1])
+	ui.open_modal(Lang.en("Quest Journal"), "full", Lang.en("TOWN HALL ") + ROMAN[clampi(int(story.get("hall", 1)), 1, 5) - 1])
 	var body: Container = ui.modal_body
 	var current := current_goal()
 	current_card = null
@@ -446,12 +447,12 @@ func build_journal() -> void:
 	var oak := KitMore.ProfileCard.new()
 	oak.emblem = UiKit.tex("kit_emb_book")
 	var chapter_now := chapter_of(String(current.get("id", "")))
-	oak.title = String(chapter_now.get("title", "Quest Journal")) if not chapter_now.is_empty() else "Quest Journal"
+	oak.title = String(chapter_now.get("title", Lang.en("Quest Journal"))) if not chapter_now.is_empty() else Lang.en("Quest Journal")
 	oak.banner = Color("#7a2f22")
-	oak.pill = "%d of %d rewards" % [claimed_all, total_all]
-	oak.lines = [["Chapter", ROMAN[clampi(int(chapter_now.get("hall", story.get("hall", 1))), 1, 5) - 1], null],
-		["Now", String(current.get("title", "—")), null]]
-	oak.note = "Rewards wait until you claim them."
+	oak.pill = Lang.en("%d of %d rewards") % [claimed_all, total_all]
+	oak.lines = [[Lang.en("Chapter"), ROMAN[clampi(int(chapter_now.get("hall", story.get("hall", 1))), 1, 5) - 1], null],
+		[Lang.en("Now"), String(current.get("title", "—")), null]]
+	oak.note = Lang.en("Rewards wait until you claim them.")
 	ui.v6_panels.menu_view.oak_column(oak, 0.3)
 	if not last_gain.is_empty():
 		var gain := UiKit.label(body, last_gain, 18, UiKit.GOOD)
@@ -470,8 +471,8 @@ func build_journal() -> void:
 			var lock := KitMore.Card.new()
 			lock.icon = UiKit.tex("kit_emb_town")
 			lock.icon_mode = "disc"
-			lock.title = "Opens with Town Hall " + ROMAN[clampi(int(chapter.get("hall", 1)), 1, 5) - 1]
-			lock.subtitle = "%d goals and their rewards are waiting." % int(chapter.get("total", 0))
+			lock.title = Lang.en("Opens with Town Hall ") + ROMAN[clampi(int(chapter.get("hall", 1)), 1, 5) - 1]
+			lock.subtitle = Lang.en("%d goals and their rewards are waiting.") % int(chapter.get("total", 0))
 			lock.plate = "dim"
 			lock.custom_minimum_size.y = 84
 			body.add_child(lock)
@@ -485,7 +486,7 @@ func build_journal() -> void:
 	var footer: Container = ui.modal_footer
 	if footer != null:
 		footer.show()
-		var replay: Button = ui.button(footer, "Watch the intro", func() -> void: play_intro(true))
+		var replay: Button = ui.button(footer, Lang.en("Watch the intro"), func() -> void: play_intro(true))
 		UiKit.style_button(replay, "tertiary", 17)
 
 func goal_card(goal: Dictionary, is_current: bool) -> Control:
@@ -506,32 +507,32 @@ func goal_card(goal: Dictionary, is_current: bool) -> Control:
 	for resource: String in goal.get("reward", {}):
 		var amount := int(goal.reward[resource])
 		if amount > 0:
-			card.chips.append([ui.resource_icons.get(resource), "+%s %s" % [ui.format_balance(amount), RESOURCE_EN.get(resource, resource)], UiKit.GOOD])
+			card.chips.append([ui.resource_icons.get(resource), "+%s %s" % [ui.format_balance(amount), ui.RESOURCE_NAMES.get(resource, resource)], UiKit.GOOD])
 	card.custom_minimum_size.y = 128
 	match state:
 		"claimed":
-			card.ribbon = "Claimed"
+			card.ribbon = Lang.en("Claimed")
 			card.ribbon_colour = Color("#5d6b4a")
 			card.plate = "dim"
 		"ready":
-			card.ribbon = "Done"
+			card.ribbon = Lang.en("Done")
 			card.ribbon_colour = UiKit.GOOD
 			card.plate = "gold"
-			var claim: Button = card.add_action("Claim", "green", Vector2(150, 54))
+			var claim: Button = card.add_action(Lang.en("Claim"), "green", Vector2(150, 54))
 			claim.name = "Claim"
 			claim.disabled = claiming.has(id)
 			claim.pressed.connect(claim_goal.bind(goal, claim))
 		"waiting":
-			card.ribbon = "Done · claim in order"
+			card.ribbon = Lang.en("Done · claim in order")
 			card.ribbon_colour = Color("#7a6a52")
 			var after := String(goal.get("waitsFor", "")).trim_prefix("starter:")
-			card.subtitle = "First Steps are claimed in order: claim «%s» first." % title_of_starter(after)
+			card.subtitle = Lang.en("First Steps are claimed in order: claim “%s” first.") % title_of_starter(after)
 		_:
-			card.ribbon = "Now" if is_current else "Open"
+			card.ribbon = Lang.en("Now") if is_current else Lang.en("Open")
 			card.ribbon_colour = Color("#2a5d93") if is_current else Color("#7a6a52")
 			if is_current:
 				card.plate = "gold"
-			var go: Button = card.add_action("Go", "primary" if is_current else "tertiary", Vector2(120, 50))
+			var go: Button = card.add_action(Lang.en("Go"), "primary" if is_current else "tertiary", Vector2(120, 50))
 			go.name = "Go"
 			go.pressed.connect(go_to.bind(goal))
 	card.accessibility_name = "%s · %s · %d/%d · %s" % [card.title, card.subtitle, have, need, card.ribbon]
@@ -563,14 +564,14 @@ func claim_goal(goal: Dictionary, control: Button) -> void:
 		for resource: String in goal.get("reward", {}):
 			var amount := int(goal.reward[resource])
 			if amount > 0:
-				parts.append("+%s %s" % [ui.format_balance(amount), RESOURCE_EN.get(resource, resource)])
+				parts.append("+%s %s" % [ui.format_balance(amount), ui.RESOURCE_NAMES.get(resource, resource)])
 		var gained := 0
 		for resource in after:
 			gained += maxi(0, int(after[resource]) - int(before.get(resource, 0)))
 		Sound.ui("reward")
 		var next := current_goal()
-		last_gain = "Claimed «%s»: %s." % [String(goal.get("title", "")), ", ".join(parts)]
-		ui.message.text = last_gain + ("  Next: " + String(next.get("title", "")) if not next.is_empty() and next.get("id") != id else "")
+		last_gain = Lang.en("Claimed “%s”: %s.") % [String(goal.get("title", "")), ", ".join(parts)]
+		ui.message.text = last_gain + (Lang.en("  Next: ") + String(next.get("title", "")) if not next.is_empty() and next.get("id") != id else "")
 		focus_goal = ""
 	refresh_flag()
 	if journal_visible and ui.modal.visible:
@@ -590,7 +591,7 @@ func go_to(goal: Dictionary) -> void:
 	journal_visible = false
 	if target == "tree":
 		ui.close_modal()
-		ui.message.text = "Tap a tree at the edge of the town and fell it."
+		ui.message.text = Lang.en("Tap a tree at the edge of the town and fell it.")
 		return
 	if target == "hunt":
 		ui.show_city_hunt()
@@ -609,7 +610,7 @@ func go_to(goal: Dictionary) -> void:
 	if target == "B01" and kind == "visit":
 		ui.close_modal()
 		focus_building("B01")
-		ui.message.text = "Tap the town hall."
+		ui.message.text = Lang.en("Tap the Town Hall.")
 		return
 	if target == "B11" or kind == "trained":
 		ui.v6_panels.services("B11")

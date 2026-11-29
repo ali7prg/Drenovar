@@ -7,6 +7,7 @@ extends RefCounted
 ## Every number comes from the server: the catalogue rows (cost, time, requirements, terrain,
 ## limits) and the confirmed state (buildings, orders, stock, bonuses, plots). The cards only
 ## read them; the server quote decides what a build costs before it is sent.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 const BuildStrip = preload("res://src/build_strip.gd")
@@ -140,7 +141,7 @@ func card_state(type: String) -> Dictionary:
 		return info
 	if row.get("free_start", false):
 		info.state = "start"
-		info.note = "Даётся при основании поселения"
+		info.note = Lang.t("Даётся при основании поселения")
 		return info
 	var group := group_of(row)
 	if not group.is_empty():
@@ -159,7 +160,7 @@ func card_state(type: String) -> Dictionary:
 	# is not offered yet: the card says «скоро», never «Нужно: … VI».
 	if not panels.level_open(type, 1):
 		info.state = "soon"
-		info.note = "Откроется с новыми уровнями зданий"
+		info.note = Lang.t("Откроется с новыми уровнями зданий")
 		return info
 	for d: Dictionary in row.get("requirements", []):
 		if level_of(str(d.building_id)) < int(d.level):
@@ -170,18 +171,18 @@ func card_state(type: String) -> Dictionary:
 	if not info.missing.is_empty():
 		info.state = "locked"
 		var first: Dictionary = info.missing[0]
-		info.note = "Нужно: %s %s" % [panels.row_for(first.building, 1).get("name_ru", first.building), ROMAN[clampi(int(first.level), 1, 11) - 1]]
+		info.note = Lang.t("Нужно: %s %s") % [panels.row_for(first.building, 1).get("name_ru", first.building), ROMAN[clampi(int(first.level), 1, 11) - 1]]
 		if info.missing.size() > 1:
-			info.note += " и ещё %d" % (info.missing.size() - 1)
+			info.note += Lang.t(" и ещё %d") % (info.missing.size() - 1)
 		return info
 	var use := plot_use()
 	if int(use[0]) >= int(use[1]):
 		info.state = "noplot"
-		info.note = "Все участки заняты: улучшите ратушу" if panels.level_open("B01", level_of("B01") + 1) else "Все участки заняты"
+		info.note = Lang.t("Все участки заняты: улучшите ратушу") if panels.level_open("B01", level_of("B01") + 1) else Lang.t("Все участки заняты")
 		return info
 	if free_plots(str(row.get("environment", ""))).is_empty():
 		info.state = "noplot"
-		info.note = "Нет свободного участка: %s" % TERRAIN.get(str(row.get("environment", "")), str(row.get("environment", "")))
+		info.note = Lang.t("Нет свободного участка: %s") % Lang.t(TERRAIN.get(str(row.get("environment", "")), str(row.get("environment", ""))))
 		return info
 	var stock: Dictionary = ui.state.v6.get("stock", {})
 	for resource: String in info.cost:
@@ -226,7 +227,7 @@ func is_open() -> bool:
 func open_strip(hint := "") -> void:
 	plot_hint = hint
 	compute_states()
-	ui.open_modal("Строительство", "strip", "")
+	ui.open_modal(Lang.t("Строительство"), "strip", "")
 	view = BuildStrip.new()
 	ui.modal_body.add_child(view)
 	strip = view.swipe
@@ -234,12 +235,12 @@ func open_strip(hint := "") -> void:
 	view.category_chosen.connect(show_category)
 	var builders := builder_use()
 	var plots := plot_use()
-	view.set_heading("Строительство", "Свободно строителей %d из %d · Занято участков %d из %d" % [maxi(0, int(builders[1]) - int(builders[0])), int(builders[1]), int(plots[0]), int(plots[1])])
+	view.set_heading(Lang.t("Строительство"), Lang.t("Свободно строителей %d из %d · Занято участков %d из %d") % [maxi(0, int(builders[1]) - int(builders[0])), int(builders[1]), int(plots[0]), int(plots[1])])
 	if not hint.is_empty():
 		category = best_category_for(hint)
 	var entries: Array = []
 	for index in CATEGORIES.size():
-		entries.append([CATEGORIES[index][0], UiKit.tex(CATEGORIES[index][1]), buildable_count(index)])
+		entries.append([Lang.t(CATEGORIES[index][0]), UiKit.tex(CATEGORIES[index][1]), buildable_count(index)])
 	view.set_categories(entries, category)
 	show_category(category, false)
 	prepare_place()
@@ -311,7 +312,7 @@ func make_card(info: Dictionary) -> BuildCard:
 	card.name = "Card_" + type
 	card.type = type
 	card.title = str(info.row.get("name_ru", type))
-	card.blurb = BLURBS.get(type, "")
+	card.blurb = Lang.t(BLURBS.get(type, ""))
 	card.art = BuildingStage.card_art(type)
 	card.state = info.state
 	card.note = info.note
@@ -335,7 +336,7 @@ func make_card(info: Dictionary) -> BuildCard:
 		var now: float = ui.timer_now() / 1000.0
 		card.progress = clampf((now - float(order.get("starts_at", now))) / span, 0.0, 1.0)
 		card.time_text = panels.duration(maxi(0, int(float(order.ends_at) - now)))
-	card.tooltip_text = card.title + ("" if group.is_empty() else " · общий пищевой участок")
+	card.tooltip_text = card.title + ("" if group.is_empty() else Lang.t(" · общий пищевой участок"))
 	card.pressed.connect(card_tapped.bind(type))
 	card.refresh()
 	return card
@@ -362,7 +363,7 @@ const PLOT_PLACES := [["center", "в центре"], ["ore", "у рудной ж
 	["shore", "у берега"], ["forest_edge", "на опушке"], ["edge", "на краю поселения"]]
 
 func plot_name(id: String, with_place := true) -> String:
-	var title := "Участок " + id.trim_prefix("v1-")
+	var title := Lang.t("Участок ") + id.trim_prefix("v1-")
 	if not with_place:
 		return title
 	var place_name := plot_place(id)
@@ -372,14 +373,14 @@ func plot_place(id: String) -> String:
 	var tags: Array = ui.state.get("v6_plots", {}).get(id, [])
 	for pair: Array in PLOT_PLACES:
 		if pair[0] in tags:
-			return pair[1]
+			return Lang.t(pair[1])
 	# A plain plot near the town hall says so.
 	var hall: Dictionary = panels.building("B01")
 	var at := plot_position(id)
 	if not hall.is_empty() and at != Vector3.INF:
 		var heart := plot_position(str(hall.get("plot", "")))
 		if heart != Vector3.INF and Vector2(at.x - heart.x, at.z - heart.z).length() < 17.0:
-			return "у ратуши"
+			return Lang.t("у ратуши")
 	return ""
 
 func placing_active() -> bool:
@@ -509,9 +510,9 @@ func pick_plot(id: String) -> void:
 		place.show_quote(response.quote.cost, panels.duration(int(response.quote.duration_seconds)), "")
 	else:
 		var reason: Dictionary = response.get("reason", {})
-		var text := str(reason.get("message", response.get("error", "Нет ответа сервера")))
+		var text := str(reason.get("message", response.get("error", Lang.t("Нет ответа сервера"))))
 		if reason.has("resource"):
-			text = "Не хватает: %s" % ui.RESOURCE_NAMES.get(reason.resource, reason.resource)
+			text = Lang.t("Не хватает: %s") % ui.RESOURCE_NAMES.get(reason.resource, reason.resource)
 		place.show_quote(row.get("cost", {}), panels.duration(build_seconds(int(row.get("duration_seconds", 0)))), text)
 
 func quote_ready() -> bool:
@@ -540,7 +541,7 @@ func confirm_build() -> void:
 	var accepted: bool = await ui.command({"kind": "v6", "intent": intent})
 	ui.settle_construction(forecast, accepted)
 	if accepted:
-		ui.message.text = "Строительство началось: %s" % title
+		ui.message.text = Lang.t("Строительство началось: %s") % title
 
 ## The plot list of the type (the inspector's «Участок N» buttons): the fallback to tapping
 ## a plot in the city.

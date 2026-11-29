@@ -4,6 +4,7 @@ extends Control
 ## glowing plot opens a compact floating confirm over it (src/v6_build.gd pick_plot): the
 ## plot, the cost with icons (red where the stock is short), the time and «Построить», which
 ## turns on once the server has quoted the build on that plot.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 
@@ -46,7 +47,7 @@ func make_banner() -> void:
 	banner_info = label(words, "", UiKit.LABEL_FONT, 16, UiKit.IVORY)
 	var list := Button.new()
 	list.name = "PlacementList"
-	list.text = "Списком"
+	list.text = Lang.t("Списком")
 	UiKit.style_button(list, "tertiary", 18)
 	list.custom_minimum_size = Vector2(132, 46)
 	list.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -54,7 +55,7 @@ func make_banner() -> void:
 	row.add_child(list)
 	var cancel := Button.new()
 	cancel.name = "PlacementCancel"
-	cancel.text = "Отмена"
+	cancel.text = Lang.t("Отмена")
 	UiKit.style_button(cancel, "secondary", 18)
 	cancel.custom_minimum_size = Vector2(124, 46)
 	cancel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -137,7 +138,7 @@ func make_bubble() -> void:
 	time_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	go = Button.new()
 	go.name = "PlacementBuild"
-	go.text = "Построить"
+	go.text = Lang.t("Построить")
 	UiKit.style_button(go, "primary", 19)
 	go.custom_minimum_size = Vector2(168, 48)
 	go.pressed.connect(func(): build.confirm_build())
@@ -170,7 +171,7 @@ func label(parent: Node, text: String, font: Font, size: int, colour: Color) -> 
 
 func begin(title: String, count: int) -> void:
 	banner_title.text = title
-	banner_info.text = "Коснитесь светящегося участка · подходит %d" % count
+	banner_info.text = Lang.t("Коснитесь светящегося участка · подходит %d") % count
 	bubble.hide()
 	anchor = Vector3.INF
 	show()
@@ -191,7 +192,7 @@ func show_offer(at: Vector3, price: Dictionary, time_text: String, plot_title: S
 	time_label.text = time_text
 	problem.hide()
 	go.disabled = true
-	go.text = "Расчёт…"
+	go.text = Lang.t("Расчёт…")
 	bubble.show()
 	bubble.size = bubble.get_combined_minimum_size()
 	bubble.pivot_offset = Vector2(0.0, bubble.size.y * 0.5)
@@ -204,7 +205,7 @@ func show_offer(at: Vector3, price: Dictionary, time_text: String, plot_title: S
 func show_quote(price: Dictionary, time_text: String, failure: String) -> void:
 	fill_cost(price)
 	time_label.text = time_text
-	go.text = "Построить"
+	go.text = Lang.t("Построить")
 	go.disabled = not failure.is_empty()
 	problem.text = failure
 	problem.visible = not failure.is_empty()

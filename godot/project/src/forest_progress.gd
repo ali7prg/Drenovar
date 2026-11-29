@@ -3,6 +3,7 @@ extends Control
 ## adventure row appears, with the forest's medallion, «Лес потерянных», «готовим лес · NN %» and a
 ## thin gold line. It shows only when the load has taken longer than SHOW_AFTER_MSEC, never covers the
 ## city's controls (mouse ignored) and fades out once the forest is ready. main.gd feeds `ratio`.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 const SHOW_AFTER_MSEC := 1200
@@ -26,7 +27,7 @@ func _init() -> void:
 	modulate.a = 0.0
 	visible = false
 	size = PLATE_SIZE
-	title_line.add_string("Лес потерянных", UiKit.LABEL_FONT, 16)
+	title_line.add_string(Lang.t("Лес потерянных"), UiKit.LABEL_FONT, 16)
 
 ## Called every frame by main.gd while the forest loads (loading = false once it is ready).
 func update(loading: bool, value: float, delta: float) -> void:
@@ -44,7 +45,7 @@ func update(loading: bool, value: float, delta: float) -> void:
 	visible = modulate.a > 0.01
 	if not loading and not visible:
 		started_msec = -1
-	var text := "готовим лес · %d %%" % int(round(shown_ratio * 100.0))
+	var text := Lang.t("готовим лес · %d %%") % int(round(shown_ratio * 100.0))
 	if text != note_text:
 		note_text = text
 		note_line.clear()

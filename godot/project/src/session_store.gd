@@ -1,4 +1,5 @@
 extends RefCounted
+const Lang = preload("res://src/i18n/loc.gd")
 
 const SESSION_PATH := "user://drenovar-v6-test-session.bin"
 const TOKEN_LENGTH := 129
@@ -96,8 +97,10 @@ static func save_state(token: String, game_state: Dictionary, clock_offset: floa
 	var encryption_key := key(true)
 	if encryption_key.is_empty():
 		return ERR_UNAVAILABLE
+	# 1032: the copy is in the language it was shown in (server texts are translated as they
+	# arrive); a copy of another language is not shown (read_state).
 	var record := JSON.stringify({"owner": token.sha256_text(), "offset": clock_offset,
-		"server": server_id, "savedAt": Time.get_unix_time_from_system(), "state": game_state})
+		"server": server_id, "savedAt": Time.get_unix_time_from_system(), "language": Lang.language, "state": game_state})
 	var temporary := STATE_PATH + ".tmp"
 	var file := FileAccess.open_encrypted(temporary, FileAccess.WRITE, encryption_key)
 	if file == null:
@@ -125,6 +128,8 @@ static func read_state(token: String, server_id := "") -> Dictionary:
 	if record.get("owner", "") != token.sha256_text() or not record.get("state") is Dictionary:
 		return {}
 	if not server_id.is_empty() and record.get("server", "") != server_id:
+		return {}
+	if str(record.get("language", "ru")) != Lang.language:
 		return {}
 	var game_state: Dictionary = record.state
 	if not game_state.has("city") or not game_state.has("world") or not game_state.has("playerId"):

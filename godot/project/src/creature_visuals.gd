@@ -1,4 +1,5 @@
 extends RefCounted
+const Lang = preload("res://src/i18n/loc.gd")
 
 ## creatures-v2 visual binding (see godot/art/creatures-v2/README.md).
 ##
@@ -55,7 +56,7 @@ static func set_enabled(on: bool) -> void:
 
 static func registry() -> Dictionary:
 	if _registry.is_empty() and FileAccess.file_exists(REGISTRY):
-		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(REGISTRY))
+		var parsed: Variant = JSON.parse_string(Lang.localize_json(FileAccess.get_file_as_string(REGISTRY)))
 		if parsed is Dictionary:
 			_registry = parsed
 	return _registry

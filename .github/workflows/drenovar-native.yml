@@ -15,6 +15,10 @@ concurrency:
 
 env:
   GODOT_VERSION: 4.6.3
+  # Build 1032: the game opens in English by default; the regression suites check the Russian
+  # captions they were written against, so they run with the Russian language (src/i18n/loc.gd).
+  # qa_lang_1032.gd checks the English game separately.
+  DRENOVAR_LANGUAGE: ru
 
 jobs:
   headless-qa:

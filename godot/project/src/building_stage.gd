@@ -25,6 +25,7 @@ extends Control
 ##   finger turning the pair and its ease back. Then it holds its last picture
 ##   (UPDATE_DISABLED) and the idle window costs no 3D work. The new-parts glow is steady in
 ##   3D; its breathing is a 2D light over the «После» building (one additive quad).
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 const NEW_PARTS := preload("res://src/building_new_parts.gdshader")
@@ -654,15 +655,15 @@ func setup(game_data: Dictionary, v6_type: String, current: int, final_level := 
 			scales[side] = float(visual[1])
 			request(paths[side])
 		var roman: String = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"][level - 1]
-		captions[side] = ("Сейчас · ур. " if side == 0 else "После · ур. ") + roman
+		captions[side] = (Lang.t("Сейчас · ур. ") if side == 0 else Lang.t("После · ур. ")) + roman
 		# The empty tile (baked with this view's framing; the card art is framed closer).
 		placeholders[side] = card_art("tile")
 	if levels[0] == 0 and levels[1] == 1:
-		captions[1] = "Будет построено · ур. I"
+		captions[1] = Lang.t("Будет построено · ур. I")
 	if levels[1] == 0 and not soon:
-		captions[0] = "Окончательный уровень · ур. XI"
+		captions[0] = Lang.t("Окончательный уровень · ур. XI")
 	if soon:
-		captions[1] = "После · скоро"
+		captions[1] = Lang.t("После · скоро")
 	# The tiles' arithmetic starts now, on a worker: the live view is built a frame later.
 	for side: int in sides():
 		request_tile(tile_seed(side))
@@ -867,7 +868,7 @@ func _draw() -> void:
 		words.draw(get_canvas_item(), at, UiKit.GOLD if side == 1 else UiKit.IVORY)
 		if side == 1 and fresh_model():
 			# «Новый облик»: a red enamel ribbon with gold letters over the «После» caption.
-			var note := UiKit.KitText.line("Новый облик", UiKit.LABEL_FONT, 16)
+			var note := UiKit.KitText.line(Lang.t("Новый облик"), UiKit.LABEL_FONT, 16)
 			var ribbon := Rect2(roundf(centre_x - note.get_size().x * 0.5 - 16.0), plate.position.y - 30.0, note.get_size().x + 32.0, 26.0)
 			draw_style_box(UiKit.flat(Color("#8e2a1e"), Color("#e9c779"), 5, Vector2.ZERO, 2), ribbon)
 			note.draw(get_canvas_item(), Vector2(ribbon.position.x + 16.0, ribbon.position.y + roundf((26.0 - note.get_size().y) * 0.5)), UiKit.GOLD)
@@ -950,12 +951,12 @@ func draw_soon(slot: Rect2) -> void:
 	# «Скоро» on the carved oak band across the card, just under the window.
 	var band := Rect2(card.position.x, window.end.y + 4.0, card.size.x, 42.0)
 	draw_style_box(soon_style("band"), band)
-	var word := UiKit.KitText.line("Скоро", UiKit.TITLE_FONT, 26)
+	var word := UiKit.KitText.line(Lang.t("Скоро"), UiKit.TITLE_FONT, 26)
 	var word_at := Vector2(roundf(band.get_center().x - word.get_size().x * 0.5), band.position.y + roundf((band.size.y - word.get_size().y) * 0.5) - 1.0)
 	word.draw_outline(canvas, word_at, 5, UiKit.SHADE)
 	word.draw(canvas, word_at, UiKit.GOLD)
 	# One line in ink, centred in the parchment under the band.
-	var text := "Уровень %s готовится" % ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"][clampi(levels[0], 1, 10)]
+	var text := Lang.t("Уровень %s готовится") % ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"][clampi(levels[0], 1, 10)]
 	var room := card.size.x - 28.0
 	var line := UiKit.KitText.line(text, UiKit.LABEL_FONT, 17)
 	for font_size in [16, 15, 14, 13]:

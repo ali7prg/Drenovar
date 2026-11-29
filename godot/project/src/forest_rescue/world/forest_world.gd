@@ -54,6 +54,9 @@ var layout: Dictionary = {}
 var canopy: Node3D
 var fog: Node3D
 var landmarks: Node3D
+## Pool tasks of the build still running (1032): the world waits for them when it leaves the tree
+## (a language switch reloads the scene, maybe while the forest is still being built).
+var _tasks: Array[int] = []
 var water: Node3D                         # ForestWater (lake, waterfall + pond, marsh pools)
 var quarry: Node3D                        # ForestQuarry (pass 4: limestone terraces + timber crane)
 var paths: MeshInstance3D
@@ -149,9 +152,11 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 					set.add(mask)
 				loaded.masks = set
 		var data_task := WorkerThreadPool.add_task(load_data, true, "forest data")
+		_tasks.append(data_task)
 		while not WorkerThreadPool.is_task_completed(data_task):
 			await get_tree().process_frame
 		WorkerThreadPool.wait_for_task_completion(data_task)
+		_tasks.erase(data_task)
 		atlas = loaded.atlas
 		layout = loaded.layout
 		_cache.atlas = atlas
@@ -174,9 +179,11 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	add_child(landmarks)
 	# 1022 (iPhone entry): the placement search is pure array work: a worker thread, not one long frame.
 	var plan_task := WorkerThreadPool.add_task(landmarks.plan.bind(atlas, masks, func(x: float, z: float) -> float: return ForestTerrain.base_height(x, z)), true, "forest landmarks plan")
+	_tasks.append(plan_task)
 	while not WorkerThreadPool.is_task_completed(plan_task):
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(plan_task)
+	_tasks.erase(plan_task)
 	var t := Time.get_ticks_usec()
 	var key := "terrain_v%d_%s" % [ForestTerrain.TERRAIN_VERSION, atlas.atlas_id]
 	terrain = _cache.get(key)
@@ -191,26 +198,32 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 		setup_stage = "terrain.shadows+tiles"
 		var shadows := []
 		var shadow_task := WorkerThreadPool.add_task(func() -> void: shadows.append(_crown_shadows()), true, "forest crown shadows")
+		_tasks.append(shadow_task)
 		while not WorkerThreadPool.is_task_completed(shadow_task):
 			await get_tree().process_frame
 		WorkerThreadPool.wait_for_task_completion(shadow_task)
+		_tasks.erase(shadow_task)
 		terrain.crown_shadows = shadows[0]
 		var source_arrays: Array = []
 		for part: MeshInstance3D in ground_meshes:
 			source_arrays.append(part.mesh.surface_get_arrays(0))
 		# 1022 (iPhone entry): the tile scan is pure array work, on a worker thread.
 		var tiles_task := WorkerThreadPool.add_task(terrain.read_tiles.bind(source_arrays), true, "forest terrain tiles")
+		_tasks.append(tiles_task)
 		while not WorkerThreadPool.is_task_completed(tiles_task):
 			await get_tree().process_frame
 		WorkerThreadPool.wait_for_task_completion(tiles_task)
+		_tasks.erase(tiles_task)
 		await get_tree().process_frame
 		# iPhone entry: the bake (pure array work, ~1-4 s) runs on a worker thread while the city keeps
 		# animating; nothing reads `terrain` before it is cached below
 		setup_stage = "terrain.bake (thread)"
 		var bake_task := WorkerThreadPool.add_task(terrain.bake, true, "forest terrain bake")
+		_tasks.append(bake_task)
 		while not WorkerThreadPool.is_task_completed(bake_task):
 			await get_tree().process_frame
 		WorkerThreadPool.wait_for_task_completion(bake_task)
+		_tasks.erase(bake_task)
 		_cache[key] = terrain
 		_cache.tiles = {}
 	setup_ms.terrain = (Time.get_ticks_usec() - t) / 1000.0
@@ -310,9 +323,11 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	var fog_ground := func(x: float, z: float) -> float: return terrain.ground_height(x, z)
 	# 1022 (iPhone entry): the fog's grid, height map and billows are computed off the main thread.
 	var fog_task := WorkerThreadPool.add_task(ForestFog.prepare_build.bind(fog_ground), true, "forest fog prepare")
+	_tasks.append(fog_task)
 	while not WorkerThreadPool.is_task_completed(fog_task):
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(fog_task)
+	_tasks.erase(fog_task)
 	fog.build(fog_ground, light)
 	await get_tree().process_frame
 	fog.reveal_finished.connect(func() -> void: fog_reveal_finished.emit(fog_revision))
@@ -1721,3 +1736,10 @@ func layout_info() -> Dictionary:
 	return {"layoutId": layout.get("layoutId", ""), "layoutVersion": layout.get("layoutVersion", 0),
 		"seed": layout.get("seed", 0), "remapStats": layout.get("remapStats", {}), "apiVersion": API_VERSION,
 		"flag": ForestFlags.FLAG_ID, "flagVersion": ForestFlags.FLAG_VERSION}
+
+## A scene reload or the app's exit while the forest is still being built: the build's pool tasks read
+## the atlas, the masks and the landmarks node, so they finish before any of it is freed.
+func _exit_tree() -> void:
+	for task in _tasks:
+		WorkerThreadPool.wait_for_task_completion(task)
+	_tasks.clear()

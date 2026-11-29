@@ -19,6 +19,7 @@ extends Control
 ## The same camera, framing rule and three-point light bake the card portraits
 ## (tools/bake_unit_portraits.gd), which also measures each unit's posed silhouette, weapons
 ## included (assets/ui/units/framing.json): skinned meshes only report their rest pose.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 const WarriorVisual = preload("res://src/warrior_visual.gd")
@@ -602,7 +603,7 @@ func build_plate() -> void:
 	plate.badge = UiKit.tex("kit_badge")
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(plate)
-	info = UiKit.info_chip("Подробнее о войске")
+	info = UiKit.info_chip(Lang.t("Подробнее о войске"))
 	info.name = "UnitInfo"
 	info.pressed.connect(func(): info_pressed.emit())
 	add_child(info)

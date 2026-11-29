@@ -41,6 +41,7 @@ SIDES = ["Front_L", "Front_R", "Hind_L", "Hind_R"]
 LOOPED_REF = "rest"       # cycles step about the symmetric bind stance
 STAND_REF = "idle0"       # clips that start and end standing keep the modelled stance
 SKIP = {"death", "rest"}  # lying clips: rerig.py ground_clips / unsplay
+MAX_DIP = 0.06            # the body may sink this much (m, scale 1) where a planted paw is out of reach
 
 
 def unit(v):
@@ -146,18 +147,55 @@ class Fixer:
         self.old_rest = self.old.sk.world
         self.new_rest = sk.world
 
+    def old_paw_low(self, clip, Wo, side):
+        """Lowest skinned point of the old rig's paw (Foot/Toe and the lower leg) per frame of the clip."""
+        key = (clip, side)
+        cache = getattr(self, "_old_low", {})
+        if key in cache:
+            return cache[key]
+        old = self.old
+        bones = [old.sk.index[b + side] for b in ("LowerLeg_", "Foot_", "Toe_")]
+        m = old.meshes[0]
+        idx = np.nonzero(np.isin(m["dom"], bones))[0]
+        V = m["V"][idx]
+        Ph = np.concatenate([V, np.ones((len(V), 1))], 1)
+        out = []
+        for W in Wo:
+            M = W @ old.ibm
+            acc = np.zeros((len(V), 3))
+            for k in range(4):
+                acc += m["W"][idx, k:k + 1] * np.einsum("nij,nj->ni", M[m["J"][idx, k]], Ph)[:, :3]
+            out.append(acc[:, 1].min())
+        cache[key] = np.array(out)
+        self._old_low = cache
+        return cache[key]
+
     # ------------------------------------------------------------------ old paw paths
     def old_frames(self, clip, times):
         a = self.old.anims[clip]
         return [self.old.sk.fk(*self.old.local(a, t)) for t in times]
 
-    def offsets(self, ref):
-        """Model-space shift old -> new paw (toe joint) per leg, and the reference world rotations."""
+    def offsets(self, ref, clip=None):
+        """Model-space shift old -> new paw (toe joint) per leg, and the reference world rotations.
+
+        Cycles (LOOPED_REF) step about the hips; a standing clip is moved so that its own first frame
+        stands where the sculpt stands (every standing clip starts from the stance idle shows)."""
         out = {}
-        Wref = self.old_rest if ref == LOOPED_REF else self.old_idle0
+        if ref == LOOPED_REF:
+            Wref = self.old_rest
+        else:
+            a0 = self.old.anims[clip]
+            Wref = self.old.sk.fk(*self.old.local(a0, 0.0))
         for side, ch in self.chains.items():
-            to = ch[3]
-            d = self.new_rest[to][:3, 3] - Wref[to][:3, 3]
+            up, to = ch[0], ch[3]
+            if ref == LOOPED_REF:
+                # walking track: where the old paw stepped relative to its own hip, under the new hip; the
+                # track width of the new paws as sculpted (mean of left and right below)
+                d = self.new_rest[up][:3, 3] - Wref[up][:3, 3]
+                d[1] = self.new_rest[to][1, 3] - Wref[to][1, 3]
+                d[2] = self.new_rest[to][2, 3] - Wref[to][2, 3]
+            else:
+                d = self.new_rest[to][:3, 3] - Wref[to][:3, 3]
             out[side] = d
         if ref == LOOPED_REF:
             # left/right mirror images (the bind stances are symmetric; keep the result symmetric)
@@ -180,7 +218,7 @@ class Fixer:
         L = float(times[-1])
         ctl = Controller(row, loop)
         ref = LOOPED_REF if loop and ctl.speed > 0 else STAND_REF
-        off, Wref = self.offsets(ref)
+        off, Wref = self.offsets(ref, clip)
         # body pose of the new clip; leg chains to be replaced
         TR = [new.local(a, t) for t in times]
         Wo = self.old_frames(clip, times)
@@ -190,31 +228,44 @@ class Fixer:
         reps = 3 if loop else 1
         for side, ch in self.chains.items():
             up, lo, ft, to = ch
-            # old paw path in the controller's world frame, moved onto the new leg
-            P = []
-            for k in range(reps * (n - 1) + 1 if loop else n):
-                rep, j = divmod(k, n - 1) if loop else (0, k)
-                if loop and j == 0 and k > 0 and rep > 0:
-                    pass
-                t = times[j] + (rep - 1) * L if loop else times[j]
-                p = Wo[j][to][:3, 3] + off[side]
-                P.append(ctl.to_world(t, p) if not loop else ctl.to_world(times[j], p) + np.array([ctl.speed * (rep - 1) * L, 0, 0]))
-            P = np.array(P)
-            tt = np.array([times[k % (n - 1)] + (k // (n - 1) - 1) * L for k in range(len(P))]) if loop else times.copy()
-            # stance: low and (nearly) still in the world frame
-            y = P[:, 1]
-            low = np.percentile(y, 5)
-            dt = np.gradient(tt)
-            v = np.linalg.norm(np.gradient(P[:, [0, 2]], axis=0), axis=1) / np.maximum(dt, 1e-6)
-            vlim = max(0.45, 0.22 * ctl.speed)
-            stance = (y < low + 0.03) & (v < vlim)
-            # close one-frame gaps, drop one-frame stances
-            for i in range(1, len(stance) - 1):
-                if not stance[i] and stance[i - 1] and stance[i + 1]:
-                    stance[i] = True
-            for i in range(1, len(stance) - 1):
-                if stance[i] and not stance[i - 1] and not stance[i + 1]:
-                    stance[i] = False
+            # old paw path in the controller's world frame, moved onto the new leg; loops are tiled over
+            # three cycles on one continuous clock (tt from -L to 2L) so a stance across the seam is whole
+            if loop:
+                K = 3 * (n - 1) + 1
+                jj = [k % (n - 1) for k in range(K)]
+                tt = np.array([times[j] + (k // (n - 1) - 1) * L for k, j in enumerate(jj)])
+                mid0 = n - 1
+            else:
+                K = n
+                jj = list(range(n))
+                tt = times.copy()
+                mid0 = 0
+            P = np.array([ctl.to_world(tt[k] if loop else times[jj[k]], Wo[jj[k]][to][:3, 3] + off[side]) for k in range(K)])
+            # stance: where the OLD paw itself (its skinned sole) stands on the ground
+            olow = self.old_paw_low(clip, Wo, side)
+            y = np.array([olow[jj[k]] for k in range(K)])
+            dtt = np.gradient(tt)
+            vx = np.linalg.norm(np.gradient(P[:, [0, 2]], axis=0), axis=1) / np.maximum(dtt, 1e-6)
+            stance = (y < float(olow.min()) + 0.07) & (vx < max(0.45, 0.4 * ctl.speed))
+            # swing clearance of this paw: the old arc's own lift (paw sole), at least 5 cm, at most 12
+            self._lift = getattr(self, "_lift", {})
+            self._lift[(clip, side)] = float(np.clip(np.percentile(olow, 95) - olow.min(), 0.05, 0.12)) * 0.7
+            # close gaps of up to two frames, drop stances of one or two frames
+            for gap in (1, 2):
+                for i in range(1, len(stance) - gap):
+                    if not stance[i] and stance[i - 1] and stance[i:i + gap].sum() == 0 and stance[i + gap]:
+                        stance[i:i + gap] = True
+            i = 0
+            while i < len(stance):
+                if stance[i]:
+                    j = i
+                    while j + 1 < len(stance) and stance[j + 1]:
+                        j += 1
+                    if j - i < 2 and 0 < i and j < len(stance) - 1:
+                        stance[i:j + 1] = False
+                    i = j + 1
+                else:
+                    i += 1
             # intervals
             ivs = []
             i = 0
@@ -253,11 +304,8 @@ class Fixer:
             for (i, j, _) in anchors:
                 planted[i:j + 1] = True
             # back to the clip's own frames, model space
-            if loop:
-                sel = list(range(n - 1, 2 * (n - 1) + 1))
-            else:
-                sel = list(range(n))
-            tgt = np.array([ctl.to_model(times[q], target[k] - (np.array([ctl.speed * L, 0, 0]) if loop else 0)) for q, k in enumerate(sel)])
+            sel = list(range(mid0, mid0 + n))
+            tgt = np.array([ctl.to_model(tt[k] if loop else times[q], target[k]) for q, k in enumerate(sel)])
             pl = planted[sel]
             # orientation of the paw: old world rotation delta onto the new rest; frozen (in the world) while planted
             Gw = []
@@ -282,7 +330,20 @@ class Fixer:
             self._targets[(clip, side)] = (tgt, pl, Gw, Fw)
         # ---------------------------------------------------------- solve, measure, correct
         dy = {side: np.zeros(n) for side in self.chains}
-        for it in range(4):
+        best = (1e9, None, None)
+        pelvis = sk.index.get("Pelvis")
+        drop = np.zeros(n)
+        TR0 = [(t.copy(), r.copy()) for t, r in TR]
+        for it in range(10):
+            if pelvis is not None:
+                for q in range(n):
+                    T = TR0[q][0].copy()
+                    Wp = sk.fk(TR0[q][0], TR0[q][1])
+                    par = sk.parent[pelvis]
+                    Rp = Wp[par][:3, :3] if par >= 0 else sk.base[pelvis][:3, :3]
+                    T[pelvis] = T[pelvis] + Rp.T @ np.array([0.0, -drop[q], 0.0])
+                    TR[q] = (T, TR0[q][1])
+            need = np.zeros(n)
             for q in range(n):
                 T = TR[q][0]
                 R = TR[q][1].copy()
@@ -290,47 +351,67 @@ class Fixer:
                     tgt, pl, Gw, Fw = self._targets[(clip, side)]
                     goal = tgt[q] + np.array([0, dy[side][q], 0])
                     R = self.solve_leg(T, R, ch, goal, Fw[q], Gw[q])
+                    if pl[q]:
+                        Wq = sk.fk(T, R)
+                        miss = Wq[ch[3]][:3, 3] - goal
+                        if np.linalg.norm(miss) > 0.01:
+                            need[q] = max(need[q], float(miss[1]))
+                            if drop[q] >= MAX_DIP - 1e-3 and it >= 3:
+                                # still out of reach with the body as low as it goes: the paw leaves the
+                                # ground this frame (the end of its step comes a frame early)
+                                pl[q] = False
                 out_R[q] = R
             # measure the skinned paws
             worst = {}
             for side in self.chains:
                 tgt, pl, Gw, Fw = self._targets[(clip, side)]
                 low = self.paw_low(TR, out_R, side)
-                corr = np.zeros(n)
+                lift = self._lift[(clip, side)]
+                new_dy = dy[side].copy()
                 for q in range(n):
                     if pl[q]:
-                        corr[q] = -low[q] + 0.002
-                    elif low[q] < 0.004:
-                        corr[q] = 0.004 - low[q]
-                # planted runs share one correction (the paw must not slide vertically either)
-                q = 0
-                while q < n:
+                        new_dy[q] = dy[side][q] + (0.002 - low[q]) * (0.9 if it < 6 else 0.6)
+                for q in range(n):
                     if pl[q]:
-                        r = q
-                        while r + 1 < n and pl[r + 1]:
-                            r += 1
-                        corr[q:r + 1] = np.max(corr[q:r + 1]) if np.max(corr[q:r + 1]) > 0 else np.mean(corr[q:r + 1])
-                        q = r + 1
+                        continue
+                    # swing: carried between the neighbouring footfalls' offsets, and at least the arc's clearance
+                    rng = range(n - 1) if loop else range(n)
+                    m = n - 1 if loop else n
+                    prev = next(((q - d) % m for d in range(1, m) if (q - d >= 0 or loop) and pl[(q - d) % m]), None)
+                    nxt = next(((q + d) % m for d in range(1, m) if (q + d < m or loop) and pl[(q + d) % m]), None)
+                    if prev is not None and nxt is not None:
+                        d0 = (q - prev) % m
+                        d1 = (nxt - q) % m
+                        sfrac = d0 / max(d0 + d1, 1)
+                        base = new_dy[prev] * (1 - sfrac) + new_dy[nxt] * sfrac
                     else:
-                        q += 1
-                # swing frames next to a planted run take its correction, fading out
-                c2 = corr.copy()
-                for q in range(n):
-                    if not pl[q]:
-                        prev = next((r for r in range(q, -1, -1) if pl[r]), None)
-                        nxt = next((r for r in range(q, n) if pl[r]), None)
-                        a_ = corr[prev] if prev is not None else 0.0
-                        b_ = corr[nxt] if nxt is not None else 0.0
-                        if prev is not None and nxt is not None:
-                            s = (q - prev) / max(nxt - prev, 1)
-                            base = a_ * (1 - s) + b_ * s
-                        else:
-                            base = a_ if prev is not None else b_
-                        c2[q] = max(base, base + corr[q]) if corr[q] > 0 else base
-                dy[side] += c2
-                worst[side] = float(low.min())
+                        base = new_dy[prev] if prev is not None else (new_dy[nxt] if nxt is not None else dy[side][q])
+                        sfrac = 0.5
+                    predicted = low[q] + (base - dy[side][q])
+                    req = 0.004 + lift * np.sin(np.pi * np.clip(sfrac, 0, 1))
+                    new_dy[q] = base + max(0.0, req - predicted)
+                if loop:
+                    new_dy[-1] = new_dy[0]
+                dy[side] = new_dy
+                pen = max(0.0, -float(low.min()))
+                hover = float(np.max(np.abs(low[pl]))) if pl.any() else 0.0
+                worst[side] = (float(low.min()), pen, hover)
+            # out of reach while planted: lower the body there (a short dip of the pelvis, eased in and out)
+            if need.max() > 0.002 and it < 5:
+                k = np.convolve(np.pad(need, 3, mode="wrap" if loop else "edge"), np.ones(7) / 7, mode="valid")
+                k = np.maximum(k, need * 0.8)
+                drop = np.minimum(drop + k, MAX_DIP)
+            score = sum(v[1] + v[2] for v in worst.values())
+            if score < best[0]:
+                best = (score, [r.copy() for r in out_R], {k: v for k, v in worst.items()}, [t.copy() for t, _ in TR], drop.copy())
+            worst = {k: v[0] for k, v in worst.items()}
             if verbose:
                 print("  %s iter %d lowest paw %s" % (clip, it, " ".join("%s %+.3f" % (s[:1] + s[-1], v) for s, v in worst.items())))
+        out_R = best[1]
+        self.result_T = getattr(self, "result_T", {})
+        self.result_T[clip] = best[3]
+        report["pelvis_drop_max_m"] = round(float(best[4].max()), 3) if pelvis is not None else 0.0
+        report["contact"] = {k: {"lowest_m": round(v[0], 4), "penetration_m": round(v[1], 4), "planted_off_floor_m": round(v[2], 4)} for k, v in best[2].items()}
         if loop:
             out_R[-1] = out_R[0].copy()
         self.result = getattr(self, "result", {})
@@ -426,13 +507,19 @@ class Fixer:
                 if len(gl.acc(s["input"])) == len(times):
                     any_in = s["input"]
                     break
+            tracks = []
             for b in bones:
                 q = np.array([out_R[k][b] for k in range(len(times))], np.float64)
                 for k in range(1, len(q)):
                     if q[k] @ q[k - 1] < 0:
                         q[k] = -q[k]
-                q = (q / np.linalg.norm(q, axis=1, keepdims=True)).astype(np.float32)
-                chan = next((c for c in a["channels"] if c["target"]["node"] == node_of[b] and c["target"]["path"] == "rotation"), None)
+                tracks.append((b, "rotation", (q / np.linalg.norm(q, axis=1, keepdims=True)).astype(np.float32)))
+            pel = sk.index.get("Pelvis")
+            if pel is not None and clip in getattr(self, "result_T", {}):
+                tr = np.array([self.result_T[clip][k][pel] for k in range(len(times))], np.float32)
+                tracks.append((pel, "translation", tr))
+            for b, path_, q in tracks:
+                chan = next((c for c in a["channels"] if c["target"]["node"] == node_of[b] and c["target"]["path"] == path_), None)
                 if chan is not None:
                     s = a["samplers"][chan["sampler"]]
                     acc = g["accessors"][s["output"]]
@@ -446,7 +533,7 @@ class Fixer:
                     blob.append(0)
                 g["bufferViews"].append({"buffer": 0, "byteOffset": len(blob), "byteLength": q.nbytes})
                 blob += q.tobytes()
-                g["accessors"].append({"bufferView": len(g["bufferViews"]) - 1, "componentType": 5126, "count": len(q), "type": "VEC4"})
+                g["accessors"].append({"bufferView": len(g["bufferViews"]) - 1, "componentType": 5126, "count": len(q), "type": "VEC4" if q.shape[1] == 4 else "VEC3"})
                 out_acc = len(g["accessors"]) - 1
                 if chan is not None:
                     s = a["samplers"][chan["sampler"]]
@@ -454,7 +541,7 @@ class Fixer:
                     s["input"] = any_in
                 else:
                     a["samplers"].append({"input": any_in, "output": out_acc, "interpolation": "LINEAR"})
-                    a["channels"].append({"sampler": len(a["samplers"]) - 1, "target": {"node": node_of[b], "path": "rotation"}})
+                    a["channels"].append({"sampler": len(a["samplers"]) - 1, "target": {"node": node_of[b], "path": path_}})
         g["buffers"][0]["byteLength"] = len(blob)
         uri = g["buffers"][0]["uri"]
         open(os.path.join(os.path.dirname(path), uri), "wb").write(bytes(blob))

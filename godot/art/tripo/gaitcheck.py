@@ -115,35 +115,55 @@ def leg_vertex_sets(rig):
     return sets
 
 
-def measure(rig, clip, speed=0.0, contact_h=0.03):
+def measure(rig, clip, speed=0.0, contact_h=0.012, ctl=None):
+    """Per leg and LOD: lowest point, and the slide of the contact point while the paw stands.
+
+    A paw stands while its lowest point is within contact_h of the floor. Over each such stance the
+    contact vertex (the lowest one at mid-stance) is followed in the world frame (the clip's in-place
+    pose carried by the controller: speed_mps along +X, or the manifest's motion curves via ctl), and the
+    slide is its largest horizontal travel. Also counted: how many (leg, frame) pairs were measured."""
     a = rig.anims[clip]
     times = rig.times(a)
     sets = leg_vertex_sets(rig)
     rows = []
+    legpos = []   # per frame: {mesh index: {leg: (n,3) positions}}
     for t in times:
         T, R = rig.local(a, t)
         W = rig.sk.fk(T, R)
         P = rig.skin(W)
         row = {"t": float(t), "lod": {}}
+        lp = {}
         for mi, m in enumerate(rig.meshes):
             Q = P[mi]
+            if ctl is not None:
+                Q = np.array([ctl.to_world(float(t), q) for q in Q]) if False else Q
             k = int(np.argmin(Q[:, 1]))
             lod = row["lod"].setdefault(m["lod"], {"min": 1e9, "bone": "", "legs": {}})
             if Q[k, 1] < lod["min"]:
                 lod["min"] = float(Q[k, 1])
                 lod["bone"] = rig.sk.names[m["dom"][k]]
+            lp[mi] = {}
             for leg, idx in sets[mi].items():
                 if len(idx) == 0:
                     continue
                 y = Q[idx, 1]
                 j = int(np.argmin(y))
+                lp[mi][leg] = Q[idx]
                 cur = lod["legs"].get(leg)
                 if cur is None or y[j] < cur["y"]:
                     lod["legs"][leg] = {"y": float(y[j]), "x": float(Q[idx[j], 0]), "z": float(Q[idx[j], 2]),
-                                        "bone": rig.sk.names[m["dom"][idx[j]]], "vid": int(idx[j]), "mesh": mi}
+                                        "bone": rig.sk.names[m["dom"][idx[j]]], "vid": int(j), "mesh": mi}
         rows.append(row)
-    # slide during stance: frames where the leg's low point is within contact_h of the floor (and of its
-    # own lowest), the same sole vertex followed in the world frame (x + speed * t)
+        legpos.append(lp)
+    loop = len(times) > 2
+    n = len(rows) - 1 if loop else len(rows)
+    L = rows[-1]["t"]
+
+    def world(q, p):
+        t = rows[q]["t"]
+        if ctl is not None:
+            return ctl.to_world(t, p)
+        return p + np.array([speed * t, 0.0, 0.0])
     out = {"clip": clip, "frames": len(rows), "lod": {}}
     for lod in sorted({m["lod"] for m in rig.meshes}):
         mins = [r["lod"][lod]["min"] for r in rows]
@@ -154,19 +174,14 @@ def measure(rig, clip, speed=0.0, contact_h=0.03):
             if any(y is None for y in ys):
                 continue
             ys = np.array(ys)
-            stance = ys < min(ys.min(), 0.0) + contact_h
-            xs = np.array([r["lod"][lod]["legs"][leg]["x"] + speed * r["t"] for r in rows])
-            zs = np.array([r["lod"][lod]["legs"][leg]["z"] for r in rows])
-            slide = 0.0
-            # stance runs (cyclic over the loop: the last key repeats the first) and the drift of the
-            # leg's low point over each run in the world frame (x + speed * t, unwrapped over the seam)
-            n = len(ys) - 1 if len(ys) > 2 else len(ys)
-            L = rows[-1]["t"]
-            if stance[:n].all():
+            mi = rows[0]["lod"][lod]["legs"][leg]["mesh"]
+            stance = ys[:n] < contact_h
+            runs = []
+            if stance.all():
                 runs = [list(range(n))]
-            else:
-                s0 = int(np.argmin(stance[:n]))  # a swing frame: start the scan there
-                runs, cur = [], []
+            elif stance.any():
+                s0 = int(np.argmin(stance))
+                cur = []
                 for j in range(1, n + 1):
                     i = (s0 + j) % n
                     if stance[i]:
@@ -176,19 +191,26 @@ def measure(rig, clip, speed=0.0, contact_h=0.03):
                         cur = []
                 if cur:
                     runs.append(cur)
+            slide = 0.0
+            measured = 0
             for run in runs:
                 if len(run) < 2:
                     continue
-                wx = []
-                off = 0.0
-                for p, q in zip([run[0]] + run, run):
-                    if q < p:
-                        off += speed * L
-                    wx.append(xs[q] + off)
-                d = float(np.hypot(np.ptp(wx), np.ptp(zs[run])))
-                slide = max(slide, d)
+                mid = run[len(run) // 2]
+                vid = int(np.argmin(legpos[mid][mi][leg][:, 1]))
+                pts = []
+                wrap = 0.0
+                for p_, q in zip([run[0]] + run, run):
+                    if q < p_ and ctl is None:
+                        wrap += speed * L
+                    pts.append(world(q, legpos[q][mi][leg][vid]) + np.array([wrap, 0.0, 0.0]))
+                pts = np.array(pts)
+                d = np.max(np.linalg.norm(pts[:, [0, 2]] - pts[len(pts) // 2, [0, 2]], axis=1)) * 2
+                slide = max(slide, float(d))
+                measured += len(run)
             res["legs"][leg] = {"min": float(ys.min()), "max": float(ys.max()), "stance_frames": int(stance.sum()),
-                                "slide": slide, "low_bone": rows[int(np.argmin(ys))]["lod"][lod]["legs"][leg]["bone"],
+                                "slide": slide, "measured_pairs": measured,
+                                "low_bone": rows[int(np.argmin(ys))]["lod"][lod]["legs"][leg]["bone"],
                                 "low_t": rows[int(np.argmin(ys))]["t"]}
         out["lod"][lod] = res
     return out, rows
@@ -211,7 +233,7 @@ def main():
         for lod, r in res["lod"].items():
             print("%s %s LOD%d min %.3f max %.3f (low part %s at %.2f s)" % (man.get("species", ""), c, lod, r["min"], r["max"], r["min_bone"], r["min_t"]))
             for leg, lr in sorted(r["legs"].items()):
-                print("   %-8s low %+.3f high %+.3f  stance %2d fr  slide %.3f  (%s at %.2f)" % (leg, lr["min"], lr["max"], lr["stance_frames"], lr["slide"], lr["low_bone"], lr["low_t"]))
+                print("   %-8s low %+.3f high %+.3f  stance %2d fr  slide %.3f%s  (%s at %.2f)" % (leg, lr["min"], lr["max"], lr["stance_frames"], lr["slide"], "" if lr["measured_pairs"] else " NOT MEASURED", lr["low_bone"], lr["low_t"]))
         if "--frames" in flags:
             for r in rows:
                 print("  t=%.3f " % r["t"] + " ".join("L%d %.3f %s" % (k, v["min"], v["bone"]) for k, v in r["lod"].items()))

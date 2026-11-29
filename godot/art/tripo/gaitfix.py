@@ -76,6 +76,51 @@ def yaw_mat(a):
     return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
 
 
+def min_jerk(u):
+    u = min(max(u, 0.0), 1.0)
+    return u * u * u * (10 - 15 * u + 6 * u * u)
+
+
+def bump(u):
+    """0 with zero slope at both ends, 1 in the middle."""
+    u = min(max(u, 0.0), 1.0)
+    return 16.0 * u * u * (1 - u) * (1 - u)
+
+
+FLEX = {"start": 0.05, "span": 0.9, "paw": 0.25, "meta": 0.4}
+LIFT_PEAK = 0.45
+CLEAR = {"base": 0.006, "mid": 0.03}      # a step's clearance: base + mid x its lift profile (m, scale 1)
+HOOF_FLEX = {"paw": 0.1, "meta": 0.2}     # a hoof hardly curls in the air
+CYCLE_CLIPS = None   # loops whose swing is built (min-jerk + one lift); None: every walking loop
+SWING_HEEL = True    # the heel is also lifted in the air when it would touch the floor
+
+
+def flex_window(u):
+    return bump((u - FLEX["start"]) / FLEX["span"])
+
+
+def lift_profile(u):
+    """The step's rise: 0 with zero slope at lift-off and footfall, highest at 40 % of the swing (a paw
+    leaves the ground quicker than it comes down to it)."""
+    u = min(max(u, 0.0), 1.0)
+    # u^a (1-u)^b with its peak at LIFT_PEAK (a = 2), normalised to 1 there
+    b = 2.0 * (1.0 - LIFT_PEAK) / LIFT_PEAK
+    return (u ** 2 * (1 - u) ** b) / (LIFT_PEAK ** 2 * (1 - LIFT_PEAK) ** b)
+
+
+def qslerp(a, b, t):
+    a = a / np.linalg.norm(a)
+    b = b / np.linalg.norm(b)
+    if a @ b < 0:
+        b = -b
+    d = float(np.clip(a @ b, -1, 1))
+    if d > 0.9995:
+        q = a + (b - a) * t
+        return q / np.linalg.norm(q)
+    th = np.arccos(d)
+    return (np.sin((1 - t) * th) * a + np.sin(t * th) * b) / np.sin(th)
+
+
 def smooth(x):
     x = np.clip(x, 0, 1)
     return x * x * (3 - 2 * x)
@@ -221,6 +266,7 @@ class Fixer:
         ctl = Controller(row, loop)
         ref = LOOPED_REF if loop and ctl.speed > 0 else STAND_REF
         off, Wref = self.offsets(ref, clip)
+        self._cycle = ref == LOOPED_REF and (CYCLE_CLIPS is None or clip in CYCLE_CLIPS)
         # body pose of the new clip; leg chains to be replaced
         TR = [new.local(a, t) for t in times]
         Wo = self.old_frames(clip, times)
@@ -295,9 +341,22 @@ class Fixer:
                 anchor[1] = self.new_rest[to][1, 3]  # the toe joint's height when the paw stands flat
                 target[i:j + 1] = anchor
                 anchors.append((i, j, anchor))
-            # swing between footfalls: the old arc, its ends moved onto the anchors
+            cycle = ref == LOOPED_REF and (CYCLE_CLIPS is None or clip in CYCLE_CLIPS)
+            # swing between footfalls. Cycles (walk, run, stalk): the paw travels from lift-off to the next
+            # footfall on a minimum-jerk curve (no speed or acceleration where it leaves or meets the
+            # ground) and rises in one smooth bump as high as the old step rose; other clips: the old arc
+            # (a strike, a stomp), its ends moved onto the anchors
             for (i0, j0, a0), (i1, j1, a1) in zip(anchors, anchors[1:]):
                 if i1 - j0 < 2:
+                    continue
+                if cycle:
+                    span = i1 - j0
+                    rise = max(float(P[k, 1] - (P[j0, 1] + (P[i1, 1] - P[j0, 1]) * (k - j0) / span)) for k in range(j0, i1 + 1))
+                    H = float(np.clip(rise, 0.05, 0.30))
+                    for k in range(j0 + 1, i1):
+                        u_ = (k - j0) / span
+                        target[k] = a0 + (a1 - a0) * min_jerk(u_)
+                        target[k][1] += H * lift_profile(u_)
                     continue
                 e0 = a0 - P[j0]
                 e1 = a1 - P[i1]
@@ -342,7 +401,48 @@ class Fixer:
                         Fw[q] = yaw_mat(ctl.yaw(t_mid) - ctl.yaw(times[q])) @ F_mid
             # lift-off and touch-down: the paw's attitude eases between its planted (frozen) one and the
             # swing's over BLEND frames, so the hoof or paw does not snap on the first frame in the air
-            BLEND = 3
+            if cycle:
+                m_ = n - 1
+                # the old rig's paw and metatarsus in the air, without its flicks: smoothed over the cycle
+                # ([1 4 6 4 1] three times on the quaternions); planted frames keep their frozen attitude
+                for arr in (Gw, Fw):
+                    qs = np.array([mat_to_quat(arr[q]) for q in range(m_)])
+                    for q in range(1, m_):
+                        if qs[q] @ qs[q - 1] < 0:
+                            qs[q] = -qs[q]
+                    for _ in range(3):
+                        sm = qs.copy()
+                        for q in range(m_):
+                            acc = np.zeros(4)
+                            for j, w in enumerate((1, 4, 6, 4, 1)):
+                                qi = qs[(q + j - 2) % m_]
+                                acc += w * (qi if qi @ qs[q] >= 0 else -qi)
+                            sm[q] = acc / np.linalg.norm(acc)
+                        qs = sm
+                    for q in range(m_):
+                        if not pl[q]:
+                            arr[q] = quat_to_mat(qs[q])
+                for q in range(m_):
+                    if pl[q]:
+                        continue
+                    prev = next(((q - d) % m_ for d in range(1, m_) if pl[(q - d) % m_]), None)
+                    nxt = next(((q + d) % m_ for d in range(1, m_) if pl[(q + d) % m_]), None)
+                    if prev is None or nxt is None:
+                        continue
+                    d0, d1 = (q - prev) % m_, (nxt - q) % m_
+                    u_ = d0 / (d0 + d1)
+                    flex = HOOF_FLEX if self.hoof else FLEX
+                    for arr, limit in ((Gw, flex["paw"]), (Fw, flex["meta"])):
+                        base_q = qslerp(mat_to_quat(arr[prev]), mat_to_quat(arr[nxt]), min_jerk(u_))
+                        old_q = mat_to_quat(arr[q])
+                        # the flex in the air, at most `limit` rad away from the track between the footfalls
+                        dev = 2 * np.arccos(min(1.0, abs(float(base_q @ old_q))))
+                        f = min(1.0, limit / dev) if dev > 1e-6 else 1.0
+                        # the paw curls in the middle of the swing and is flat again by 80 % of it, so it comes
+                        # down flat in one move (no hitch before the footfall)
+                        arr[q] = quat_to_mat(qslerp(base_q, old_q, flex_window(u_) * f))
+                Gw[-1], Fw[-1] = Gw[0].copy(), Fw[0].copy()
+            BLEND = 0 if cycle else 5
             for q in range(n):
                 if pl[q]:
                     continue
@@ -351,6 +451,7 @@ class Fixer:
                         k = q + dirn * d
                         if 0 <= k < n and pl[k]:
                             w = 1.0 - d / (BLEND + 1.0)
+                            w = w * w * (3.0 - 2.0 * w)
                             for arr in (Gw, Fw):
                                 qa, qb = mat_to_quat(arr[q]), mat_to_quat(arr[k])
                                 if qa @ qb < 0:
@@ -395,11 +496,13 @@ class Fixer:
                         miss = Wq[ch[3]][:3, 3] - goal
                         if np.linalg.norm(miss) > 0.01:
                             need[q] = max(need[q], float(miss[1]))
-                            if drop[q] >= MAX_DIP - 1e-3 and it >= 3:
+                            if drop[q] >= MAX_DIP - 1e-3 and it >= 3 and not self._cycle:
                                 # still out of reach with the body as low as it goes: the paw leaves the
                                 # ground this frame (the end of its step comes a frame early)
                                 pl[q] = False
                 out_R[q] = R
+            if not self._cycle:
+                self.smooth_swing(clip, out_R, loop)
             # measure the skinned paws
             worst = {}
             for side in self.chains:
@@ -407,10 +510,12 @@ class Fixer:
                 low = self.paw_low(TR, out_R, side)
                 heel = self.paw_low(TR, out_R, side + ":heel")
                 for q in range(n):
-                    if pl[q] and not self.hoof and heel[q] < low[q] + 0.012 and it < 8:
+                    if it < 8 and not self.hoof and (pl[q] and heel[q] < low[q] + 0.012 or SWING_HEEL and not pl[q] and heel[q] < 0.006):
                         tilt[side][q] = min(tilt[side][q] + 0.07, 0.9)
+                tilt[side] = self.smooth_runs(tilt[side], np.zeros(n, bool), loop)
                 lift = self._lift[(clip, side)]
                 new_dy = dy[side].copy()
+                swing_need = []
                 for q in range(n):
                     if pl[q]:
                         new_dy[q] = dy[side][q] + (0.002 - low[q]) * (0.9 if it < 6 else 0.6)
@@ -431,11 +536,49 @@ class Fixer:
                         base = new_dy[prev] if prev is not None else (new_dy[nxt] if nxt is not None else dy[side][q])
                         sfrac = 0.5
                     predicted = low[q] + (base - dy[side][q])
+                    if self._cycle:
+                        new_dy[q] = base
+                        swing_need.append((q, sfrac, predicted))
+                        continue
                     req = 0.004 + lift * np.sin(np.pi * np.clip(sfrac, 0, 1))
                     new_dy[q] = base + max(0.0, req - predicted)
-                if loop:
-                    new_dy[-1] = new_dy[0]
-                dy[side] = new_dy
+                if self._cycle and swing_need:
+                    # each step's bump is raised as a whole until the paw clears the floor along it; what is
+                    # left at its ends (a heel or hoof rolling just off or onto the ground) is lifted by a
+                    # smoothed amount
+                    m = n - 1 if loop else n
+                    steps_, cur = [], []
+                    order = sorted(swing_need, key=lambda r_: r_[0])
+                    for row in order:
+                        if cur and (row[0] - cur[-1][0]) % m != 1:
+                            steps_.append(cur)
+                            cur = []
+                        cur.append(row)
+                    if cur:
+                        if steps_ and loop and (steps_[0][0][0] - cur[-1][0]) % m == 1:
+                            steps_[0] = cur + steps_[0]
+                        else:
+                            steps_.append(cur)
+                    deficit = np.zeros(n)
+                    for step_ in steps_:
+                        boost = 0.0
+                        for q, u_, pred in step_:
+                            b_ = lift_profile(u_)
+                            if b_ > 0.15:
+                                boost = max(boost, (CLEAR["base"] + CLEAR["mid"] * b_ - pred) / b_)
+                        boost = max(0.0, boost)
+                        for q, u_, pred in step_:
+                            new_dy[q] += boost * lift_profile(u_)
+                            deficit[q] = max(0.0, 0.004 - (pred + boost * lift_profile(u_)))
+                    if deficit.max() > 0:
+                        new_dy += self.smooth_runs(deficit * 1.5, pl, loop) * (~pl)
+                    if loop:
+                        new_dy[-1] = new_dy[0]
+                    dy[side] = new_dy
+                else:
+                    if loop:
+                        new_dy[-1] = new_dy[0]
+                    dy[side] = self.smooth_runs(new_dy, pl, loop)
                 pen = max(0.0, -float(low.min()))
                 hover = float(np.max(np.abs(low[pl]))) if pl.any() else 0.0
                 worst[side] = (float(low.min()), pen, hover)
@@ -454,7 +597,7 @@ class Fixer:
         TRb = [(t, None) for t in best[3]]
         # last pass: a paw in the air that still dips under the floor (a frame next to lift-off or
         # touch-down) is lifted by just what it misses and its leg solved again for that frame
-        for _ in range(3):
+        for _ in range(0 if self._cycle else 3):
             fixed = 0
             for side, ch in self.chains.items():
                 tgt, pl, Gw, Fw = self._targets[(clip, side)]
@@ -471,6 +614,7 @@ class Fixer:
                     fixed += 1
             if not fixed:
                 break
+            self.smooth_swing(clip, out_R, loop, passes=1)
         tail_lift = self.lift_tail(best[3], out_R, loop)
         if tail_lift:
             report["tail_lift_max_deg"] = round(float(np.degrees(max(tail_lift))), 1)
@@ -523,28 +667,130 @@ class Fixer:
             Rt = axis_angle(axis, hi_ang)
             ankle = toe_goal + Rt @ arm
             Fw = Rt @ Fw
-        # knee: bend so |ankle - hip| is met, in the plane of the current leg
-        A, B, C = W[up][:3, 3], W[lo][:3, 3], W[ft][:3, 3]
-        dist = np.clip(np.linalg.norm(ankle - A), abs(a - b) + 1e-4, a + b - 1e-4)
-        nrm = np.cross(B - A, C - B)
-        if np.linalg.norm(nrm) < 1e-6:
-            nrm = np.cross(B - A, [0, 0, 1])
-        nrm = unit(nrm)
-        cur = np.arccos(np.clip(np.dot(unit(A - B), unit(C - B)), -1, 1))
-        want = np.arccos(np.clip((a * a + b * b - dist * dist) / (2 * a * b), -1, 1))
-        dR = axis_angle(nrm, -(want - cur))
-        R[lo] = mat_to_quat(W[sk.parent[lo]][:3, :3].T @ dR @ W[lo][:3, :3])
-        W = sk.fk(T, R)
-        dR2 = rot_between(W[ft][:3, 3] - A, ankle - A)
-        R[up] = mat_to_quat(W[sk.parent[up]][:3, :3].T @ dR2 @ W[up][:3, :3])
-        W = sk.fk(T, R)
+        # knee: analytic two-bone IK in the leg's own bending plane. The plane is the rest pose's, carried
+        # by the hip/shoulder (girdle) bone, and the knee bends to the rest pose's side of the hip-ankle
+        # line; each bone keeps the rest pose's twist about its length. Nothing depends on the pose the
+        # frame started from, so neighbouring frames with neighbouring targets get neighbouring legs.
+        rig = self.leg_rest(ch)
+        girdle = sk.parent[up]
+        Wg = W[girdle][:3, :3]
+        n = Wg @ rig["n_local"]
+        hip = W[up][:3, 3]
+        dvec = ankle - hip
+        dist = float(np.clip(np.linalg.norm(dvec), abs(a - b) + 1e-4, a + b - 1e-4))
+        u = unit(dvec)
+        n_perp = unit(n - u * float(n @ u))
+        v = np.cross(n_perp, u) * rig["side"]
+        cos_a = float(np.clip((a * a + dist * dist - b * b) / (2 * a * dist), -1, 1))
+        knee = hip + a * (cos_a * u + np.sqrt(max(0.0, 1 - cos_a * cos_a)) * v)
+        ankle_on = hip + u * dist
+
+        def frame(direction, lateral):
+            d_ = unit(direction)
+            l_ = unit(lateral - d_ * float(lateral @ d_))
+            return np.stack([d_, l_, np.cross(d_, l_)], axis=1)
+        R_up = frame(knee - hip, n) @ rig["basis_up"].T @ rig["Rr_up"]
+        R_lo = frame(ankle_on - knee, n) @ rig["basis_lo"].T @ rig["Rr_lo"]
+        R[up] = mat_to_quat(Wg.T @ R_up)
+        R[lo] = mat_to_quat(R_up.T @ R_lo)
         # metatarsus: aim the foot so the toe joint lands on the goal, rolling as the old foot did
-        cur_dir = Fw @ t_toe
-        Fw2 = rot_between(cur_dir, toe_goal - W[ft][:3, 3]) @ Fw
-        R[ft] = mat_to_quat(W[sk.parent[ft]][:3, :3].T @ Fw2)
-        W = sk.fk(T, R)
-        R[to] = mat_to_quat(W[ft][:3, :3].T @ Gw)
+        Fw2 = rot_between(Fw @ t_toe, toe_goal - ankle_on) @ Fw
+        R[ft] = mat_to_quat(R_lo.T @ Fw2)
+        R[to] = mat_to_quat(Fw2.T @ Gw)
         return R
+
+    @staticmethod
+    def smooth_runs(x, planted, loop, passes=2):
+        """A per-frame correction made smooth in time: constant over each planted run (its median: the
+        paw does not bob while it carries), a [1 4 6 4 1] kernel over the frames in the air."""
+        x = np.asarray(x, float).copy()
+        n = len(x)
+        m = n - 1 if loop and n > 2 else n
+        q = 0
+        while q < m:
+            if planted[q]:
+                r = q
+                while r + 1 < m and planted[r + 1]:
+                    r += 1
+                x[q:r + 1] = np.median(x[q:r + 1])
+                q = r + 1
+            else:
+                q += 1
+        k = np.array([1, 4, 6, 4, 1], float) / 16.0
+        for _ in range(passes):
+            y = x.copy()
+            for q in range(m):
+                if planted[q]:
+                    continue
+                acc = 0.0
+                for j, w in enumerate(k):
+                    i = q + j - 2
+                    i = i % m if loop else min(max(i, 0), m - 1)
+                    acc += w * x[i]
+                y[q] = acc
+            x = y
+        if loop and n > 2:
+            x[-1] = x[0]
+        return x
+
+    def smooth_swing(self, clip, out_R, loop, passes=2):
+        """The legs in the air, smoothed in time ([1 4 6 4 1] on each bone's rotation): the planted frames
+        keep their solved pose, so the paws stand where they stood; the frames next to them ease in."""
+        n = len(out_R)
+        m = n - 1 if loop else n
+        for side, ch in self.chains.items():
+            pl = self._targets[(clip, side)][1]
+            for b in ch:
+                for _ in range(passes):
+                    qs = np.array([out_R[q][b] for q in range(n)])
+                    for q in range(1, n):
+                        if qs[q] @ qs[q - 1] < 0:
+                            qs[q] = -qs[q]
+                    new_q = qs.copy()
+                    for q in range(m):
+                        if pl[q]:
+                            continue
+                        acc = np.zeros(4)
+                        for j, w in enumerate((1, 4, 6, 4, 1)):
+                            i = q + j - 2
+                            i = i % m if loop else min(max(i, 0), m - 1)
+                            if pl[i]:
+                                continue   # only the swing itself: a planted pose never pulls the paw down
+                            acc += w * (qs[i] if qs[i] @ qs[q] >= 0 else -qs[i])
+                        new_q[q] = acc / np.linalg.norm(acc)
+                    for q in range(m):
+                        out_R[q][b] = new_q[q]
+                    if loop:
+                        out_R[-1][b] = out_R[0][b]
+
+    def leg_rest(self, ch):
+        """Rest pose of a leg chain: its bending plane (in the girdle's frame), the knee's side of the
+        hip-ankle line and each bone's rest frame (direction, plane normal)."""
+        cache = getattr(self, "_leg_rest", {})
+        key = tuple(ch)
+        if key in cache:
+            return cache[key]
+        sk = self.new.sk
+        up, lo, ft, to = ch
+        Wr = self.new_rest
+        hip, knee, ankle = Wr[up][:3, 3], Wr[lo][:3, 3], Wr[ft][:3, 3]
+        nr = np.cross(knee - hip, ankle - knee)
+        if np.linalg.norm(nr) < 1e-6:
+            nr = Wr[sk.parent[up]][:3, :3] @ np.array([0.0, 0.0, 1.0])
+        nr = unit(nr)
+        u = unit(ankle - hip)
+        side = 1.0 if float((knee - hip) @ np.cross(unit(nr - u * float(nr @ u)), u)) >= 0 else -1.0
+
+        def frame(direction, lateral):
+            d_ = unit(direction)
+            l_ = unit(lateral - d_ * float(lateral @ d_))
+            return np.stack([d_, l_, np.cross(d_, l_)], axis=1)
+        out = {"n_local": Wr[sk.parent[up]][:3, :3].T @ nr, "side": side,
+               "basis_up": frame(knee - hip, nr), "Rr_up": Wr[up][:3, :3],
+               "basis_lo": frame(ankle - knee, nr), "Rr_lo": Wr[lo][:3, :3]}
+        cache[key] = out
+        self._leg_rest = cache
+        return out
 
     def lift_tail(self, TR, out_R, loop, clear=0.03):
         """TR: the T (translation) array of each frame. The tail must not sweep through the floor: per frame, the tail root is raised (about its
@@ -690,6 +936,9 @@ def main():
     opts = dict(a[2:].split("=", 1) if "=" in a else (a[2:], "1") for a in sys.argv[1:] if a.startswith("--"))
     fx = Fixer(args[0], args[1], args[2])
     fx.hoof = bool(opts.get("hoof"))
+    global CYCLE_CLIPS
+    if opts.get("cycle-clips") is not None:
+        CYCLE_CLIPS = set(c for c in opts["cycle-clips"].split(",") if c)
     clips = opts.get("clips")
     clips = clips.split(",") if clips else [c for c in fx.new.anims if c not in SKIP and c in fx.old.anims]
     reports = {}

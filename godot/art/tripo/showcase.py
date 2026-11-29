@@ -18,7 +18,13 @@ for the side the stage shows first. The clip loops (its first and last keys are 
 
 Without --write it reports the lowest point of every part (the plinth top is y = 0) and, for the bow, how
 far the string was drawn. Re-running replaces the clip (the data it appended last time is cut off the .bin
-first). The knight keeps the Recruit_Showcase of his rig (turn_arms below).
+first), so run it before holes.py, which appends after it.
+
+Build 1030, the knight: his rig's own Recruit_Showcase (the lance raised, the arms away from the sculpt) opened
+the tears round his arms and waist, «руки прозрачные»; in 1029 his left arm was also turned in it to bring the
+shield face out. He now stands in his sculpt like the foot soldiers: upright in the saddle, the lance upright
+in the right hand, the shield on the left arm with the cross out to his left, the horse square on four hooves.
+His rig's clip is dropped (`replace`; its data stays in the .bin unused).
 """
 import json
 import os
@@ -44,12 +50,9 @@ SPECS = {
     "ENG-04": {"yaw": 30.0},
 }
 
-# The knight keeps the Recruit_Showcase of his rig (the lance raised in the right hand, the left on the
-# reins); the Tripo shield on the left forearm lay flat in it, its face to the sky like a tray, and from
-# the stage's 3/4 view it showed its rim under the rider's chin. The left arm turns about its
-# shoulder–wrist line (the hand stays on the reins) until the shield hangs on the forearm with its face
-# out to the left front, the cross toward the viewer.
-SPECS["ENG-06"] = {"swivel": {"L": -40.0}}
+# the sculpt of horse and rider (replacing the Recruit_Showcase his rig was built with), turned on the plinth
+# so the stage's first view shows his face, the cross on his shield and the horse three-quarters
+SPECS["ENG-06"] = {"replace": True, "yaw": -30.0}
 
 
 class Model:
@@ -86,27 +89,10 @@ class Model:
         return out
 
 
-def swivel(m, loc, side, angle):
-    """Turns the arm about the shoulder–wrist line (the elbow goes round), the hand keeps its world rotation."""
-    if abs(angle) < 1e-6:
-        return
-    up, wr = m.idx("upperarm01." + side), m.idx("wrist." + side)
-    keep = m.rig.world(loc, wr, {}).copy()
-    A = m.rig.world(loc, up, {})[:3, 3]
-    C = keep[:3, 3]
-    turn = axis_angle(C - A, np.radians(angle))
-    cache = {}
-    Wu = m.rig.world(loc, up, cache)
-    Pu = m.rig.rot_of(m.rig.world(loc, m.rig.parent[up], cache))
-    loc[up][1] = mat_to_quat(Pu.T @ turn @ m.rig.rot_of(Wu))
-    cache = {}
-    Pw = m.rig.rot_of(m.rig.world(loc, m.rig.parent[wr], cache))
-    loc[wr][1] = mat_to_quat(Pw.T @ m.rig.rot_of(keep))
-
-
 def bind_pose(m):
-    """Local TRS of every node with the skin's joints as modelled (the inverse bind matrices); the joints'
-    translations are their rest translations already, so only rotations change."""
+    """Local TRS of every node with the skin's joints as modelled (the inverse bind matrices). The joints'
+    translations are their rest translations already but for the knight's HorseRoot (5 mm), which moves too
+    (build() keys a translation for every joint the pose moves)."""
     skin = m.g["skins"][0]
     bind = {j: np.linalg.inv(m.ibm[k]) for k, j in enumerate(skin["joints"])}
     loc = [[t.copy(), r.copy(), sc.copy()] for t, r, sc in m.rig.rest]
@@ -114,7 +100,10 @@ def bind_pose(m):
         parent = m.rig.parent.get(j)
         PW = bind[parent] if parent in bind else m.rig.world(loc, parent, {})
         L = np.linalg.inv(PW) @ bind[j]
-        assert np.linalg.norm(L[:3, 3] - loc[j][0]) < 1e-4, "the bind pose moves joint %s" % m.rig.names[j]
+        moved = np.linalg.norm(L[:3, 3] - loc[j][0])
+        assert moved < 0.02, "the bind pose moves joint %s" % m.rig.names[j]
+        if moved > 1e-4:
+            loc[j][0] = L[:3, 3].copy()
         loc[j][1] = mat_to_quat(m.rig.rot_of(L))
     return loc
 
@@ -124,9 +113,12 @@ def stance(m, spec):
     loc = bind_pose(m)
     report = ["the bind pose"]
     if spec.get("yaw"):
-        # the whole figure turned about the vertical through the middle of its feet
-        root = m.idx("root")
-        feet = (m.world(loc, "foot.L")[:3, 3] + m.world(loc, "foot.R")[:3, 3]) / 2
+        # the whole figure turned about the vertical through the middle of its feet (a horse: its hooves),
+        # at the top joint of the skin (the knight's HorseRoot carries the rider)
+        joints = m.g["skins"][0]["joints"]
+        root = [j for j in joints if m.rig.parent.get(j) not in joints][0]
+        marks = [n for n in ("HindLHoof", "HindRHoof", "FrontLHoof", "FrontRHoof") if n in m.rig.index] or ["foot.L", "foot.R"]
+        feet = np.mean([m.world(loc, n)[:3, 3] for n in marks], 0)
         turn = np.eye(4); turn[:3, :3] = axis_angle([0.0, 1.0, 0.0], np.radians(spec["yaw"]))
         about = np.eye(4); about[[0, 2], 3] = feet[[0, 2]]
         W = about @ turn @ np.linalg.inv(about) @ m.rig.world(loc, root, {})
@@ -167,7 +159,9 @@ def build(path, spec, write):
         del g["accessors"][old["accessors"]:]
         g["animations"] = [a for a in g["animations"] if a.get("name") != CLIP]
     elif any(a.get("name") == CLIP for a in g.get("animations", [])):
-        raise SystemExit("%s already has a %s it did not make" % (path, CLIP))
+        if not spec.get("replace"):
+            raise SystemExit("%s already has a %s it did not make" % (path, CLIP))
+        g["animations"] = [a for a in g["animations"] if a.get("name") != CLIP]
     m.gl.blob = bytes(blob)
     m.rig = Rig(m.gl)
     pose, report = stance(m, spec)
@@ -239,48 +233,8 @@ def build(path, spec, write):
         open(os.path.join(os.path.dirname(path), g["buffers"][0]["uri"]), "wb").write(bytes(blob))
 
 
-def turn_arms(path, spec, write):
-    """A clip the model already has (the knight's Recruit_Showcase): each arm in `spec["swivel"]` turned
-    about its shoulder–wrist line at every key, the hand where it was. Rewrites the tracks in place."""
-    m = Model(path)
-    g = m.g
-    blob = bytearray(m.gl.blob)
-    anim = m.rig.clip(CLIP)
-    tracks = m.rig.tracks(anim)
-    for side, angle in spec["swivel"].items():
-        up, wr = m.idx("upperarm01." + side), m.idx("wrist." + side)
-        su, sw = tracks[(up, "rotation")], tracks[(wr, "rotation")]
-        times = np.array(m.gl.acc(su["input"]), float)
-        assert np.allclose(times, m.gl.acc(sw["input"])), "the arm's tracks do not share their keys"
-        outs = {up: [], wr: []}
-        for t in times:
-            loc = m.rig.local(tracks, float(t))
-            hand = m.rig.world(loc, wr, {}).copy()
-            swivel(m, loc, side, angle)
-            assert np.linalg.norm(m.rig.world(loc, wr, {})[:3, 3] - hand[:3, 3]) < 1e-4
-            for j in (up, wr):
-                q = np.array(loc[j][1], float)
-                if outs[j] and outs[j][-1] @ q < 0:
-                    q = -q
-                outs[j].append(q)
-        for j, sampler in ((up, su), (wr, sw)):
-            acc = g["accessors"][sampler["output"]]
-            view = g["bufferViews"][acc["bufferView"]]
-            assert acc["componentType"] == 5126 and acc["type"] == "VEC4" and not view.get("byteStride")
-            start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
-            data = np.array(outs[j], dtype="<f4")
-            blob[start: start + data.nbytes] = data.tobytes()
-        print("%s %s: %s arm turned %+.0f deg about the shoulder-wrist line at %d keys" % (
-            os.path.basename(path), CLIP, side, angle, len(times)))
-    if write:
-        open(os.path.join(os.path.dirname(path), g["buffers"][0]["uri"]), "wb").write(bytes(blob))
-
-
 if __name__ == "__main__":
     args = sys.argv[1:]
     for model in [a for a in args if a.endswith(".gltf")]:
         unit_id = os.path.basename(model)[:6]
-        if "swivel" in SPECS[unit_id]:
-            turn_arms(model, SPECS[unit_id], "--write" in args)
-        else:
-            build(model, SPECS[unit_id], "--write" in args)
+        build(model, SPECS[unit_id], "--write" in args)

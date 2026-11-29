@@ -1,5 +1,7 @@
 extends RefCounted
 
+const STAGE_FILL := "StageFill"
+
 static var contact_material: StandardMaterial3D
 static var reflection_skies := {}
 
@@ -26,6 +28,10 @@ static func prepare(actor: Node3D) -> void:
 	for part: MeshInstance3D in actor.find_children("*", "MeshInstance3D", true, false):
 		if part.mesh == null:
 			continue
+		if part.name == STAGE_FILL:
+			# Patches over the holes of the torn Tripo shells (godot/art/tripo/holes.py): right only in the
+			# stance the soldier was modelled in, so only the recruitment stage shows them.
+			part.visible = false
 		for surface in part.mesh.get_surface_count():
 			var material := part.get_active_material(surface) as BaseMaterial3D
 			if material == null or material.has_meta("drenovar_warrior_surface"):

@@ -76,7 +76,8 @@ func stage_unit(id: String, scene: PackedScene, parent: Node3D) -> Node3D:
 	return unit
 
 ## The posed silhouette over the stage animation (SAMPLES poses), seen along the stage view
-## with an orthographic camera: metres in the camera plane from the centre of the feet.
+## with an orthographic camera: metres in the camera plane from the centre of the feet
+## (UnitStage.feet_of: the middle of both feet or of the four hooves, the stage's turning axis).
 func measure(id: String, scene: PackedScene, clip: String) -> Dictionary:
 	var viewport := SubViewport.new()
 	viewport.size = MEASURE
@@ -105,7 +106,7 @@ func measure(id: String, scene: PackedScene, clip: String) -> Dictionary:
 		pose(unit, clip, float(sample) / SAMPLES)
 		await process_frame
 		var shape := UnitStage.figure(unit)
-		var feet := Vector3(shape.box.get_center().x, shape.bottom, shape.box.get_center().z)
+		var feet := UnitStage.feet_of(shape)
 		# The feet sit low in the frame so a raised lance stays inside.
 		var target: Vector3 = feet + axes[1] * span * 0.3
 		camera.position = target + axes[2] * 30.0
@@ -174,7 +175,7 @@ func bake(id: String, scene: PackedScene, drill: String) -> void:
 			# cut a little above the helmet, and a raised lance or spear left the card). The
 			# silhouette is measured orthographically and the portrait is a perspective shot, so
 			# the top gets 4% of air: the pennant and the bow tip no longer touch the edge.
-			var feet := Vector3(shape.box.get_center().x, shape.bottom, shape.box.get_center().z)
+			var feet := UnitStage.feet_of(shape)
 			var tall: float = float(ext.up[1]) - float(ext.up[0])
 			var card := {"up": [ext.up[0], snappedf(float(ext.up[1]) + tall * 0.04, 0.01)], "right": ext.right.duplicate()}
 			framing[id]["card"] = card

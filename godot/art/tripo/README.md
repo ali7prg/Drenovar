@@ -70,6 +70,25 @@ installed models after the 1028 tools, then `reimport.sh`, then the portrait bak
   tracks it used to drop as immutable in every clip (9-10 constant tracks more per clip, up to 0.4 deg of
   re-sampling difference).
 
+Build 1030, holes on the recruitment stage (owner's video and screenshots: the backdrop showed through the
+spearman's tabard, the sleeves, the shields and the knight's lower back; run on the installed LOD1 models after
+the 1029 tools, then `reimport.sh` with the texture policy, then the portrait bake):
+
+* `showcase.py --write <ENG-06-lod1.gltf>` (before `holes.py`: it cuts what it appended last time off the
+  `.bin`) — the knight stands in his sculpt like the foot soldiers (upright in the saddle, the lance upright in
+  the right hand, the shield on the left arm cross out, the horse square): his rig's own showcase clip, with
+  the lance raised and the left arm turned in 1029, opened the tears round his arms and waist («руки
+  прозрачные»). Its clip is replaced (`replace`), the swivel is gone.
+* `holes.py --write <ENG-01..04-lod1.gltf> <ENG-06-lod1.gltf>` — every hole the rig build cut into the Tripo
+  shells (torn faces, weapons split off the arm, decimation slits) gets a patch: triangles over the rim's own
+  vertices, textured with the cloth round the hole carried on into it (the surroundings laid flat at the model's
+  texel density, shift-map inpainting), in a StageFill mesh with its own atlas `<id>_stagefill_albedo.jpg`.
+  Openings (sleeves, hems, the neck: a bone runs through them), flap outlines and loops over 1.2 m stay open.
+  The game shows StageFill only on the stage and in the card bake (`WarriorVisual.prepare` hides it); the stage
+  also draws the troops' cloth two-sided, so what is left of a slit shows cloth, not the backdrop. Needs
+  `opencv-contrib-python-headless` and Pillow besides numpy; reruns on a model that has StageFill refuse. The
+  geometry reproduces byte for byte; the inpainted atlas may differ in a few dozen pixels between runs.
+
 Checks while building: `preview.py` (numpy skinning filmstrips of any clip, `PV_WEIGHTS=1` colours by
 bone), `stretchcheck.py` (vertices torn away from their bone), `weaponcheck.py`, `hoofcheck.py`,
 `deathlow.py`.

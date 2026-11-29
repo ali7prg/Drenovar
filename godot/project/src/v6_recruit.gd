@@ -153,6 +153,9 @@ func open(building_type: String, pick := "") -> void:
 		details = false
 	type = building_type
 	var list := units_of(type)
+	# Every unit of the building loads on a worker now, so a card tap swaps the live unit at once.
+	for each: Dictionary in list:
+		UnitStage.request(UnitStage.model_for(ui.data, str(each.get("unit_id", ""))))
 	if not pick.is_empty():
 		chosen[type] = pick
 	if not chosen.has(type) or unit(chosen[type]).is_empty() or str(unit(chosen[type]).building_id) != type:

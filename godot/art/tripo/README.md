@@ -49,6 +49,27 @@ After `install_units.sh` (build 1028, numpy only, both edit the installed model'
   carried the crossbow in one hand at the hip (the grip is out of the other arm's reach there); the stance
   becomes the two-handed ready pose of the Attack clip, and Attack / Reload / Hit start and end in it.
 
+Build 1029, the recruitment stage (owner's screenshots of the training window; numpy only, run on the
+installed models after the 1028 tools, then `reimport.sh`, then the portrait bake below):
+
+* `straighten.py --width 0.056 --write <ENG-02-lod1.gltf> <ENG-02-lod2.gltf>` — the swordsman's leaf-shaped,
+  lopsided blade read as a bent sabre: a new straight blade (diamond section, even taper) on the grip's own
+  axis, the hilt as modelled, UVs in a steel triangle of the old blade.
+* `bowfix.py --write <ENG-03-lod1.gltf> <ENG-03-lod2.gltf>` — three tip-to-tip sliver faces in the Tripo bow
+  (the sculpt's string) stayed a second, straight string whenever the rigged one is drawn.
+* `lance.py --write <ENG-06-lod1.gltf> <ENG-06-lod2.gltf>` — the knight's 0.98 m pole with an 18 cm hole under
+  the hand becomes a 2.13 m lance: butt down 0.4 m, pennant and head up 0.75 m, a plain round shaft between.
+* `showcase.py --write <ENG-01..04-lod1.gltf> <ENG-06-lod1.gltf>` — the `Recruit_Showcase` clip the stage
+  (`UnitStage.showcase_clip`) and the card bake play: for the foot soldiers the combat stance each model was
+  sculpted in (the bind pose: upright, feet flat, weapons in hand), breathing, the archer at full draw with
+  the string on the arrow's nock, the archer and the crossbowman turned on the plinth (55 / 30 deg) so the
+  first view shows the weapon; for the knight his own clip with the left arm turned so the shield hangs face
+  out (it lay flat like a tray). LOD1 only: the field (LOD2) never plays it.
+  The combat libraries need no rebuild (no clip they read changes). A rebuild after `showcase.py` is still
+  harmless but no longer byte-stable: the clip keys every joint, so Godot's importer keeps the rest-pose
+  tracks it used to drop as immutable in every clip (9-10 constant tracks more per clip, up to 0.4 deg of
+  re-sampling difference).
+
 Checks while building: `preview.py` (numpy skinning filmstrips of any clip, `PV_WEIGHTS=1` colours by
 bone), `stretchcheck.py` (vertices torn away from their bone), `weaponcheck.py`, `hoofcheck.py`,
 `deathlow.py`.

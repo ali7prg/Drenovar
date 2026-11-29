@@ -131,7 +131,12 @@ func measure(id: String, scene: PackedScene, clip: String) -> Dictionary:
 	return ext
 
 func bake(id: String, scene: PackedScene, drill: String) -> void:
-	var clip := "Recruit_Showcase" if drill == "Mounted_Drill" else "Idle"
+	# The stage's own clip (UnitStage.showcase_clip): Recruit_Showcase, else Idle.
+	var probe := scene.instantiate()
+	var clip := "Idle"
+	for player: AnimationPlayer in probe.find_children("*", "AnimationPlayer", true, false):
+		clip = UnitStage.showcase_clip(player)
+	probe.free()
 	var ext := await measure(id, scene, clip)
 	framing[id] = ext
 	for bust: bool in [false, true]:
@@ -189,7 +194,7 @@ func pose(unit: Node3D, clip: String, at := 0.25) -> void:
 	for player: AnimationPlayer in unit.find_children("*", "AnimationPlayer", true, false):
 		var chosen := ""
 		for name: String in player.get_animation_list():
-			if clip.to_lower() in name.to_lower():
+			if name == clip:
 				chosen = name
 		if chosen.is_empty():
 			continue

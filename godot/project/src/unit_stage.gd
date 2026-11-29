@@ -725,14 +725,24 @@ func place_model(scene: PackedScene) -> void:
 	reveal()
 
 func play_idle(unit: Node3D) -> void:
-	var drill := str(data.get("unitModels", {}).get(unit_id, {}).get("drill", ""))
-	var clip := "Recruit_Showcase" if drill == "Mounted_Drill" else "Idle"
 	for player: AnimationPlayer in unit.find_children("*", "AnimationPlayer", true, false):
-		for name: String in player.get_animation_list():
-			if clip.to_lower() in name.to_lower():
-				player.get_animation(name).loop_mode = Animation.LOOP_LINEAR
-				player.play(name, 0.0)
-				break
+		var name := showcase_clip(player)
+		if not name.is_empty():
+			player.get_animation(name).loop_mode = Animation.LOOP_LINEAR
+			player.play(name, 0.0)
+
+## The clip the stage and the card portraits show: Recruit_Showcase, the display pose every
+## troops06 soldier has since build 1029 (godot/art/tripo/showcase.py: the combat stance each
+## model was sculpted in, the archer at full draw), else Idle.
+static func showcase_clip(player: AnimationPlayer) -> String:
+	var idle := ""
+	for name: String in player.get_animation_list():
+		var lower := name.to_lower()
+		if "recruit_showcase" in lower:
+			return name
+		if idle.is_empty() and "idle" in lower:
+			idle = name
+	return idle
 
 func reveal() -> void:
 	if fade != null:

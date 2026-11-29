@@ -198,9 +198,18 @@ func make_attack(source:Animation, idle:Animation, spec:Dictionary, skel:Skeleto
 	elif spec.family == "crossbow":
 		pose_keys = [[0.0,0.25],[c-0.15,0.35],[c,0.46],[c+0.14,0.52],[1.85,0.70],[2.50,0.80],[length,0.25]]
 	elif spec.family == "bow":
-		pose_keys = [[0.0,0.20],[0.48,0.40],[c-0.08,0.46],[c,0.50],[c+0.12,0.58],[length-0.3,0.70],[length,0.20]]
+		# Build 1028 (QA №4 «тетива остаётся натянутой после вылета стрелы»). Bow_Draw (2.0 s) is: bow up
+		# (0-0.2 of its length), the draw hand comes to the string (0.2-0.48), full draw (one stepped key at
+		# 0.5, held to 0.72), then the hand eases forward while the bow comes down. The package keys put 0.5
+		# — the draw — on the release event c and held the drawn pose to the end of the clip: with the
+		# string and the nocked arrow the model has since 1027, the arrow flew while the string stayed
+		# drawn and a second arrow sat on it. Now: hand to the string (0-0.26 s), the draw as a pull of
+		# 0.26 s, aimed at full draw to c, loosed on c (string and arrow: bow_string_pose), a short
+		# follow-through, then the hand goes back to the stance (the envelope below).
+		pose_keys = [[0.0,0.20],[BOW_NOCK_S,0.47],[BOW_NOCK_S+0.04,0.4835],[BOW_NOCK_S+0.30,0.50],[c,0.74],[c+0.5,0.80],[length,0.80]]
 	else:
 		pose_keys = [[0.0,0.18],[c-0.22,0.30],[c,0.43],[c+0.13,0.49],[length-0.30,0.64],[length,0.18]]
+	var bow := bow_rig(source, skel) if spec.family == "bow" else {}
 	var targets = {}
 	for i in idle.get_track_count(): apply_track(skel, idle, i, get_value(idle, i, 0))
 	skel.force_update_all_bone_transforms()
@@ -212,6 +221,10 @@ func make_attack(source:Animation, idle:Animation, spec:Dictionary, skel:Skeleto
 		var t = length * float(frame) / float(n)
 		var source_t = curve(t, pose_keys) * source.length
 		var envelope = smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(length-0.30, length, t))
+		if spec.family == "bow":
+			# After the shot the draw hand leaves the anchor behind the head for the stance (it goes to the
+			# quiver for the next arrow) within half a second, instead of hanging there to the clip's end.
+			envelope *= 1.0 - smoothstep(c + BOW_FOLLOW_S, c + BOW_FOLLOW_S + BOW_RETURN_S, t)
 		for i in source.get_track_count():
 			var v = mixed(get_value(idle, i, 0), get_value(source, i, source_t), envelope)
 			var bone = bone_of(source.track_get_path(i))
@@ -243,6 +256,8 @@ func make_attack(source:Animation, idle:Animation, spec:Dictionary, skel:Skeleto
 				skel.set_bone_pose_rotation(foot_id, (skel.get_bone_global_pose(parent_id).basis.inverse() * targets[side].basis).get_rotation_quaternion())
 				skel.force_update_all_bone_transforms()
 				max_error = maxf(max_error, skel.get_bone_global_pose(foot_id).origin.distance_to(targets[side].origin))
+		if not bow.is_empty():
+			bow_string_pose(skel, bow, t, c)
 		for i in source.get_track_count():
 			var bone = skel.find_bone(bone_of(source.track_get_path(i)))
 			match source.track_get_type(i):
@@ -250,6 +265,75 @@ func make_attack(source:Animation, idle:Animation, spec:Dictionary, skel:Skeleto
 				Animation.TYPE_ROTATION_3D: insert(a, i, t, skel.get_bone_pose_rotation(bone).normalized())
 				Animation.TYPE_SCALE_3D: insert(a, i, t, skel.get_bone_pose_scale(bone))
 	return {"animation":a, "max_foot_error":max_error}
+
+# ---- the archer's string and nocked arrow (joints of the godot/art/tripo bowstring rig) ----
+# The string joint (child of the bow hand) carries the string's nock point; the nocked arrow (child of the
+# draw hand) is hidden by scale. In the attack they follow the shot itself instead of the source clip's
+# hand-distance weight: the fingers take the string when the hand reaches it, the nock stays in the fingers
+# through the draw and the aim, and on the release event the string is straight within one frame and the
+# arrow has left it (landscape.draw_arrow shows the one in flight from that moment).
+const BOW_NOCK_S := 0.26
+const BOW_TAKE_S := 0.05
+const BOW_LOOSE_S := 0.034
+const BOW_HIDDEN := Vector3(0.0005, 0.0005, 0.0005)
+const BOW_FOLLOW_S := 0.12
+const BOW_RETURN_S := 0.5
+
+func bow_rig(source: Animation, skel: Skeleton3D) -> Dictionary:
+	var string_bone := skel.find_bone("bowstring")
+	var arrow_bone := skel.find_bone("nocked_arrow")
+	var bow_hand := skel.find_bone("wrist.L")
+	var draw_hand := skel.find_bone("wrist.R")
+	if string_bone < 0 or arrow_bone < 0 or bow_hand < 0 or draw_hand < 0:
+		return {}
+	# The straight string: the joint where the source clip leaves it undrawn (its first frame).
+	for i in source.get_track_count(): apply_track(skel, source, i, get_value(source, i, 0.0))
+	skel.force_update_all_bone_transforms()
+	var straight := skel.get_bone_pose_position(string_bone)
+	# Where the fingers hold the nock, in the draw hand's frame: from the held full draw of the source.
+	for i in source.get_track_count(): apply_track(skel, source, i, get_value(source, i, source.length * 0.6))
+	skel.force_update_all_bone_transforms()
+	var nock: Vector3 = skel.get_bone_global_pose(string_bone).origin
+	var pinch: Vector3 = skel.get_bone_global_pose(draw_hand).affine_inverse() * nock
+	assert(skel.get_bone_pose_position(string_bone).distance_to(straight) > 0.3, "Bow_Draw: no full draw at 0.6 of the clip")
+	# The nocked arrow as the source aims it at full draw: its joint sits on the nock and points over the
+	# bow hand. `rest` = the point of the bow hand's frame the shaft passes (the arrow rest).
+	var aimed: Transform3D = skel.get_bone_global_pose(arrow_bone)
+	var hand: Transform3D = skel.get_bone_global_pose(bow_hand)
+	var toward: Vector3 = hand.origin - nock
+	# (the shaft's own direction: the joint axis best aligned with the way to the bow hand)
+	var shaft := Vector3.ZERO
+	for axis: Vector3 in [aimed.basis.x, aimed.basis.y, aimed.basis.z, -aimed.basis.x, -aimed.basis.y, -aimed.basis.z]:
+		if shaft == Vector3.ZERO or axis.normalized().dot(toward.normalized()) > shaft.dot(toward.normalized()):
+			shaft = axis.normalized()
+	var rest_world := nock + shaft * toward.dot(shaft)
+	return {"string":string_bone, "arrow":arrow_bone, "bow_hand":bow_hand, "draw_hand":draw_hand, "straight":straight, "pinch":pinch,
+		"aimed":aimed.basis.orthonormalized(), "shaft":shaft, "rest":hand.affine_inverse() * rest_world}
+
+# Share of the way from the straight string to the fingers at clip time t (release event c).
+func bow_draw_weight(t: float, c: float) -> float:
+	if t >= c:
+		return 1.0 - smoothstep(0.0, BOW_LOOSE_S, t - c)
+	return smoothstep(BOW_NOCK_S, BOW_NOCK_S + BOW_TAKE_S, t)
+
+func bow_string_pose(skel: Skeleton3D, bow: Dictionary, t: float, c: float) -> void:
+	skel.force_update_all_bone_transforms()
+	var in_fingers: Vector3 = skel.get_bone_global_pose(bow.bow_hand).affine_inverse() * (skel.get_bone_global_pose(bow.draw_hand) * (bow.pinch as Vector3))
+	skel.set_bone_pose_position(bow.string, (bow.straight as Vector3).lerp(in_fingers, bow_draw_weight(t, c)))
+	skel.force_update_all_bone_transforms()
+	var on_string: bool = t >= BOW_NOCK_S and t < c
+	skel.set_bone_pose_scale(bow.arrow, Vector3.ONE if on_string else BOW_HIDDEN)
+	if on_string:
+		# The arrow on the string: its nock on the string's nock, the shaft over the arrow rest of the bow
+		# (the source clip aims it only in its held full draw; between its keys the shaft swung backwards).
+		var nock: Vector3 = skel.get_bone_global_pose(bow.string).origin
+		var over: Vector3 = skel.get_bone_global_pose(bow.bow_hand) * (bow.rest as Vector3)
+		var way := (over - nock).normalized()
+		var turned := Basis(Quaternion(bow.shaft as Vector3, way)) * (bow.aimed as Basis)
+		var local: Transform3D = skel.get_bone_global_pose(skel.get_bone_parent(bow.arrow)).affine_inverse() * Transform3D(turned, nock)
+		skel.set_bone_pose_position(bow.arrow, local.origin)
+		skel.set_bone_pose_rotation(bow.arrow, local.basis.orthonormalized().get_rotation_quaternion())
+	skel.force_update_all_bone_transforms()
 
 func apply_track(skel:Skeleton3D, a:Animation, i:int, v):
 	var bone = skel.find_bone(bone_of(a.track_get_path(i)))

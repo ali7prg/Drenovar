@@ -1435,7 +1435,7 @@
       "layoutAuthority": "data/world-atlas.json; these are authored reference coordinates, not existing placed scene",
       "variation": "rune_lock",
       "guardian": {
-        "species": "dragor",
+        "species": "kornelom",
         "level": 2,
         "modifier": null,
         "requiredHall": 3,
@@ -1586,7 +1586,7 @@
       "layoutAuthority": "data/world-atlas.json; these are authored reference coordinates, not existing placed scene",
       "variation": "winch_sequence",
       "guardian": {
-        "species": "dragor",
+        "species": "kornelom",
         "level": 3,
         "modifier": null,
         "requiredHall": 5,
@@ -1737,7 +1737,7 @@
       "layoutAuthority": "data/world-atlas.json; these are authored reference coordinates, not existing placed scene",
       "variation": "paired_latch",
       "guardian": {
-        "species": "dragor",
+        "species": "kornelom",
         "level": 3,
         "modifier": "ancient_watch",
         "requiredHall": 5,

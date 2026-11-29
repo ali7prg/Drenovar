@@ -6,6 +6,7 @@ extends RefCounted
 
 const Style = preload("res://src/forest_rescue/game/hud_style.gd")
 const UiKit = preload("res://src/ui_kit.gd")
+const CreatureVisuals = preload("res://src/creature_visuals.gd")
 ## Premium UI stage 4b (ui_premium/STAGE4B.md): the journal opens on a carved oak band with the
 ## campaign's two counts, its acts under rushnyk headings and its places on linen cards (a gold
 ## rim once the place is done); the reward reserve is one ledger card. Every text stays a Label
@@ -958,7 +959,7 @@ func open_boss() -> void:
 
 func open_battle_result(fight: Dictionary) -> void:
 	var outcome := String(fight.get("outcome", ""))
-	var species := String(fight.get("species", ""))
+	var species := CreatureVisuals.shown_species(String(fight.get("species", "")))
 	var boss_fight := species == "ancient_maw"
 	var title := t("boss.victory") if boss_fight and outcome == "victory" else String(content.task(String(fight.get("siteId", "")), "defeat_guardian").get("resultText", "")) if outcome == "victory" else t("boss.retreat") if outcome == "retreat" else t("error.unverifiedBattle")
 	main.open_modal(content.species_name(species) + " · " + str(int(fight.get("level", 1))), "result")

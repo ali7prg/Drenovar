@@ -6,6 +6,7 @@ extends RefCounted
 ## client.ru.json only adds HUD chrome captions that the delivery files do not contain.
 
 const DATA_DIR := "res://data/forest_rescue/game/"
+const CreatureVisuals = preload("res://src/creature_visuals.gd")
 const RESOURCES := ["food", "wood", "stone", "iron", "coins"]
 const TASKS := ["discover", "recover_artifact", "defeat_guardian", "unlock_cage", "escort_home"]
 
@@ -101,6 +102,7 @@ func symbol_label(symbol: String) -> String:
 	return text("symbol." + symbol) if has_text("symbol." + symbol) else symbol
 
 func species_name(species: String) -> String:
+	species = CreatureVisuals.shown_species(species)
 	if species == "ancient_maw":
 		return String(campaign.get("boss", {}).get("displayName", "Пращур"))
 	return text("species." + species) if has_text("species." + species) else species

@@ -14,7 +14,7 @@ extends SceneTree
 ##    waiting, nobody stands in a neighbour, the closing-up into the lane is walked after the start.
 ## №10 №11 models: no thigh or toe weight on the spearman's shins (both LODs); the crossbowman's left
 ##    wrist on its modelled grip through Idle and at the start and end of Attack, Reload and Hit.
-## №7 turn: the world patrols of Velkor, Kamneklyk, Dragor and Kornelom over three turn-abouts — the body
+## №7 turn: the world patrols of Velkor, Kamneklyk and Kornelom over three turn-abouts — the body
 ##    turns only while the authored turn clip plays, at the clip's rate, and a standing foot stays put.
 
 const CombatV010 = preload("res://combat_v010/runtime/combat_v010_presenter.gd")
@@ -380,7 +380,7 @@ func scenario_muster() -> void:
 	report.muster = runs
 
 # ------------------------------------------------------------------ №7 the patrol's turn-about
-const PATROLS := {"velkor":Vector2(-0.35, -60.13), "kamneklyk":Vector2(102.5, 20.0), "dragor":Vector2(-72.5, -87.5), "kornelom":Vector2(70.0, -70.0)}
+const PATROLS := {"velkor":Vector2(-0.35, -60.13), "kamneklyk":Vector2(102.5, 20.0), "kornelom":Vector2(70.0, -70.0)}
 const FEET := {"kornelom":["Root_FL_02", "Root_L_02", "Root_BL_02", "Root_B_02", "Root_BR_02", "Root_R_02", "Root_FR_02"]}
 const PAWS := ["Foot_Front_L", "Foot_Front_R", "Foot_Hind_L", "Foot_Hind_R"]
 

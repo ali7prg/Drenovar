@@ -2019,7 +2019,7 @@ func guardian_paths(spec: Dictionary) -> Array:
 	# Product decision (2026-11-18): campaign guardians use the game's EXISTING creature
 	# models — no new guardian art. 1022: the 1021 creatures v2 model, rig and clips
 	# (CreatureVisuals, as the city and world hunts); data.creatureModels only when v2 is off.
-	var species := String(spec.get("species", "tenerys"))
+	var species := CreatureVisuals.shown_species(String(spec.get("species", "tenerys")))
 	var level := clampi(int(spec.get("level", 1)), 1, 3)
 	var original := ""
 	var models: Dictionary = game.main.data.get("creatureModels", {})
@@ -2042,7 +2042,7 @@ func update_guardian(site_id: String, poi: Dictionary, anchor: Dictionary, now: 
 	var fresh := not rigs.has(id)
 	# Same scale rule as ordinary hunts in landscape.gd (1.02 + 0.16 × level, creatures v2 display
 	# scale), original materials.
-	var species := String(spec.get("species", "tenerys"))
+	var species := CreatureVisuals.shown_species(String(spec.get("species", "tenerys")))
 	var actor := rig(id, paths[0], paths[1], (1.02 + 0.16 * level) * CreatureVisuals.display_scale(species))
 	if fresh:
 		actor.painted = false
@@ -2079,7 +2079,7 @@ func update_guardian(site_id: String, poi: Dictionary, anchor: Dictionary, now: 
 		place(id, actor, home + lunge, PathMotion.yaw_of(battle_focus(fight) - home), delta)
 		guardian_battle_pose(actor, fight, now)
 	elif menacing:
-		update_menace(site_id, actor, id, home, squad_pos, String(spec.get("species", "tenerys")), delta)
+		update_menace(site_id, actor, id, home, squad_pos, CreatureVisuals.shown_species(String(spec.get("species", "tenerys"))), delta)
 	else:
 		var speed := place(id, actor, stand, PathMotion.yaw_of(face - stand), delta)
 		if not actor.player or not actor.player.is_playing() or actor.current_id in ["Idle", "Walk", "Run", "stalk", "alert"]:
@@ -2270,7 +2270,7 @@ const CREATURE_MODEL_YAW := -PI * 0.5
 
 func melee_distance(site_id: String) -> float:
 	var spec: Dictionary = game.client.poi(site_id).get("guardian", {})
-	var species := String(spec.get("species", ""))
+	var species := CreatureVisuals.shown_species(String(spec.get("species", "")))
 	if species.is_empty() or not CreatureVisuals.active(species):
 		return MELEE
 	var reach: Array = CreatureVisuals.entry(species).get("authored_bounds_m", {}).get("x", [0.0, 0.0])
@@ -2596,7 +2596,7 @@ func update_fight_fx(now: float) -> void:
 				game.fx.burst_world(struck.position + Vector3.UP * 0.4, "hit")
 			game.fight_hit.emit(site_id, "guardian", "squad")
 		elif kind in ["telegraph", "ability"] and who == "guardian":
-			game.creature_roared.emit(site_id, String(fight.get("species", "")))
+			game.creature_roared.emit(site_id, CreatureVisuals.shown_species(String(fight.get("species", ""))))
 		elif kind == "death":
 			game.fight_hit.emit(site_id, "death", who)
 	fight_fx_t = elapsed
@@ -2606,7 +2606,7 @@ func update_battle_hud(now: float) -> void:
 	if fight.is_empty() or String(fight.get("outcome", "pending")) != "pending":
 		game.hud.hide_battle()
 		return
-	var species := String(fight.get("species", ""))
+	var species := CreatureVisuals.shown_species(String(fight.get("species", "")))
 	var boss_fight := species == "ancient_maw"
 	var hp := 0.0
 	var hp_max := 1.0

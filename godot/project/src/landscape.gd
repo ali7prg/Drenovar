@@ -120,7 +120,7 @@ const PLACEMENT_GHOST := preload("res://src/placement_ghost.gdshader")
 # Creature bodies at scale 1, measured from the GLB models: half length (the head
 # is at +X) and half width. Battle places hug this outline.
 const CREATURE_BODY := {"velkor": Vector2(2.51, 1.19), "tenerys": Vector2(2.63, 0.69),
-	"kamneklyk": Vector2(2.62, 1.04), "dragor": Vector2(3.15, 1.07)}
+	"kamneklyk": Vector2(2.62, 1.04)}
 # Creature models look along +X; headings (atan2(dx, dz)) look along +Z.
 const CREATURE_YAW := -PI * 0.5
 # Gap between the melee arc and the creature's body.
@@ -1980,7 +1980,7 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 		# turns round in four steps of its authored 45° turn clip (the body's yaw follows the clip's own
 		# yaw curve, so a standing foot stays where it is), stands a moment and walks back. The rest at
 		# each end lasts as long as that takes at the clip's own tempo (4 s for Velkor as before; longer
-		# for the heavier Kamneklyk, Dragor and Kornelom); the walk between the ends is unchanged.
+		# for the heavier Kamneklyk and Kornelom); the walk between the ends is unchanged.
 		var turn_clip := &""
 		var turn_time := -1.0
 		var turning := false
@@ -2418,7 +2418,7 @@ func present_battle_fx(id: String, p: Vector3, encounter: Dictionary, army: Dict
 			var attacker: Vector3=members.get(strike_shower(route,float(hit[0]),str(hit[5]),int(hit[6])),centre)
 			var direction: Vector3=(attacker-p).normalized()
 			var contact:=p+direction*minf(creature_body(encounter).y,attacker.distance_to(p)*.5)
-			battle_fx.spark(contact,age/180.0,Color("#9a8060") if creature_species(encounter) in ["dragor","kamneklyk"] else Color("#94745a"),(.70 if str(hit[5]) in ["ENG-01","ENG-06"] else .45)*beast_k,fposmod(at*.013,1.0))
+			battle_fx.spark(contact,age/180.0,Color("#9a8060") if creature_species(encounter) == "kamneklyk" else Color("#94745a"),(.70 if str(hit[5]) in ["ENG-01","ENG-06"] else .45)*beast_k,fposmod(at*.013,1.0))
 	# Same target and exact authoritative tick only. Final contact remains separate.
 	var numbers := {}
 	for hit in timeline.hits:

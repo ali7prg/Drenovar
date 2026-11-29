@@ -24,6 +24,13 @@ const V010 := {"idle": "Idle", "combat_idle": "Idle", "walk": "Walk", "run": "Ru
 const SPECIAL_EVENTS := ["antler_charge", "pounce", "tusk_sweep", "shockwave"]
 ## LOD1 <-> LOD2 hysteresis around the switch distance (fraction of it).
 const LOD_HYSTERESIS := 0.12
+## Species taken out of the game (owner, 2026-11-29: Горный Драгор is gone): a guardian or battle a
+## server published before the change is drawn as the species that took its place; the world map and
+## the city skip a retired species (it has no creatureModels row), so it is never drawn as itself.
+const RETIRED := {"dragor": "kornelom"}
+
+static func shown_species(species: String) -> String:
+	return str(RETIRED.get(species, species))
 
 static var _enabled := -1
 static var _registry := {}
@@ -174,7 +181,7 @@ static func _material(species: String, level: int, source: Material, group: Stri
 	var src := source as BaseMaterial3D
 	var e := entry(species)
 	var lv: Dictionary = e.get("levels", {}).get(str(level), {}).duplicate()
-	# "groups": per material group overrides of the level (e.g. Dragor's skin creases glow less than plate seams)
+	# "groups": per material group overrides of the level (e.g. one material group glowing less than another)
 	var over = lv.get("groups", {}).get(group, {}) if lv.get("groups") is Dictionary else {}
 	if over is Dictionary:
 		lv.merge(over, true)

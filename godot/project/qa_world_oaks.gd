@@ -2,11 +2,12 @@ extends SceneTree
 
 # Build 1027: Древний Корнелом and Лесной Велькор all over the shared world map (server patch
 # kornelom-world-v1 in ali7prg/drenovar-server, live since 2026-11-29: 12 oaks and 12 Velkors,
-# 4 of each level, ids <species>-<level>-<n>; velkor-1..3, Kamneklyk and Dragor unchanged).
+# 4 of each level, ids <species>-<level>-<n>; velkor-1..3 and Kamneklyk unchanged). Горный Драгор is out of the
+# game since 2026-11-29 (owner): dragor-1..3 are no longer published, and a leftover dragor encounter is not drawn.
 # The world encounters below are the server's sites as world62.mjs places them.
 # Checks: every oak stands on the world map as the kornelom model of its level, on the
 # ground, idle or walking its patrol, and so is every Velkor; every world creature has a tap
-# marker; the hunt list holds all 30 creatures nearest first with the species' own portraits.
+# marker; the hunt list holds all 27 creatures nearest first with the species' own portraits.
 #   godot --headless --path . -s qa_world_oaks.gd
 
 var checks := 0
@@ -20,9 +21,6 @@ const SITES := [
 	["kamneklyk-1", "kamneklyk", 1, 102.5, 20, 104.9, 20],
 	["kamneklyk-2", "kamneklyk", 2, -77.5, 75, -75.1, 75],
 	["kamneklyk-3", "kamneklyk", 3, 92.5, 57.5, 94.197, 59.197],
-	["dragor-1", "dragor", 1, -72.5, -87.5, -70.1, -87.5],
-	["dragor-2", "dragor", 2, 70, -95, 72.4, -95],
-	["dragor-3", "dragor", 3, -102.5, -97.5, -100.1, -97.5],
 	["kornelom-3-1", "kornelom", 3, 7.5, 15, 9.9, 15],
 	["kornelom-2-1", "kornelom", 2, -122.5, -72.5, -120.1, -72.5],
 	["kornelom-2-2", "kornelom", 2, 110, -57.5, 112.4, -57.5],
@@ -49,7 +47,6 @@ const SITES := [
 const SPECIES := {
 	"velkor": ["Лесной Велькор", 1900, [1000, 3000, 8000], "antlers"],
 	"kamneklyk": ["Камнеклык", 2300, [1200, 3600, 9000], "bones"],
-	"dragor": ["Горный Драгор", 6500, [3000, 7500, 15000], "armor_plates"],
 	"kornelom": ["Древний Корнелом", 4200, [2000, 5000, 12000], "heartwood"],
 }
 
@@ -131,7 +128,29 @@ func run() -> void:
 		marked[str(marker.id)] = true
 	check(marked.size() == SITES.size(), "Tap markers for %d of %d world creatures" % [marked.size(), SITES.size()])
 
-	# The hunt list: all 30, nearest to the player's town first, each with its species portrait.
+	# Горный Драгор is out of the game (2026-11-29): a dragor site a server published before the change
+	# is neither drawn nor marked, and nothing else changes on the map.
+	var leftover: Dictionary = encounters()[0].duplicate(true)
+	leftover.id = "dragor-2"
+	leftover.position = {"x": 70, "z": -95}
+	leftover.patrol = [{"x": 70, "z": -95}, {"x": 72.4, "z": -95}]
+	leftover.spec.id = "dragor"
+	leftover.spec.name = "Горный Драгор"
+	var with_leftover: Dictionary = state.duplicate(true)
+	with_leftover.world.encounters.append(leftover)
+	stage.target = stage.ground_point(stage.point(leftover.position))
+	stage.update_camera(0, true)
+	for i in 6:
+		stage.present_creatures(with_leftover, 610000.0 + i * 250.0, 0.25)
+		await process_frame
+	check(stage.creatures.get_node_or_null(NodePath("dragor-2")) == null, "A leftover Dragor is drawn on the world map")
+	check(not stage.creature_markers.any(func(m: Dictionary) -> bool: return str(m.id) == "dragor-2"), "A leftover Dragor has a tap marker")
+	check(stage.creature_markers.size() == SITES.size(), "Tap markers changed with a leftover Dragor: %d" % stage.creature_markers.size())
+	for i in 3:
+		stage.present_creatures(state, 612000.0 + i * 250.0, 0.25)
+		await process_frame
+
+	# The hunt list: all 27, nearest to the player's town first, each with its species portrait.
 	# The offline state has no town of the player on the world map: put it on settlement slot 0.
 	game.state.world.encounters = state.world.encounters
 	if str(game.player_id).is_empty():

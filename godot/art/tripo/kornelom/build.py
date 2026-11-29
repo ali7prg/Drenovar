@@ -24,6 +24,7 @@ import rig
 import kskel
 import clips
 import textures
+import rootik
 import skinning                      # godot/art/tripo/skinning.py (decimation with UV-seam protection)
 from gltfio import Writer
 
@@ -191,15 +192,6 @@ def attack_meta(frames, windup_end, impact, recovery):
                            "recovery": [round(recovery / n, 3), 1.0], "impact": round(impact / n, 3)}}
 
 
-def gait_events(name, frames):
-    ev = []
-    for grp, off in ((clips.GROUP_A, 0.0), (clips.GROUP_B, 0.5)):
-        for leg in grp:
-            f = int(round(((off + clips.STAGGER[leg]) % 1.0) * frames)) % frames
-            ev.append({"event": "footstep", "frame": f, "time": f / FPS, "foot": "root_" + leg.lower()})
-    return sorted(ev, key=lambda e: e["frame"])
-
-
 # ------------------------------------------------------------------ glTF
 def write_gltf(path, lods, anims, tex_names):
     w = Writer()
@@ -275,7 +267,8 @@ def write_gltf(path, lods, anims, tex_names):
                 pass  # untouched by this clip: still keyed (Godot drops immutable tracks on import)
             sm.append({"input": tin, "output": w.add(q.astype(np.float32), "VEC4"), "interpolation": "LINEAR"})
             ch.append({"sampler": len(sm) - 1, "target": {"node": jn[nm], "path": "rotation"}})
-            if nm in ("MotionRoot", "Base"):
+            # translation: the root motion joints always, any other joint (a root shifted on its foot) when moved
+            if nm in ("MotionRoot", "Base") or np.abs(Tt[:, i]).max() > 1e-6:
                 tv = kskel.REST_T[i][None, :] + Tt[:, i]
                 sm.append({"input": tin, "output": w.add(tv.astype(np.float32), "VEC3"), "interpolation": "LINEAR"})
                 ch.append({"sampler": len(sm) - 1, "target": {"node": jn[nm], "path": "translation"}})
@@ -329,6 +322,8 @@ def main():
         report[f"lod{lod}"] = {"tris": int(len(Fd)), "verts": int(len(lods[lod][0]))}
     P2, _, _, _, J2, W2 = lods[2]
     P1, _, _, _, J1, W1 = lods[1]
+    rootik.prepare(P1, J1, W1)                       # root contacts for the walk / run / root pins
+    report["root_settle_deg"] = {k: round(v, 1) for k, v in rootik.SETTLE.items()}
     anims, events, extra = {}, {}, {}
     for name, (fn, frames, loop) in clips.CLIPS.items():
         poses, yaw = clips.sample(name)
@@ -347,8 +342,8 @@ def main():
         anims[name] = (poses, yaw)
         if yaw[0] is not None:
             extra[name] = {"motion": {"yaw_deg": float(yaw[-1]), "yaw": [math.radians(y) for y in yaw]}}
-    events["walk"] = gait_events("walk", clips.CLIPS["walk"][1])
-    events["run"] = gait_events("run", clips.CLIPS["run"][1])
+    events["walk"] = clips.EVENTS["walk"]
+    events["run"] = clips.EVENTS["run"]
     extra["walk"] = {"speed_mps": clips.SPEED["walk"]}
     extra["run"] = {"speed_mps": clips.SPEED["run"]}
     events["roar"] = [{"event": "sound", "frame": 16, "time": 16 / FPS}, {"event": "glow_flare", "frame": 22}]

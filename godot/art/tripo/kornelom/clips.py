@@ -10,6 +10,7 @@ import math
 import numpy as np
 import rigdef as R
 import kskel
+import rootik
 from kcommon import q_axis, q_mul, FPS
 
 TAU = 2 * math.pi
@@ -171,116 +172,6 @@ def idle(t, T):
     return p
 
 
-def tip_world(pose, leg):
-    i = R.INDEX[f"Root_{leg}_02"]
-    Rw, Pw = kskel.fk(pose)
-    return Pw[i] + Rw[i] @ (R.TAIL[i] - R.HEAD[i])
-
-
-def plant(p, targets, iters=10):
-    """Root IK: for each leg, the lift and the sweep of Root_<leg>_01 that put the root tip on its target x / y
-    (planted roots stay put on the ground while the body rocks above them). Numeric Newton on two angles."""
-    base_q = {b: q.copy() for b, q in p.q.items()}
-    sol = {}
-    for leg, tgt in targets.items():
-        side = 1.0 if LEG_AZ[leg] < 0 else -1.0
-        x = np.zeros(2)  # lift, sweep (deg)
-
-        def tip(xx):
-            pp = P()
-            pp.q = dict(base_q)
-            pp.t = dict(p.t)
-            for l2, (lf, sw) in sol.items():
-                pp.rot(f"Root_{l2}_01", lift_axis(l2), lf).rot(f"Root_{l2}_01", (0, 1, 0), side_of(l2) * sw)
-            pp.rot(f"Root_{leg}_01", lift_axis(leg), xx[0]).rot(f"Root_{leg}_01", (0, 1, 0), side * xx[1])
-            return tip_world(pp.arrays(), leg)
-        for _ in range(iters):
-            f0 = tip(x)
-            err = np.array([tgt[0] - f0[0], 3.0 * (tgt[1] - f0[1])])     # height first, then travel
-            if np.abs(err).max() < 2e-3:
-                break
-            Jm = np.zeros((2, 2))
-            for k in range(2):
-                dx = np.zeros(2); dx[k] = 0.5
-                f1 = tip(x + dx)
-                Jm[:, k] = [(f1[0] - f0[0]) / 0.5, 3.0 * (f1[1] - f0[1]) / 0.5]
-            step = np.linalg.lstsq(Jm, err, rcond=None)[0]
-            x = x + np.clip(step, -15, 15)
-            x = np.clip(x, [-25, -40], [40, 40])
-        sol[leg] = (x[0], x[1])
-    for leg, (lf, sw) in sol.items():
-        p.rot(f"Root_{leg}_01", lift_axis(leg), lf).rot(f"Root_{leg}_01", (0, 1, 0), side_of(leg) * sw)
-    return sol
-
-
-def side_of(leg):
-    return 1.0 if LEG_AZ[leg] < 0 else -1.0
-
-
-REST_TIP = {leg: R.TAIL[R.INDEX[f"Root_{leg}_02"]].copy() for leg in LEG_AZ}
-
-
-def gait(t, T, speed, duty, step_h, curl, rock, lean, crown_amp, arm_amp, heavy):
-    """Root shuffle in place. The oak rocks onto one side's roots (they stay planted, sliding back at the ground
-    speed under the in-place body, solved by root IK) while the other side's roots rise, reach forward and plant;
-    then the other way. The trunk and crown follow late; the ground jaw is carried."""
-    p = P()
-    ph = (t / T) % 1.0
-    w = TAU * ph
-    stance_t = duty * T
-    # body: roll onto the planted side (A = left plants at 0), rise so the planted side stays down, sway the yaw
-    load = math.sin(w + 0.35)                 # +1: weight on the left roots
-    roll = -rock * load
-    p.roll("Base", roll).yaw("Base", 0.55 * rock * math.sin(w - 1.2))
-    p.move("Base", (0.0, 1.6 * math.sin(math.radians(abs(roll))) + 0.015 * heavy * (1 - math.cos(2 * w)), 0.0))
-    p.pitch("Base", -0.3 * lean - 0.5 * heavy * math.sin(2 * w + 1.0))
-    p.pitch("Jaw", 4.0 + 1.0 * math.sin(2 * w + 0.2)).roll("Jaw", 0.6 * rock * load)
-    p.roll("Trunk", 0.6 * rock * math.sin(w - 0.5)).pitch("Trunk", -0.6 * lean + 0.8 * heavy * math.sin(2 * w - 0.4))
-    p.yaw("Trunk", -0.4 * rock * math.sin(w - 1.3))
-    p.roll("Head", 0.5 * rock * math.sin(w - 1.2)).pitch("Head", -0.4 * lean + 1.6 + 1.2 * heavy * math.sin(2 * w - 1.1))
-    p.yaw("Head", 0.7 * rock * math.sin(w - 1.8))
-    p.yaw("Arm_L_01", -arm_amp * math.sin(w - 0.7)).roll("Arm_L_01", 0.5 * arm_amp * math.sin(2 * w - 1.0))
-    p.yaw("Arm_L_02", -0.6 * arm_amp * math.sin(w - 1.3)).roll("Arm_L_02", 0.7 * arm_amp * math.sin(2 * w - 1.4))
-    p.roll("Arm_L_03", 0.9 * arm_amp * math.sin(2 * w - 1.9))
-    p.pitch("Arm_R_01", 0.6 * arm_amp * math.sin(w + 2.3)).roll("Arm_R_01", -0.4 * arm_amp * math.sin(2 * w - 0.6))
-    crown_sway(p, t, T, crown_amp, k=2, lag=0.8)
-    crown_sway(p, t, T, crown_amp * 0.6, k=1, lag=0.3)
-    targets = {}
-    for grp, off in ((GROUP_A, 0.0), (GROUP_B, 0.5)):
-        for leg in grp:
-            u = (ph - off - STAGGER[leg]) % 1.0
-            rest = REST_TIP[leg]
-            # a root swept about its pivot travels along x only as far as its azimuth allows (back roots slip a bit)
-            half = 0.5 * speed * stance_t * min(1.0, abs(math.sin(math.radians(LEG_AZ[leg]))) / 0.85)
-            if u < duty:
-                s = u / duty
-                x = rest[0] + half - 2 * half * s
-                y = rest[1] - 0.04 - 0.03 * bump(s, 0.0, 0.2)    # planted: pressed into the soil, a stamp at the plant
-                cl = -2.0 * bump(s, 0.0, 0.3)
-            else:
-                s = (u - duty) / (1 - duty)
-                x = rest[0] - half + 2 * half * smoother(s)
-                y = rest[1] + step_h * math.sin(math.pi * s) ** 1.2
-                cl = curl * math.sin(math.pi * min(1.0, s * 1.1)) ** 1.5
-            p.rot(f"Root_{leg}_02", lift_axis(leg), cl)
-            targets[leg] = (x, y)
-    # the back roots drag: a small lift each time the weight changes sides, no stride
-    targets["B"] = (REST_TIP["B"][0], REST_TIP["B"][1] + 0.5 * step_h * abs(math.sin(TAU * (ph - 0.12))) ** 3)
-    p.rot("Root_B_02", lift_axis("B"), 0.4 * curl * abs(math.sin(TAU * (ph - 0.1))) ** 3)
-    plant(p, targets)
-    return p
-
-
-def walk(t, T):
-    return gait(t, T, speed=SPEED["walk"], duty=0.6, step_h=0.4, curl=16.0, rock=3.8, lean=2.0,
-                crown_amp=2.4, arm_amp=6.0, heavy=1.0)
-
-
-def run(t, T):
-    return gait(t, T, speed=SPEED["run"], duty=0.55, step_h=0.5, curl=20.0, rock=4.8, lean=6.0,
-                crown_amp=4.5, arm_amp=10.0, heavy=1.8)
-
-
 def alert(t, T):
     p = P()
     a = smoother(t / 0.7)
@@ -388,14 +279,14 @@ def attack_slam(t, T):
 
 
 def attack_roots(t, T):
-    """Special (shockwave): rears up, tears its roots half out of the ground, then slams everything down -
-    trunk, arms and roots - and the outer roots burst up through the earth around it."""
+    """Special (shockwave): rears up on its anchor roots, tears the others half out of the ground, then slams
+    everything down - trunk, arms and roots - and the outer roots burst up through the earth around it. The anchor
+    roots (the two that rest on the ground, PINNED_ROOTS) hold their footprints throughout: the oak never floats."""
     p = P()
     tc = CONTACT["attack_roots"]
     rear = float(keys([(0, 0), (0.6, 0.55), (1.15, 1.0), (tc - 0.08, 0.8), (tc, -0.55), (tc + 0.3, -0.45),
                        (2.2, -0.05), (T, 0)], t))
     rr = max(rear, 0.0)
-    p.move("Base", (0.0, 0.035 * rr - 0.03 * bump(t, tc, tc + 0.35), 0.0))
     p.pitch("Base", 2.5 * rear)
     p.pitch("Trunk", 4.0 * rear).pitch("Head", 9.0 * rear + 3.0 * ring(t, tc, 2.2, 2.5))
     p.pitch("Jaw", 7.0 * rr - 3.0 * bump(t, tc, tc + 0.25))
@@ -407,6 +298,8 @@ def attack_roots(t, T):
     # roots: lifted (torn up) while rearing, stamped down at contact, then the outer roots erupt
     erupt = float(keys([(0, 0), (tc, 0), (tc + 0.12, 1.0), (tc + 0.45, 0.85), (2.3, 0.1), (T, 0)], t))
     for i, leg in enumerate(LEG_AZ):
+        if leg in PINNED_ROOTS:
+            continue          # these stay on the ground (pinned in sample())
         d = 0.03 * i
         root_leg(p, leg, lift=6.0 * erupt + 11.0 * float(keys([(0, 0), (0.7 + d, 0.6), (1.15, 1.0), (tc - 0.05, 0.9), (tc + d, -0.15),
                                                   (tc + 0.4, 0.0), (T, 0)], t)),
@@ -476,15 +369,19 @@ def death(t, T):
 
 DEATH_ROLL = 82.0
 DEATH_PIVOT = np.array([-0.4, 0.0, 1.35])
-SPEED = {"walk": 0.8, "run": 1.5}
+PINNED_ROOTS = ("BL", "FR")
+# standing clips whose body moves enough to drag the two roots that rest on the soil: those roots stay pinned
+ANCHORED = ("attack_roots", "attack_slam", "roar", "alert")
+SPEED = {"walk": 0.45, "run": 0.75}     # = gait.GAITS speeds
+EVENTS = {}
 CONTACT = {"attack_slam": 31 / FPS, "attack_roots": 42 / FPS}
 GROUND = {"death": 64 / FPS}
 
 # name: (fn, frames, loop)
 CLIPS = {
     "idle": (idle, 120, True),
-    "walk": (walk, 60, True),
-    "run": (run, 36, True),
+    "walk": (None, 60, True),      # gait.py (root IK on the planted contacts)
+    "run": (None, 36, True),
     "alert": (alert, 42, False),
     "turn_left": (lambda t, T: turn(t, T, 1.0), 42, False),
     "turn_right": (lambda t, T: turn(t, T, -1.0), 42, False),
@@ -497,7 +394,12 @@ CLIPS = {
 
 
 def sample(name):
-    """-> list of pose arrays for frames 0..N (inclusive), and the controller yaw (turns) per frame."""
+    """-> list of pose arrays for frames 0..N (inclusive), and the controller yaw (turns) per frame.
+    walk / run and the root pins of attack_roots need the contact vertices (rootik.prepare) first."""
+    if name in ("walk", "run"):
+        import gait
+        poses, EVENTS[name] = gait.sample(name)
+        return poses, [None] * len(poses)
     fn, frames, loop = CLIPS[name]
     T = frames / FPS
     poses, yaw = [], []
@@ -506,4 +408,17 @@ def sample(name):
         pp = fn(t, T)
         poses.append(pp.arrays())
         yaw.append(getattr(pp, "motion_yaw", None))
+    if name in ANCHORED and rootik.CONTACT:
+        # the anchor roots hold their footprints (where they rest in idle) through the whole clip
+        rest = kskel.identity_pose()
+        # BL: all of it that rests on the soil (its foot is part of the root plate); FR: its outer root (the rest of
+        # it is shared with the ground jaw, which opens and shuts in these clips)
+        held = {"BL": rootik.resting("BL"), "FR": rootik.CONTACT["FR"]}
+        P0, J0, W0 = rootik._MESH["P"], rootik._MESH["J"], rootik._MESH["W"]
+        home = {leg: kskel.skin(P0[v], J0[v], W0[v], rest) for leg, v in held.items()}
+        x = None
+        for pose in poses:
+            x, _ = rootik.pin_many(pose, home, x, use_clear=False, contacts=held)
+            for leg, a in x.items():
+                rootik.apply(pose, leg, a)
     return poses, yaw

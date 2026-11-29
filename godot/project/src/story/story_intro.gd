@@ -219,6 +219,9 @@ func beast(id: String, level: int, tint := Color.WHITE, size := 1.0) -> Rig:
 	var actor := Rig.new()
 	actor.model_scale = (1.02 + 0.16 * level) * CreatureVisuals.display_scale(species) * size
 	actor.painted = false
+	# The creature models look along their +X (landscape.gd CREATURE_YAW): turned to look where they go and
+	# where the scene faces them (until 1027 the story's beasts ran and stood flank first).
+	actor.model_yaw = -PI * 0.5
 	if CreatureVisuals.active(species):
 		actor.creature_species = species
 		actor.creature_level = level
@@ -442,6 +445,14 @@ const HALL_FRONT := Vector3(0, 0, 1)
 const HALL_DOOR_OFFSET := Vector3(0.0, 0, 1.6)
 ## The ruined watchpost (lf_env_ruined_watchpost_1 of the forest world): the cover on the trail.
 const RUIN := Vector2(-69.7, 24.8)
+## The pack wolf's return for the chase (build 1028): from the edge it was sent to, to its mark before the door.
+const WOLF_BACK_FROM := Vector2(-62.0, -26.0)
+const WOLF_MARK := Vector2(-79.4, -13.0)
+const WOLF_BACK_AT := 33.0
+const WOLF_AT_MARK := 36.0
+const TENERYS_BACK_FROM := Vector2(-86.0, 8.0)
+const TENERYS_MARK := Vector2(-88.5, -3.0)
+const TENERYS_BACK_AT := 34.2
 
 func hall_out() -> Vector3:
 	return HALL_FRONT
@@ -521,6 +532,15 @@ func show_actor(id: String, xz: Vector2, yaw_deg: float, clip: Array = [], lift 
 	actor_y_offset[id] = lift
 	if not clip.is_empty() and actor is Rig:
 		(actor as Rig).play(clip, 0.0, true)
+
+## A beast of the pack comes back at a run: shown at `from` (out of the frame), at `mark` after `seconds`,
+## turned to `end_yaw_deg` there; the run cycle at the pace of the ground it covers (authored m/s × its size).
+func run_back(id: String, from: Vector2, mark: Vector2, seconds: float, end_yaw_deg: float) -> void:
+	var beast_rig: Rig = cast[id]
+	var pace := from.distance_to(mark) / maxf(seconds, 0.1)
+	show_actor(id, from, rad_to_deg(atan2(mark.x - from.x, mark.y - from.y)), ["run"])
+	walk(id, [mark], pace, ["run"], ["alert", "idle"], deg_to_rad(end_yaw_deg), 0.0,
+		clampf(pace / maxf(0.5, CreatureVisuals.clip_speed("tenerys", "Run") * beast_rig.model_scale), 0.45, 1.6))
 
 func hide_actor(id: String) -> void:
 	(cast[id] as Node3D).visible = false
@@ -778,13 +798,19 @@ func script_timeline() -> void:
 		play("tim", ["lf_civilian_look_back", "lf_civilian_cage_wait"], 0.3))
 	cam(LT + 5.8, ["danko", "orc"], 14.0)
 	cam(35.4, "danko", 15.0)
+	# Build 1028 (QA №12 «волк стаи мгновенно появляется у клетки»): the pack wolf was switched on at its
+	# mark before the door at 35.4 s, in the middle of this continuous shot (body, legs and tail there
+	# between two frames, then a stalk cycle on the spot), and Tenerys the same way at the shot's left
+	# edge. Both now come back at a run from the edge the warden sent them to (their exit points of
+	# 23.3 s, outside the frame when they set off), enter the shot from its border and pull up at the
+	# same marks, the wolf facing the trail in time for its line (36.3 s); the chase starts as before.
+	at(WOLF_BACK_AT, func() -> void: run_back("wolf", WOLF_BACK_FROM, WOLF_MARK, WOLF_AT_MARK - WOLF_BACK_AT, 150.0))
+	at(TENERYS_BACK_AT, func() -> void: run_back("tenerys", TENERYS_BACK_FROM, TENERYS_MARK, WOLF_AT_MARK - TENERYS_BACK_AT, 120.0))
 	# ----- beat 3: the chase -----
 	var trail: Array = trail_points("lf_site_01", "lf_mark_ruined_arch", Vector2(-75.6, -8.6), ARCH)
 	var hide_spot := RUIN + Vector2(1.6, 3.5)    # at the ruin's south-east foot: in view of the ruin shot
 	at(35.4, func() -> void:
-		walk("danko", trail + [ARCH + Vector2(3.6, 3.0), RUIN + Vector2(3.6, 0.2), hide_spot], 3.6, ["lf_story_run"], ["lf_story_hide"], deg_to_rad(-150.0))
-		show_actor("wolf", Vector2(-79.4, -13.0), 150.0, ["stalk"])
-		show_actor("tenerys", Vector2(-88.5, -3.0), 120.0, ["idle"]))
+		walk("danko", trail + [ARCH + Vector2(3.6, 3.0), RUIN + Vector2(3.6, 0.2), hide_spot], 3.6, ["lf_story_run"], ["lf_story_hide"], deg_to_rad(-150.0)))
 	at(36.3, func() -> void:
 		play("wolf", ["alert", "idle"], 0.2)
 		play("tenerys", ["alert", "idle"], 0.2)

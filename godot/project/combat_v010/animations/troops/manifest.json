@@ -10,7 +10,7 @@
   ],
   "models": [
     {
-      "baked_attack_max_foot_error_m": 0.00022831118258182,
+      "baked_attack_max_foot_error_m": 0.000328227615682408,
       "bone_count": 67,
       "clips": [
         "attack_a",
@@ -30,25 +30,25 @@
       "library": "animations/troops/ENG-01.res",
       "lod_validation": [
         {
-          "bin_sha256": "7b2b48d821f276f0cc31b7b93f4b845c0f78b70cc662704fce5fcd029396e963",
+          "bin_sha256": "bb2cfb92c1c83bcacb5b1a18f6238268020da06a9535748f70b73623f92dc9de",
           "file": "res://assets/army/troops06/ENG-01-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "795ab55d42a13b937f94449adcd1d13d7e118d37ca2021cf990a7ce8c663bd39"
+          "sha256": "7dbba6165ad2b9ffb56dfe4bd939a7f7af104bff8930809b01cdbae9f1481f9c"
         },
         {
-          "bin_sha256": "788ec5fa1c9b23babef565e7faf989b02b1300e4607037263a07a309c592ddef",
+          "bin_sha256": "0abe66dbd84b5a8935e7f9b93cdc2767039d62013bc5ee2165139e04e1a8452e",
           "file": "res://assets/army/troops06/ENG-01-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "66cfa06034a81783ebb9f3e6c3ab6df1b7b143950fa0499e89573200b776f6af"
+          "sha256": "6cd9f4bbbe1fa134ab476fcfe84d59446ed47176467fd2228ac5cd719e142cd3"
         }
       ],
       "skeleton_path": "ENG01_Rig/Skeleton3D",
       "source_attack": "Attack",
-      "source_sha256": "795ab55d42a13b937f94449adcd1d13d7e118d37ca2021cf990a7ce8c663bd39",
+      "source_sha256": "7dbba6165ad2b9ffb56dfe4bd939a7f7af104bff8930809b01cdbae9f1481f9c",
       "validation": "Godot load, exact node/bone path checks LOD1+2, foot lock for infantry attacks; aesthetic review pending"
     },
     {
-      "baked_attack_max_foot_error_m": 0.000258761079749092,
+      "baked_attack_max_foot_error_m": 0.00025291895144619,
       "bone_count": 67,
       "clips": [
         "attack_a",
@@ -68,26 +68,26 @@
       "library": "animations/troops/ENG-02.res",
       "lod_validation": [
         {
-          "bin_sha256": "6f02d7e55f56204f7e066b669fb3b3d2aa373cc274c4074a41a786d1ffd24cd2",
+          "bin_sha256": "604864739bebd1614470c19d866022866d5300fc7998624c4e35c533360b5565",
           "file": "res://assets/army/troops06/ENG-02-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "8cebc876972efdfa17873ede6f4e544076fc4b1bbab4a4c0b894483f63182bbb"
+          "sha256": "b789754a7a5e9d5164391d41371b5fa065c7fd4534df1638b4f72fe22b006d95"
         },
         {
-          "bin_sha256": "365bc4a09b75df9aa54f42514e2a4f5ccbc8a6ffc885b263374a60b621ddaaaa",
+          "bin_sha256": "205994c1af1d8e8dac31095abec1186ce42481720cb0c0d9bf0c493bec097bf5",
           "file": "res://assets/army/troops06/ENG-02-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "be839e72ce18197434b436345fde919d254ceed930040d7077d5f7dc9c28b461"
+          "sha256": "8e4e5a69dd41fc3649c56246cf87cdb01f363ab7a97dc7cd97424916c1d9cde6"
         }
       ],
       "skeleton_path": "ENG02_Rig/Skeleton3D",
       "source_attack": "Sword_Drill",
-      "source_sha256": "8cebc876972efdfa17873ede6f4e544076fc4b1bbab4a4c0b894483f63182bbb",
+      "source_sha256": "b789754a7a5e9d5164391d41371b5fa065c7fd4534df1638b4f72fe22b006d95",
       "validation": "Godot load, exact node/bone path checks LOD1+2, foot lock for infantry attacks; aesthetic review pending"
     },
     {
-      "baked_attack_max_foot_error_m": 0.00280615640804172,
-      "bone_count": 67,
+      "baked_attack_max_foot_error_m": 0.00395158026367426,
+      "bone_count": 69,
       "clips": [
         "attack_a",
         "attack_b",
@@ -106,25 +106,25 @@
       "library": "animations/troops/ENG-03.res",
       "lod_validation": [
         {
-          "bin_sha256": "44ebc7fe874fefd25a99bc2b0f7bc63fee3da4f29d54e2e4fff741c1d0dc868e",
+          "bin_sha256": "74555fa4125dc61fb070af6f4677781969c6bf61ee0e0ee93993994781a4d6b4",
           "file": "res://assets/army/troops06/ENG-03-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "652bbad16aee53a6e32e51e5ba925ac7cc6fc8ec7478fa21627ae705a947d3d8"
+          "sha256": "7e75689756cd664b857c6868c5f3ba089f5f471170891e41a02e093f1d3d4064"
         },
         {
-          "bin_sha256": "75b4e2fb29c1cb96c8c8de2887630520fd2cff2e3246497321a50cd4d1bd3861",
+          "bin_sha256": "ce54d668d23cc4d56c6e179880b4c04b179ad53bbfcac472052b3529273d01d5",
           "file": "res://assets/army/troops06/ENG-03-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "2d06b035e2c4c0b8bf3643c756e619cdf1a8ba42dd3696579f6777aa55d73f33"
+          "sha256": "057c87c53963745bcf7f0bddd35d992c5e13696a7c2a3c5950c7cf34104edb0f"
         }
       ],
       "skeleton_path": "ENG03_Rig/Skeleton3D",
       "source_attack": "Bow_Draw",
-      "source_sha256": "652bbad16aee53a6e32e51e5ba925ac7cc6fc8ec7478fa21627ae705a947d3d8",
+      "source_sha256": "7e75689756cd664b857c6868c5f3ba089f5f471170891e41a02e093f1d3d4064",
       "validation": "Godot load, exact node/bone path checks LOD1+2, foot lock for infantry attacks; aesthetic review pending"
     },
     {
-      "baked_attack_max_foot_error_m": 0.000264646369032562,
+      "baked_attack_max_foot_error_m": 0.000275897065876052,
       "bone_count": 67,
       "clips": [
         "attack_a",
@@ -144,21 +144,21 @@
       "library": "animations/troops/ENG-04.res",
       "lod_validation": [
         {
-          "bin_sha256": "2015b29df3a692db12e6d25ae1ffb3658ef4745eb833977c0d996cb53d7912cd",
+          "bin_sha256": "287ff41196ca2cd95f05c719a6aa4bbeb0eac2f55c635236a3fdc218657be989",
           "file": "res://assets/army/troops06/ENG-04-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "5ed70cb2a421bb245bce2afc8a53939febb73950f96aeb82baf81e643e84bb4f"
+          "sha256": "693f156d0d6647dc629b6e74f965215821fcba4f02b06e37f84273c185dae8c0"
         },
         {
-          "bin_sha256": "42cb9fcfbbb591e26b85d3fa59bbf7e097bf0fcc47c4e031acfda448579b90b9",
+          "bin_sha256": "d886bdb74aca6d9e7dd21d001e3f2d41334dc85ef0ddf629abe4c09e634d80ed",
           "file": "res://assets/army/troops06/ENG-04-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "2a3863c5513d3ed3a846153a8103b8c3c45e138fed736c69a4efba19a4e5f99d"
+          "sha256": "0a0000f00161ae176a21f0fb50172c573170d80147b0a71e0e65f26c54cac754"
         }
       ],
       "skeleton_path": "ENG04_Rig/Skeleton3D",
       "source_attack": "Crossbow_Reload",
-      "source_sha256": "5ed70cb2a421bb245bce2afc8a53939febb73950f96aeb82baf81e643e84bb4f",
+      "source_sha256": "693f156d0d6647dc629b6e74f965215821fcba4f02b06e37f84273c185dae8c0",
       "validation": "Godot load, exact node/bone path checks LOD1+2, foot lock for infantry attacks; aesthetic review pending"
     },
     {
@@ -183,21 +183,21 @@
       "library": "animations/troops/ENG-06.res",
       "lod_validation": [
         {
-          "bin_sha256": "1865aabc24b677186052c1906ad1f377ca676e491875ff3ecb5352724793fbd1",
+          "bin_sha256": "9119d29dd10878207815d81ece38402ff0c6f1889f402f0cae2b4ebdf815a974",
           "file": "res://assets/army/troops06/ENG-06-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "0401dca37722fe7d66b600c82176564288c7d8a3706b0a6237d2e33af64f67ba"
+          "sha256": "1adce3226eecf245ee268de8e6822205517ef754a0138a238f5e71148d0642ab"
         },
         {
-          "bin_sha256": "fe93b6adcc4603e1bd5f0a8f40ae8b90b94b9e76b73d9c8153faa5113f3623a4",
+          "bin_sha256": "361f88b18aef897509f9fa2f992398718c8d91332a991d4fd3fb812840aa48b3",
           "file": "res://assets/army/troops06/ENG-06-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "7aa4d4918cc57dcf94a82890ca471ec081ab8ce6b72bc2d26b792a46f294bc01"
+          "sha256": "3ce98130dd655e5e3b6f9e92d34febd470756289e2ad14ad2419c20c4e55341d"
         }
       ],
       "skeleton_path": "ENG-06 Armature/Skeleton3D",
       "source_attack": "Attack",
-      "source_sha256": "0401dca37722fe7d66b600c82176564288c7d8a3706b0a6237d2e33af64f67ba",
+      "source_sha256": "1adce3226eecf245ee268de8e6822205517ef754a0138a238f5e71148d0642ab",
       "validation": "Godot load, exact node/bone path checks LOD1+2, foot lock for infantry attacks; aesthetic review pending"
     }
   ],

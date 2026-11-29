@@ -1,0 +1,139 @@
+{
+ "src": "Mounted_Knight",
+ "old": "../.orig/ENG-06-lod1.gltf",
+ "kind": "knight",
+ "landmarks": "../landmarks/Mounted_Knight.json",
+ "prefix": "ENG-06",
+ "material": "ENG-06_tripo_cloth",
+ "scale": 2.6,
+ "lods": {
+  "lod1": {
+   "tris": 34000,
+   "tex": 2048
+  },
+  "lod2": {
+   "tris": 18000,
+   "tex": 1024
+  }
+ },
+ "weapons": [
+  {
+   "name": "Lance",
+   "bone": "wrist.R",
+   "select": {
+    "capsule": [
+     [
+      -0.085,
+      0.35,
+      0.1
+     ],
+     [
+      -0.105,
+      0.95,
+      0.108
+     ]
+    ],
+    "r": 0.03,
+    "include": [
+     60,
+     67
+    ],
+    "exclude": [
+     51,
+     50,
+     27,
+     24
+    ]
+   },
+   "old_mesh": "Lance",
+   "old_sign": "+y",
+   "axis": [
+    "lance_bottom",
+    "lance_top"
+   ]
+  },
+  {
+   "name": "Shield",
+   "bone": "lowerarm02.L",
+   "select": {
+    "plane_seed": [
+     229
+    ],
+    "tol": 0.03,
+    "margin": 0.008,
+    "exclude": [
+     230,
+     226
+    ]
+   },
+   "old_mesh": "Shield",
+   "old_sign": "+y"
+  }
+ ],
+ "frames": {
+  "wrist.R": {
+   "weapon": "Lance"
+  }
+ },
+ "twists": {
+  "lowerarm02.L": {
+   "weapon_normal": "Shield"
+  }
+ },
+ "knight_regions": {
+  "body_radius": 0.35,
+  "rider_radius": 0.16,
+  "neck_radius": 0.34,
+  "tail_radius": 0.14,
+  "belly_y": 1.0,
+  "leg_radius": 0.12
+ },
+ "recenter": {
+  "landmark": "horse_root",
+  "bone": "HorseRoot"
+ },
+ "leg_ik": [
+  [
+   "FrontLUpper",
+   "FrontLKnee",
+   "FrontLHoof"
+  ],
+  [
+   "FrontRUpper",
+   "FrontRKnee",
+   "FrontRHoof"
+  ],
+  [
+   "HindLStifle",
+   "HindLHock",
+   "HindLHoof"
+  ],
+  [
+   "HindRStifle",
+   "HindRHock",
+   "HindRHoof"
+  ]
+ ],
+ "rigid_below": [
+  {
+   "bone": "FrontLHoof",
+   "up": 0.06,
+   "r": 0.16
+  },
+  {
+   "bone": "FrontRHoof",
+   "up": 0.06,
+   "r": 0.16
+  },
+  {
+   "bone": "HindLHoof",
+   "up": 0.06,
+   "r": 0.16
+  },
+  {
+   "bone": "HindRHoof",
+   "up": 0.06,
+   "r": 0.16
+  }
+ ]
+}

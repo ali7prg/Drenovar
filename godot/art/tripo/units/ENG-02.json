@@ -1,0 +1,95 @@
+{
+ "src": "Swordsman",
+ "old": "../.orig/ENG-02-lod1.gltf",
+ "kind": "human",
+ "landmarks": "../landmarks/Swordsman.json",
+ "prefix": "ENG-02",
+ "material": "ENG-02_tripo_cloth",
+ "lods": {
+  "lod1": {
+   "tris": 26000,
+   "tex": 2048
+  },
+  "lod2": {
+   "tris": 12000,
+   "tex": 1024
+  }
+ },
+ "weapons": [
+  {
+   "name": "Sword",
+   "bone": "wrist.R",
+   "select": {
+    "capsule": [
+     [
+      -0.158,
+      0.56,
+      -0.17
+     ],
+     [
+      -0.222,
+      0.17,
+      0.27
+     ]
+    ],
+    "r": 0.03,
+    "exclude": [
+     7
+    ],
+    "include": [
+     4,
+     15
+    ]
+   },
+   "old_mesh": "Sword",
+   "old_sign": "far",
+   "axis": [
+    "sword_hilt",
+    "sword_tip"
+   ]
+  },
+  {
+   "name": "Shield",
+   "bone": "lowerarm02.L",
+   "select": {
+    "plane_seed": [
+     176
+    ],
+    "tol": 0.03,
+    "margin": 0.008,
+    "exclude": [
+     158,
+     168,
+     159
+    ],
+    "attach_dist": 0.025
+   },
+   "old_mesh": "Shield",
+   "old_sign": "+y"
+  }
+ ],
+ "frames": {
+  "wrist.R": {
+   "weapon": "Sword"
+  }
+ },
+ "twists": {
+  "lowerarm02.L": {
+   "weapon_normal": "Shield"
+  }
+ },
+ "drop_comps": [
+  135,
+  141,
+  142,
+  143,
+  144,
+  146,
+  152,
+  156,
+  162,
+  163,
+  164,
+  165
+ ]
+}

@@ -49,6 +49,8 @@ func build():
 	for id in SPECS:
 		var spec: Dictionary = SPECS[id]
 		var file: String = SRC + id + "-lod1.gltf"
+		if not ResourceLoader.exists(file):
+			continue  # DRENOVAR-V6-ROSTER-5: retired units have no model
 		var model: Node3D = load(file).instantiate()
 		root.add_child(model)
 		await process_frame
@@ -105,11 +107,16 @@ func build():
 	quit()
 
 # The troops06 clips carry identity scale tracks on every bone. They are dropped
-# (acceptance: no bone scales); a non-identity key aborts the build.
+# (acceptance: no bone scales); a non-identity key aborts the build. Exception: the archer's
+# nocked arrow joint (godot/art/tripo bowstring rig) hides the arrow by scale after the release.
+const SCALED_JOINTS := ["nocked_arrow"]
+
 func strip_scale(original: Animation) -> Animation:
 	var a: Animation = original.duplicate(true)
 	for i in range(a.get_track_count() - 1, -1, -1):
 		if a.track_get_type(i) != Animation.TYPE_SCALE_3D:
+			continue
+		if bone_of(a.track_get_path(i)) in SCALED_JOINTS:
 			continue
 		for k in a.track_get_key_count(i):
 			var s: Vector3 = a.track_get_key_value(i, k)
@@ -133,10 +140,13 @@ func get_value(a:Animation, track:int, t:float):
 	match a.track_get_type(track):
 		Animation.TYPE_POSITION_3D: return a.position_track_interpolate(track,t)
 		Animation.TYPE_ROTATION_3D: return a.rotation_track_interpolate(track,t)
+		Animation.TYPE_SCALE_3D: return a.scale_track_interpolate(track,t)
 	return null
 
 func mixed(a, b, w:float):
 	if a is Quaternion: return a.slerp(b,w).normalized()
+	if a is Vector3 and b is Vector3 and (a.x < 0.01 or b.x < 0.01):
+		return b if w >= 0.5 else a  # arrow visibility (scale 0/1) switches, never grows
 	return a.lerp(b,w)
 
 func insert(a:Animation, track:int, t:float, v):
@@ -238,6 +248,7 @@ func make_attack(source:Animation, idle:Animation, spec:Dictionary, skel:Skeleto
 			match source.track_get_type(i):
 				Animation.TYPE_POSITION_3D: insert(a, i, t, skel.get_bone_pose_position(bone))
 				Animation.TYPE_ROTATION_3D: insert(a, i, t, skel.get_bone_pose_rotation(bone).normalized())
+				Animation.TYPE_SCALE_3D: insert(a, i, t, skel.get_bone_pose_scale(bone))
 	return {"animation":a, "max_foot_error":max_error}
 
 func apply_track(skel:Skeleton3D, a:Animation, i:int, v):
@@ -246,6 +257,7 @@ func apply_track(skel:Skeleton3D, a:Animation, i:int, v):
 	match a.track_get_type(i):
 		Animation.TYPE_POSITION_3D: skel.set_bone_pose_position(bone, v)
 		Animation.TYPE_ROTATION_3D: skel.set_bone_pose_rotation(bone, v)
+		Animation.TYPE_SCALE_3D: skel.set_bone_pose_scale(bone, v)
 
 func solve_leg(s:Skeleton3D, side:String, target:Vector3):
 	var hip = s.find_bone(ROLE[side+"Thigh"])

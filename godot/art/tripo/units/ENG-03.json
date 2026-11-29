@@ -1,0 +1,127 @@
+{
+ "src": "Archer",
+ "old": "../.orig/ENG-03-lod1.gltf",
+ "kind": "human",
+ "landmarks": "../landmarks/Archer.json",
+ "prefix": "ENG-03",
+ "material": "ENG-03_tripo_cloth",
+ "scale_from": "lengths",
+ "lods": {
+  "lod1": {
+   "tris": 26000,
+   "tex": 2048
+  },
+  "lod2": {
+   "tris": 12000,
+   "tex": 1024
+  }
+ },
+ "weapons": [
+  {
+   "name": "Longbow",
+   "bone": "wrist.L",
+   "select": {
+    "box": [
+     [
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0
+     ]
+    ],
+    "include": [
+     40
+    ],
+    "min_frac": 2.0,
+    "exclude": [
+     41
+    ],
+    "attach_dist": 0.008,
+    "attach_max": 120
+   },
+   "old_mesh": "Longbow",
+   "old_sign": "+y",
+   "axis": [
+    "bow_bottom",
+    "bow_top"
+   ]
+  },
+  {
+   "name": "Arrow",
+   "bone": "nocked_arrow",
+   "select": {
+    "box": [
+     [
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0
+     ]
+    ],
+    "include": [
+     42
+    ],
+    "min_frac": 2.0,
+    "attach_dist": 0.004,
+    "attach_max": 120
+   }
+  }
+ ],
+ "extra_joints": [
+  "bowstring",
+  "nocked_arrow"
+ ],
+ "bowstring": {
+  "bow": "Longbow",
+  "tips": [
+   "bow_bottom",
+   "bow_top"
+  ],
+  "hand": "wrist.L",
+  "draw_hand": "wrist.R",
+  "nock": "hand.R",
+  "grip": "hand.L"
+ },
+ "frames": {
+  "wrist.L": {
+   "weapon": "Longbow",
+   "secondary": "draw",
+   "draw_clip": "Bow_Draw",
+   "draw_hand": "wrist.R",
+   "nock": "hand.R",
+   "tips": [
+    "bow_bottom",
+    "bow_top"
+   ]
+  }
+ },
+ "no_arm_comps": [
+  33
+ ],
+ "rigid_comps": [
+  {
+   "comps": [
+    0,
+    1,
+    4,
+    5,
+    6,
+    7,
+    8,
+    10,
+    11,
+    14
+   ],
+   "bone": "spine01"
+  }
+ ],
+ "hand_radius": 0.07
+}

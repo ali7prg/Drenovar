@@ -6,7 +6,7 @@ extends SceneTree
 #   mesh — the creatures' Walk and Run on a flat floor at scale 1, every 1/30 s, the skinned mesh itself
 #     (MeshInstance3D.bake_mesh_from_current_skeleton_pose, both LODs): no surface more than 2 cm under the
 #     floor (1030: Velkor -42.6 cm, Tenerys -19.4, Kamneklyk -13.9, Kornelom's LOD2 +1.4..+2.0 against
-#     LOD1's -1.4..-1.2), and per support (a leg's paw, a root of Kornelom) the slide of its contact point
+#     LOD1's -1.4..-1.2: the two LODs within 1.5 cm of each other), and per support (a leg's paw, a root of Kornelom) the slide of its contact point
 #     over each stance (within 1.2 cm of the floor) at most 3 cm in the world frame (the clip in place, the
 #     body carried at the clip's speed_mps). Each support's measured stance frames are counted; a support
 #     never measured is reported («опора не измерена»). Needs a display (xvfb-run, gl_compatibility):
@@ -157,6 +157,10 @@ func mesh_contact() -> void:
 				continue
 			for lod in lows:
 				check(float(lows[lod]) >= -0.02, "%s %s %s: lowest surface %+.3f m (no deeper than -0.020)" % [sp, variant, lod, float(lows[lod])])
+			if lows.has("LOD1") and lows.has("LOD2"):
+				# the far LOD stands on the same sole: no rise or sink at the switch (1030: Kornelom -1.4 / +1.4 cm)
+				var gap := absf(float(lows.LOD1) - float(lows.LOD2))
+				check(gap <= 0.015, "%s %s: LOD1 and LOD2 rest on the same sole (%.3f m apart, at most 0.015)" % [sp, variant, gap])
 			for leg in legs:
 				var rows: Array = legs[leg]
 				var covered := 0

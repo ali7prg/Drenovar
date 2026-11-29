@@ -408,6 +408,9 @@ class Fixer:
             if verbose:
                 print("  %s iter %d lowest paw %s" % (clip, it, " ".join("%s %+.3f" % (s[:1] + s[-1], v) for s, v in worst.items())))
         out_R = best[1]
+        tail_lift = self.lift_tail(best[3], out_R, loop)
+        if tail_lift:
+            report["tail_lift_max_deg"] = round(float(np.degrees(max(tail_lift))), 1)
         self.result_T = getattr(self, "result_T", {})
         self.result_T[clip] = best[3]
         report["pelvis_drop_max_m"] = round(float(best[4].max()), 3) if pelvis is not None else 0.0
@@ -469,6 +472,65 @@ class Fixer:
         R[to] = mat_to_quat(W[ft][:3, :3].T @ Gw)
         return R
 
+    def lift_tail(self, TR, out_R, loop, clear=0.03):
+        """TR: the T (translation) array of each frame. The tail must not sweep through the floor: per frame, the tail root is raised (about its
+        own side axis) by the angle that lifts the tail's lowest vertex to `clear`, smoothed in time."""
+        sk = self.new.sk
+        tail = [i for i, n_ in enumerate(sk.names) if n_.startswith("Tail_")]
+        if not tail:
+            return []
+        root = min(tail, key=lambda i: sk.names[i])
+        n = len(TR)
+        need = np.zeros(n)
+        for it in range(3):
+            for q in range(n):
+                W = sk.fk(TR[q], out_R[q])
+                M = W @ self.new.ibm
+                low = 1e9
+                lowp = None
+                for m in self.new.meshes:
+                    idx = np.nonzero(np.isin(m["dom"], tail))[0]
+                    if len(idx) == 0:
+                        continue
+                    V = m["V"][idx]
+                    Ph = np.concatenate([V, np.ones((len(V), 1))], 1)
+                    acc = np.zeros((len(V), 3))
+                    for k in range(4):
+                        acc += m["W"][idx, k:k + 1] * np.einsum("nij,nj->ni", M[m["J"][idx, k]], Ph)[:, :3]
+                    j = int(np.argmin(acc[:, 1]))
+                    if acc[j, 1] < low:
+                        low, lowp = float(acc[j, 1]), acc[j]
+                if lowp is None or low >= clear:
+                    need[q] = 0.0
+                    continue
+                base = W[root][:3, 3]
+                r = max(0.15, float(np.linalg.norm((lowp - base)[[0, 2]])))
+                need[q] = float(np.arcsin(np.clip((clear - low) / r, 0, 0.9)))
+            if need.max() < 1e-3:
+                break
+            k = np.convolve(np.pad(need, 2, mode="wrap" if loop else "edge"), np.ones(5) / 5, mode="valid")
+            k = np.maximum(k, need)
+            for q in range(n):
+                if k[q] <= 0:
+                    continue
+                W = sk.fk(TR[q], out_R[q])
+                # raise: rotate about the body's side axis so the tail tip goes up (the tail points to -X)
+                side_axis = W[sk.parent[root]][:3, :3] @ np.array([0.0, 0.0, 1.0])
+                Rw = axis_angle(side_axis, -k[q]) @ W[root][:3, :3]
+                if (Rw @ np.array([0.0, -1.0, 0.0]))[1] > (W[root][:3, :3] @ np.array([0.0, -1.0, 0.0]))[1] + 1e-6 is False:
+                    pass
+                Rq = out_R[q].copy()
+                Rq[root] = mat_to_quat(W[sk.parent[root]][:3, :3].T @ Rw)
+                # keep the direction that actually lifts
+                W2 = sk.fk(TR[q], Rq)
+                tip = max(tail, key=lambda i: sk.names[i])
+                if W2[tip][1, 3] < W[tip][1, 3]:
+                    Rw = axis_angle(side_axis, k[q]) @ W[root][:3, :3]
+                    Rq[root] = mat_to_quat(W[sk.parent[root]][:3, :3].T @ Rw)
+                out_R[q] = Rq
+            self._tail_bones = getattr(self, "_tail_bones", set()) | {root}
+        return list(need)
+
     def paw_low(self, TR, out_R, side):
         new = self.new
         n = len(TR)
@@ -500,7 +562,7 @@ class Fixer:
         for clip, out_R in self.result.items():
             a = self.new.anims[clip]
             times = self.new.times(a)
-            bones = sorted({b for ch in self.chains.values() for b in ch})
+            bones = sorted({b for ch in self.chains.values() for b in ch} | getattr(self, "_tail_bones", set()))
             any_in = None
             for ch_ in a["channels"]:
                 s = a["samplers"][ch_["sampler"]]

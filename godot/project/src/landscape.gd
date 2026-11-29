@@ -2023,10 +2023,42 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 			var phase := fposmod(maxf(0.0, server_ms - float(encounter.get("spawnedAt", server_ms))), 20000.0)
 			var fraction := (phase - 4000.0) / 16000.0
 			p = along_route(route, fraction)
-			var direction := along_route(route, fraction + 0.02) - p
-			heading = atan2(direction.x, direction.z)
 			moving = phase >= 4000.0
 			ground_speed = float(route.distances[-1]) / 16.0 if not route.distances.is_empty() else 0.0
+			# Build 1030 QA («остановка городского Тенериса»): in the 4 s rest of each loop both look-ahead
+			# points clamped to the route's start, the heading fell to atan2(0, 0) and the body swung 128.9°
+			# in its standing clip, while the eased place glided 0.18 m on into the stop. The place is now a
+			# function of the clock (no easing, like the world patrol), the heading the route's own tangent
+			# (never a zero vector), and at the stop the creature keeps the heading it arrived with and turns
+			# to the next leg in 45° steps of its authored turn clip, yaw frame for frame.
+			on_patrol = true
+			heading = patrol_heading(route, fraction)
+			if not moving:
+				var arrive := patrol_heading(route, 1.0)
+				var depart := patrol_heading(route, 0.0)
+				var diff := angle_difference(arrive, depart)
+				var steps_needed := roundi(absf(diff) / (PI * 0.25))
+				var step_s := CreatureVisuals.turn_step_s(species) if CreatureVisuals.active(species) else 0.0
+				heading = arrive
+				turning = true
+				if steps_needed > 0 and step_s > 0.0:
+					# the steps (and the pause before them) fit the rest; a slow turner steps a little quicker
+					var pace := minf(1.0, (4000.0 - 2.0 * PATROL_TURN_PAUSE_MS) / (steps_needed * step_s * 1000.0))
+					var steps := clampf((phase - PATROL_TURN_PAUSE_MS) * pace / (step_s * 1000.0), 0.0, float(steps_needed))
+					var side := &"turn_left" if diff > 0.0 else &"turn_right"
+					# each step turns diff / steps_needed: the clip's 45° scaled by at most 22.5° / 45°
+					var per_step := diff / float(steps_needed)
+					var step := mini(steps_needed - 1, int(floor(steps)))
+					var t := (steps - float(step)) * step_s
+					heading = arrive + per_step * float(step) + per_step * absf(CreatureVisuals.turn_yaw(species, side, t)) / (PI * 0.25)
+					if steps >= float(steps_needed):
+						heading = depart
+					elif steps > 0.0:
+						turn_clip = side
+						turn_time = t
+				elif absf(diff) > 0.01:
+					# a small kink between the legs (or a model without turn clips): an unhurried turn over the rest
+					heading = arrive + diff * smoothstep(0.15, 0.85, phase / 4000.0)
 		p = ground_point(p)
 		creature_markers.append({"position":p + Vector3.UP * 2.5, "id":id, "kind":"encounter", "item":encounter})
 		# Drawn while its body is inside the camera frustum and nearer than the end
@@ -2267,13 +2299,17 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 			var tempo := 1.0
 			if v2 and clip == "Walk" and ground_speed > 0.0:
 				# Walk tempo follows the patrol's real ground speed: hooves and paws stay planted.
-				tempo = clampf(ground_speed / maxf(0.05, CreatureVisuals.clip_speed(species, "Walk") * actor.scale.x), 0.35, 2.5)
+				# (1030 QA: the 0.35 floor let a level III Tenerys' paws slide; the clips' planted paws travel
+				# exactly at speed_mps, so the tempo is that ratio within what still reads as walking)
+				tempo = clampf(ground_speed / maxf(0.05, CreatureVisuals.clip_speed(species, "Walk") * actor.scale.x), 0.2, 2.5)
 			CombatV010.drive(actor, v010_clip, v010_time, tempo)
 			if v2:
 				# Runes, veins and seams go out over the death clip and stay out on the corpse.
 				var death_s := float(CreatureVisuals.clip_row(species, "death").get("length_s", 2.0))
 				CreatureVisuals.set_life(actor, 0.0 if clip == "Death" and v010_time >= death_s else (1.0 - clampf(v010_time / death_s, 0.0, 1.0) if clip == "Death" else 1.0))
 			actor.set_meta("clip", clip)
+			# a standing turn step of the patrol (QA tells a stepped turn from a body swinging in Idle)
+			actor.set_meta("turn_step", String(v010_clip) if turn_clip != &"" and v010_clip == turn_clip else "")
 		elif clip_phase >= 0.0 or actor.get_meta("clip", "") != clip:
 			play_animation(actor, clip, "Idle", clip_phase)
 			actor.set_meta("clip", clip)
@@ -2634,6 +2670,13 @@ func make_raft(width: float, length: float) -> Node3D:
 	for child in raft.get_children():
 		(child as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	return raft
+
+## Heading (atan2(dx, dz)) of a route at a fraction of its length: the tangent over ±2 % of it, so a
+## corner is anticipated and the ends (where a look-ahead clamps onto itself) still have a direction.
+func patrol_heading(route: Dictionary, fraction: float) -> float:
+	var ahead := clampf(fraction + 0.02, 0.04, 1.0)
+	var d := along_route(route, ahead) - along_route(route, ahead - 0.04)
+	return atan2(d.x, d.z)
 
 func along_route(route: Dictionary, fraction: float) -> Vector3:
 	var points: PackedVector3Array = route.points

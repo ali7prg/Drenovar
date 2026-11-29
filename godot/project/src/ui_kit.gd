@@ -469,7 +469,7 @@ static func compact(value: int) -> String:
 		return String.num(value / 1000.0, 1).trim_suffix(".0") + "K"
 	var digits := str(value)
 	if digits.length() > 3:
-		return digits.left(-3) + " " + digits.right(3)
+		return digits.left(-3) + ("," if Lang.english() else " ") + digits.right(3)
 	return digits
 
 ## Hourglass pill: caption on the left, time in gold on the right. Returns the time label

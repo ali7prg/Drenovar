@@ -1,0 +1,16 @@
+{
+  "insets": {
+    "row": {
+      "view": "row",
+      "iou": 0.3621,
+      "mean_abs_colour_error": 0.1386,
+      "ref_pixels": 76086,
+      "render_pixels": 88101
+    }
+  },
+  "tris": {
+    "LOD0": 5880,
+    "LOD1": 1469,
+    "LOD2": 392
+  }
+}

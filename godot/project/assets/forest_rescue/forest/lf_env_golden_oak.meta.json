@@ -1,0 +1,512 @@
+{
+  "id": "lf_env_golden_oak",
+  "generation": "v2 image-based reconstruction from art/02 (painted cards + projected bark)",
+  "variants": {
+    "v1": {
+      "nodes": [
+        "lf_env_golden_oak_v1_LOD0",
+        "lf_env_golden_oak_v1_LOD1",
+        "lf_env_golden_oak_v1_LOD2"
+      ],
+      "tris": {
+        "LOD0": 3232,
+        "LOD1": 1240,
+        "LOD2": 168
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_oak",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_oak",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_oak",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 13.63,
+      "crown_radius_m": 8.5,
+      "bounds_m_blender": [
+        [
+          -6.05,
+          -5.83,
+          -0.3
+        ],
+        [
+          8.5,
+          8.15,
+          13.63
+        ]
+      ],
+      "display_offset_gltf": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "recipe": {
+        "copies": [
+          [
+            125,
+            0.92
+          ],
+          [
+            -125,
+            0.9
+          ]
+        ]
+      },
+      "heightM": 13.63,
+      "footprintM": [
+        14.55,
+        13.98
+      ]
+    },
+    "v2": {
+      "nodes": [
+        "lf_env_golden_oak_v2_LOD0",
+        "lf_env_golden_oak_v2_LOD1",
+        "lf_env_golden_oak_v2_LOD2"
+      ],
+      "tris": {
+        "LOD0": 2658,
+        "LOD1": 1054,
+        "LOD2": 106
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_oak",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_oak",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_oak",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 16.25,
+      "crown_radius_m": 9.68,
+      "bounds_m_blender": [
+        [
+          -8.6,
+          -9.68,
+          -0.36
+        ],
+        [
+          4.59,
+          8.67,
+          16.25
+        ]
+      ],
+      "display_offset_gltf": [
+        20.353,
+        0.0,
+        0.0
+      ],
+      "recipe": {
+        "mirror": true,
+        "copies": [
+          [
+            90,
+            0.95
+          ],
+          [
+            180,
+            0.9
+          ],
+          [
+            -90,
+            0.95
+          ]
+        ],
+        "scale": [
+          1.08,
+          1.2
+        ],
+        "palette": "grove",
+        "no_front": true,
+        "cfg": {
+          "placement": "umbrella",
+          "umb_n": 8,
+          "umb_rk": 1.0,
+          "umb_base": 0.5,
+          "umb_lobe_r": 0.3,
+          "mass_r": 0.25,
+          "mass_zscale": 0.58,
+          "ao_under": 0.68,
+          "ao_side": 0.84,
+          "side_mode": "shade",
+          "p_hires": 0.6,
+          "limbs_connected_only": true,
+          "limb_keep_r": 2.2,
+          "anchor_min_r": 2.2,
+          "anchor_min_z": 7.6,
+          "mass_min_dist": 2.7,
+          "trunk_r_k": [
+            1.06,
+            0.9
+          ],
+          "lobe_zf_min": -0.25,
+          "anchor_radial_k": 1.25,
+          "anchor_step_m": 1.2,
+          "lobe_limbs": true,
+          "lobe_limb_r0": 0.5,
+          "limb_min_top_z": 6.5
+        },
+        "lods": {
+          "0": {
+            "n_masses": 9,
+            "clumps_per": 62,
+            "core_cards": 0,
+            "max_cards": 1250,
+            "copy_min_r_px": 2.6
+          },
+          "1": {
+            "n_masses": 8,
+            "clumps_per": 28,
+            "core_cards": 0,
+            "max_cards": 470,
+            "lobe_limb_pts": 4
+          },
+          "2": {
+            "n_masses": 7,
+            "clumps_per": 11,
+            "core_cards": 0,
+            "max_cards": 110,
+            "lobe_limb_pts": 2
+          }
+        }
+      },
+      "heightM": 16.25,
+      "footprintM": [
+        13.19,
+        18.35
+      ]
+    },
+    "v3": {
+      "nodes": [
+        "lf_env_golden_oak_v3_LOD0",
+        "lf_env_golden_oak_v3_LOD1",
+        "lf_env_golden_oak_v3_LOD2"
+      ],
+      "tris": {
+        "LOD0": 2788,
+        "LOD1": 1088,
+        "LOD2": 144
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_oak",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_oak",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_oak",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 16.9,
+      "crown_radius_m": 9.48,
+      "bounds_m_blender": [
+        [
+          -6.01,
+          -9.48,
+          -0.37
+        ],
+        [
+          8.58,
+          7.6,
+          16.9
+        ]
+      ],
+      "display_offset_gltf": [
+        40.705,
+        0.0,
+        0.0
+      ],
+      "recipe": {
+        "copies": [
+          [
+            100,
+            0.95
+          ],
+          [
+            200,
+            0.9
+          ],
+          [
+            -80,
+            0.95
+          ]
+        ],
+        "scale": [
+          1.02,
+          1.24
+        ],
+        "palette": "grove",
+        "no_front": true,
+        "cfg": {
+          "placement": "umbrella",
+          "umb_n": 8,
+          "umb_rk": 1.0,
+          "umb_base": 0.5,
+          "umb_lobe_r": 0.3,
+          "mass_r": 0.25,
+          "mass_zscale": 0.58,
+          "ao_under": 0.68,
+          "ao_side": 0.84,
+          "side_mode": "shade",
+          "p_hires": 0.6,
+          "limbs_connected_only": true,
+          "limb_keep_r": 2.2,
+          "anchor_min_r": 2.2,
+          "anchor_min_z": 7.6,
+          "mass_min_dist": 2.7,
+          "trunk_r_k": [
+            1.06,
+            0.9
+          ],
+          "lobe_zf_min": -0.25,
+          "anchor_radial_k": 1.25,
+          "anchor_step_m": 1.2,
+          "lobe_limbs": true,
+          "lobe_limb_r0": 0.5,
+          "limb_min_top_z": 6.5
+        },
+        "lods": {
+          "0": {
+            "n_masses": 9,
+            "clumps_per": 62,
+            "core_cards": 0,
+            "max_cards": 1250,
+            "copy_min_r_px": 2.6
+          },
+          "1": {
+            "n_masses": 8,
+            "clumps_per": 28,
+            "core_cards": 0,
+            "max_cards": 470,
+            "lobe_limb_pts": 4
+          },
+          "2": {
+            "n_masses": 7,
+            "clumps_per": 11,
+            "core_cards": 0,
+            "max_cards": 110,
+            "lobe_limb_pts": 2
+          }
+        }
+      },
+      "heightM": 16.9,
+      "footprintM": [
+        14.59,
+        17.08
+      ]
+    },
+    "v4": {
+      "nodes": [
+        "lf_env_golden_oak_v4_LOD0",
+        "lf_env_golden_oak_v4_LOD1",
+        "lf_env_golden_oak_v4_LOD2"
+      ],
+      "tris": {
+        "LOD0": 2372,
+        "LOD1": 902,
+        "LOD2": 122
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_oak",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_oak",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_oak",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 15.91,
+      "crown_radius_m": 9.24,
+      "bounds_m_blender": [
+        [
+          -9.24,
+          -8.39,
+          -0.35
+        ],
+        [
+          4.04,
+          8.77,
+          15.91
+        ]
+      ],
+      "display_offset_gltf": [
+        61.058,
+        0.0,
+        0.0
+      ],
+      "recipe": {
+        "mirror": true,
+        "copies": [
+          [
+            120,
+            0.9
+          ],
+          [
+            -120,
+            0.9
+          ]
+        ],
+        "scale": [
+          1.14,
+          1.16
+        ],
+        "palette": "grove",
+        "no_front": true,
+        "cfg": {
+          "placement": "umbrella",
+          "umb_n": 8,
+          "umb_rk": 1.0,
+          "umb_base": 0.5,
+          "umb_lobe_r": 0.3,
+          "mass_r": 0.25,
+          "mass_zscale": 0.58,
+          "ao_under": 0.68,
+          "ao_side": 0.84,
+          "side_mode": "shade",
+          "p_hires": 0.6,
+          "limbs_connected_only": true,
+          "limb_keep_r": 2.2,
+          "anchor_min_r": 2.2,
+          "anchor_min_z": 7.6,
+          "mass_min_dist": 2.7,
+          "trunk_r_k": [
+            1.06,
+            0.9
+          ],
+          "lobe_zf_min": -0.25,
+          "anchor_radial_k": 1.25,
+          "anchor_step_m": 1.2,
+          "lobe_limbs": true,
+          "lobe_limb_r0": 0.5,
+          "limb_min_top_z": 6.5
+        },
+        "lods": {
+          "0": {
+            "n_masses": 9,
+            "clumps_per": 62,
+            "core_cards": 0,
+            "max_cards": 1250,
+            "copy_min_r_px": 2.6
+          },
+          "1": {
+            "n_masses": 8,
+            "clumps_per": 28,
+            "core_cards": 0,
+            "max_cards": 470,
+            "lobe_limb_pts": 4
+          },
+          "2": {
+            "n_masses": 7,
+            "clumps_per": 11,
+            "core_cards": 0,
+            "max_cards": 110,
+            "lobe_limb_pts": 2
+          }
+        }
+      },
+      "heightM": 15.91,
+      "footprintM": [
+        13.28,
+        17.16
+      ]
+    }
+  },
+  "tris": {
+    "LOD0": 3232,
+    "LOD1": 1240,
+    "LOD2": 168
+  },
+  "bones": 0,
+  "materials": [
+    "lf_bark_oak",
+    "lf_foliage",
+    "lf_foliage_vol"
+  ],
+  "textures": {
+    "lf_foliage_atlas.png": 2048,
+    "lf_bark_oak_c.jpg": 1024,
+    "lf_bark_oak_n.png": 1024,
+    "lf_bark_oak_r.png": 1024
+  },
+  "texture_mode": "external shared files next to the GLB (relative URIs); one foliage atlas for the whole kit",
+  "alpha": {
+    "lf_foliage": {
+      "mode": "MASK",
+      "cutoff": 0.5,
+      "double_sided": true
+    }
+  },
+  "paintedLightMix": 0.3,
+  "paintedLightNote": "Textures carry the painted light. Shade as albedo * mix(1, lambert, paintedLightMix) (lambert = max(dot(N, L), 0)); foliage normals are smoothed crown normals.",
+  "edgeFade": {
+    "what": "alpha *= smoothstep(0.10, 0.30, |dot(face_normal, view_dir)|) on foliage (alpha-tested) surfaces; face normal from screen derivatives (cross(dFdx(VERTEX), dFdy(VERTEX))) so cards seen edge-on vanish instead of streaking",
+    "range": [
+      0.1,
+      0.3
+    ]
+  },
+  "aoFormula": "albedo *= mix(0.42, 1.0, COLOR_0.a^2) (same as forest_wind.gdshader)",
+  "recommendedTint": "art/02 palette (orange-gold); for art/07 / art/01 look tint foliage toward warm yellow: hue +0.02..+0.035, saturation x1.10, value x1.08 (INSTANCE_CUSTOM r,g,b)",
+  "wind": {
+    "attribute": "COLOR_0 (RGBA float, linear)",
+    "R": "sway weight 0 at the trunk base -> 1 at crown tips",
+    "G": "leaf flutter (cards 0.45..1, bark 0)",
+    "B": "per-branch / crown-sector phase 0..1",
+    "A": "ambient occlusion (1 outer front/top cards, 0.9 fill, 0.78 inner, bark 1)"
+  },
+  "clips": {
+    "lf_forest_wind": {
+      "seconds": 8.0,
+      "loop": true,
+      "type": "shader (vertex colour driven)"
+    }
+  },
+  "layout_note": "Variants laid out along +X (display_offset_gltf); the three LODs of a variant share its origin (trunk base on the ground).",
+  "scale_note": "Real scale from the 1.8 m figure on art/02 (29.8 px/m).",
+  "glb_images": [
+    "lf_bark_oak_n.png",
+    "lf_bark_oak_c.jpg",
+    "lf_bark_oak_r.png",
+    "lf_foliage_atlas.png"
+  ],
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/paint3d/build_tree.py golden_oak",
+  "heightM": 16.9,
+  "footprintM": [
+    14.59,
+    18.35
+  ],
+  "scaleNote": "real metres (art/02 1.8 m figure; understory without a figure at realistic size); world layer should respect heightM per variant instead of normalising"
+}

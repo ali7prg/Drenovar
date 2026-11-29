@@ -1,0 +1,229 @@
+{
+  "id": "lf_mechanism_trail_cache",
+  "generation": "props v2: measured blueprint + solved painting cameras + painting projection",
+  "tris": {
+    "LOD0": 1218,
+    "LOD1": 584,
+    "LOD2": 460
+  },
+  "tris_by_node": {
+    "LOD0": {
+      "root": 678,
+      "cache_lid": 148,
+      "mark_landmark_b": 320,
+      "mark_landmark_a": 72
+    },
+    "LOD1": {
+      "root": 316,
+      "cache_lid": 148,
+      "mark_landmark_b": 80,
+      "mark_landmark_a": 40
+    },
+    "LOD2": {
+      "root": 192,
+      "cache_lid": 148,
+      "mark_landmark_b": 80,
+      "mark_landmark_a": 40
+    }
+  },
+  "budget": {},
+  "bones": 0,
+  "materials": [
+    "lf_mechanism_trail_cache_lod1_mat",
+    "lf_mechanism_trail_cache_lod2_mat",
+    "lf_mechanism_trail_cache_mat"
+  ],
+  "textures": {
+    "lf_mechanism_trail_cache_c.jpg": 2048,
+    "lf_mechanism_trail_cache_n.png": 1024,
+    "lf_mechanism_trail_cache_lod1_c.jpg": 1024,
+    "lf_mechanism_trail_cache_lod2_c.jpg": 512
+  },
+  "texture_mode": "external JPEG/PNG next to the GLB (relative URIs); LOD1/LOD2 have their own atlases",
+  "paintedLightMix": 0.38,
+  "paintedLightNote": "albedo carries the painted light: shade = albedo * mix(1, lambert, paintedLightMix) (actor_rig.apply_look -> ForestKit.painted_material)",
+  "coordinate_space": "glTF (Y up, metres) relative to the GLB root; front (door / main face) faces +Z",
+  "bounds_m": {
+    "min": [
+      -3.09,
+      -0.08,
+      -2.347
+    ],
+    "max": [
+      2.243,
+      2.129,
+      1.0
+    ]
+  },
+  "lod_nodes": {
+    "LOD0": [
+      "lf_mechanism_trail_cache_LOD0",
+      "lf_mechanism_trail_cache_cache_lid_LOD0",
+      "lf_mechanism_trail_cache_mark_landmark_a_LOD0",
+      "lf_mechanism_trail_cache_mark_landmark_b_LOD0"
+    ],
+    "LOD1": [
+      "lf_mechanism_trail_cache_LOD1",
+      "lf_mechanism_trail_cache_cache_lid_LOD1",
+      "lf_mechanism_trail_cache_mark_landmark_a_LOD1",
+      "lf_mechanism_trail_cache_mark_landmark_b_LOD1"
+    ],
+    "LOD2": [
+      "lf_mechanism_trail_cache_LOD2",
+      "lf_mechanism_trail_cache_cache_lid_LOD2",
+      "lf_mechanism_trail_cache_mark_landmark_a_LOD2",
+      "lf_mechanism_trail_cache_mark_landmark_b_LOD2"
+    ]
+  },
+  "lod_note": "LOD meshes are siblings named *_LOD0/1/2 (actor_rig.set_lod); LOD1/LOD2 are hidden by default (KHR_node_visibility) so a plain instance shows LOD0 only.",
+  "hidden_by_default": [],
+  "clips": {
+    "lf_trail_mark_1": {
+      "seconds": 1.0,
+      "loop": false,
+      "frames": 30,
+      "markers": {},
+      "note": "landmark 1 (split birch) acknowledged: small settle bump",
+      "nodes": [
+        "mark_landmark_a"
+      ]
+    },
+    "lf_trail_mark_2": {
+      "seconds": 1.0,
+      "loop": false,
+      "frames": 30,
+      "markers": {},
+      "note": "landmark 2 (white-moss rock) acknowledged",
+      "nodes": [
+        "mark_landmark_b"
+      ]
+    },
+    "lf_lock_mechanism": {
+      "seconds": 1.4,
+      "loop": false,
+      "frames": 42,
+      "markers": {
+        "cache_open": 1.25
+      },
+      "note": "log hatch slides open along the log (solved pose = last frame)",
+      "nodes": [
+        "cache_lid"
+      ]
+    },
+    "lf_trail_cache_close": {
+      "seconds": 1.0,
+      "loop": false,
+      "frames": 30,
+      "markers": {},
+      "note": "hatch slides closed",
+      "nodes": [
+        "cache_lid"
+      ]
+    }
+  },
+  "glb_nodes": [
+    "artifact_spot",
+    "lf_mechanism_trail_cache_cache_lid_LOD0",
+    "lf_mechanism_trail_cache_cache_lid_LOD1",
+    "lf_mechanism_trail_cache_cache_lid_LOD2",
+    "cache_lid",
+    "lf_mechanism_trail_cache_LOD0",
+    "lf_mechanism_trail_cache_LOD1",
+    "lf_mechanism_trail_cache_LOD2",
+    "lf_mechanism_trail_cache_mark_landmark_a_LOD0",
+    "lf_mechanism_trail_cache_mark_landmark_a_LOD1",
+    "lf_mechanism_trail_cache_mark_landmark_a_LOD2",
+    "mark_landmark_a",
+    "lf_mechanism_trail_cache_mark_landmark_b_LOD0",
+    "lf_mechanism_trail_cache_mark_landmark_b_LOD1",
+    "lf_mechanism_trail_cache_mark_landmark_b_LOD2",
+    "mark_landmark_b"
+  ],
+  "glb_animations": [
+    "lf_lock_mechanism",
+    "lf_trail_cache_close",
+    "lf_trail_mark_1",
+    "lf_trail_mark_2"
+  ],
+  "blueprint": {
+    "R": 0.42,
+    "L": 3.4864,
+    "lx0": -0.9807,
+    "lx1": -0.0236,
+    "lw": 0.2083,
+    "ax0": -0.5162,
+    "ax1": 0.0988,
+    "ay": 0.3453,
+    "sx_": -2.6992,
+    "sy_": 0.8036,
+    "sr": 0.3909,
+    "sh": 2.0688,
+    "rx": -0.8085,
+    "ry": 1.7723,
+    "rh": 0.0
+  },
+  "qa": {
+    "views": {
+      "main": {
+        "iou_raw": 0.8236,
+        "iou_filled": 0.8236,
+        "colour_err": 0.0894,
+        "colour_err_core": 0.0883,
+        "ref_px": 189803,
+        "render_px": 212802,
+        "ignored_px": 0,
+        "camera_rms_px": 17.9,
+        "camera_max_px": 61.06,
+        "camera_points": 14
+      }
+    },
+    "cameras": {
+      "main": {
+        "rms_px": 17.9,
+        "max_px": 61.06,
+        "n": 14,
+        "fov_deg": 19.94,
+        "per_point_px": {
+          "lid_bl": 4.81,
+          "lid_br": 3.67,
+          "lid_fr": 10.67,
+          "lid_fl": 11.25,
+          "ring": 12.81,
+          "arrow_l": 0.61,
+          "arrow_r": 0.64,
+          "far_c": 4.21,
+          "near_top": 61.06,
+          "near_bot": 7.62,
+          "stump_tl": 7.72,
+          "stump_tr": 13.32,
+          "stump_bf": 1.02,
+          "rock_top": 0.06
+        }
+      }
+    },
+    "texture": {
+      "texels": 2850923,
+      "projected_frac": 0.1076,
+      "per_view_frac": {
+        "main": 0.1076
+      },
+      "seconds": 16.8
+    },
+    "sheets": "forest_rescue/qa/compare/lf_mechanism_trail_cache/v2_iter30_*"
+  },
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/props/v2/build_asset.py mech_trail_cache --iter 30",
+  "mechanism": "trail_cache",
+  "steps": {
+    "split_birch": "lf_trail_mark_1 (node mark_landmark_a)",
+    "white_moss": "lf_trail_mark_2 (node mark_landmark_b)",
+    "fallen_trunk": "lf_lock_mechanism (node cache_lid slides +X 0.55 m)"
+  },
+  "solved_clip": "lf_lock_mechanism (hold last frame)",
+  "sockets": {
+    "artifact": [
+      -0.7022,
+      0.79,
+      -0.0
+    ]
+  }
+}

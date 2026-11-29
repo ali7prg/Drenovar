@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Palette = preload("res://src/ui_theme.gd")
+const UiKit = preload("res://src/ui_kit.gd")
 const BRASS := Color("#a4814d")
 const IVORY := Color("#f2e7d0")
 const GOLD := Color("#ebcc89")
@@ -52,9 +53,21 @@ static func make_theme(base: Theme) -> Theme:
 	theme.set_stylebox("scroll", "VScrollBar", Palette.style(Color("#272c31"), Color.TRANSPARENT, 3, 3, 2))
 	for state in ["grabber", "grabber_highlight", "grabber_pressed"]:
 		theme.set_stylebox(state, "VScrollBar", Palette.style(BRASS, Color.TRANSPARENT, 3, 3, 3))
+	# Quantity sliders: dark recessed track, gold fill.
+	var track := Palette.style(Color("#15181b"), Color("#5d4d36"), 5, 0, 0)
+	track.content_margin_top = 5
+	track.content_margin_bottom = 5
+	theme.set_stylebox("slider", "HSlider", track)
+	var fill := gradient_style(Color("#f3d48e"), Color("#a97a35"), Color("#f6dc9c"), 0, 5)
+	theme.set_stylebox("grabber_area", "HSlider", fill)
+	theme.set_stylebox("grabber_area_highlight", "HSlider", fill)
 	return theme
 
 static func primary(control: Button, danger := false) -> void:
+	# Premium kit: gilded bronze (or cranberry enamel for danger) plate.
+	UiKit.style_button(control, "danger" if danger else "primary", 19)
+
+static func primary_flat(control: Button, danger := false) -> void:
 	var top := Color("#894d49") if danger else Color("#f1d497")
 	var bottom := Color("#773c39") if danger else Color("#b98b4c")
 	var edge := Color("#d59978") if danger else Color("#efce87")

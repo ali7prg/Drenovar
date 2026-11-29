@@ -1,0 +1,45 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://rr04o0v8mnn2"
+path.bptc="res://.godot/imported/lf_horse_origin_lf_horse_origin_body_orm.png-fe8fb81cf4e124d818b0b9bbd510aafe.bptc.ctex"
+path.astc="res://.godot/imported/lf_horse_origin_lf_horse_origin_body_orm.png-fe8fb81cf4e124d818b0b9bbd510aafe.astc.ctex"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+generator_parameters={
+"md5": "6c50858480e5a62b37165779461af46c"
+}
+
+[deps]
+
+source_file="res://assets/forest_rescue/horse/lf_horse_origin_lf_horse_origin_body_orm.png"
+dest_files=["res://.godot/imported/lf_horse_origin_lf_horse_origin_body_orm.png-fe8fb81cf4e124d818b0b9bbd510aafe.bptc.ctex", "res://.godot/imported/lf_horse_origin_lf_horse_origin_body_orm.png-fe8fb81cf4e124d818b0b9bbd510aafe.astc.ctex"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=true
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/channel_remap/red=0
+process/channel_remap/green=1
+process/channel_remap/blue=2
+process/channel_remap/alpha=3
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=0

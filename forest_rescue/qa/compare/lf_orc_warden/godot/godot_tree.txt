@@ -1,0 +1,22 @@
+TREE . [Node3D]
+TREE lf_orc_warden_rig [Node3D]
+TREE lf_orc_warden_rig/Skeleton3D [Skeleton3D]
+TREE lf_orc_warden_rig/Skeleton3D/lf_orc_warden_glow_LOD0 [MeshInstance3D] surfaces=["lf_orc_warden_glow"]
+TREE lf_orc_warden_rig/Skeleton3D/lf_orc_warden_glow_LOD1 [MeshInstance3D] surfaces=["lf_orc_warden_glow"]
+TREE lf_orc_warden_rig/Skeleton3D/lf_orc_warden_glow_LOD2 [MeshInstance3D] surfaces=["lf_orc_warden_glow"]
+TREE lf_orc_warden_rig/Skeleton3D/lf_orc_warden_LOD0 [MeshInstance3D] surfaces=["lf_orc_warden_body", "lf_orc_warden_hair", "lf_orc_warden_cloth", "lf_orc_warden_gear", "lf_orc_warden_hair_cards"]
+TREE lf_orc_warden_rig/Skeleton3D/lf_orc_warden_LOD1 [MeshInstance3D] surfaces=["lf_orc_warden_body", "lf_orc_warden_hair", "lf_orc_warden_cloth", "lf_orc_warden_gear", "lf_orc_warden_hair_cards"]
+TREE lf_orc_warden_rig/Skeleton3D/lf_orc_warden_LOD2 [MeshInstance3D] surfaces=["lf_orc_warden_body", "lf_orc_warden_hair", "lf_orc_warden_cloth", "lf_orc_warden_gear"]
+TREE AnimationPlayer [AnimationPlayer]
+TREE_ANIM lf_orc_drain 3.20000004768372
+TREE_ANIM lf_orc_idle 3.20000004768372
+TREE_ANIM lf_orc_look 2.40000009536743
+TREE_ANIM lf_orc_order_point 2.59999990463257
+TREE_ANIM lf_orc_order_point_left 2.59999990463257
+TREE_ANIM lf_orc_roar 2.0
+TREE_ANIM lf_orc_talk 3.0
+TREE_ANIM lf_orc_turn_left 1.0
+TREE_ANIM lf_orc_turn_right 1.0
+TREE_ANIM lf_orc_walk 1.20000004768372
+TREE_BONES 50
+TREE_BONELIST Hips<-,Bag<Hips,LeftUpperLeg<Hips,LeftLowerLeg<LeftUpperLeg,LeftFoot<LeftLowerLeg,LeftToes<LeftFoot,RightUpperLeg<Hips,RightLowerLeg<RightUpperLeg,RightFoot<RightLowerLeg,RightToes<RightFoot,SkirtBack1<Hips,SkirtBack2<SkirtBack1,SkirtFront1<Hips,SkirtFront2<SkirtFront1,SkirtLeft<Hips,SkirtRight<Hips,Spine<Hips,Chest<Spine,UpperChest<Chest,Cloak1<UpperChest,Cloak2<Cloak1,LeftShoulder<UpperChest,LeftUpperArm<LeftShoulder,LeftLowerArm<LeftUpperArm,LeftHand<LeftLowerArm,LeftIndex1<LeftHand,LeftIndex2<LeftIndex1,LeftMiddle1<LeftHand,LeftMiddle2<LeftMiddle1,LeftPinky1<LeftHand,LeftRing1<LeftHand,LeftThumb1<LeftHand,LeftThumb2<LeftThumb1,PropL<LeftHand,Neck<UpperChest,Head<Neck,Hood<Neck,RightShoulder<UpperChest,RightUpperArm<RightShoulder,RightLowerArm<RightUpperArm,RightHand<RightLowerArm,PropR<RightHand,RightIndex1<RightHand,RightIndex2<RightIndex1,RightMiddle1<RightHand,RightMiddle2<RightMiddle1,RightPinky1<RightHand,RightRing1<RightHand,RightThumb1<RightHand,RightThumb2<RightThumb1

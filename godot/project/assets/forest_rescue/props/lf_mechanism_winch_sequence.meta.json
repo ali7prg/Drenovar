@@ -1,0 +1,602 @@
+{
+  "id": "lf_mechanism_winch_sequence",
+  "generation": "props v2 material path: measured blueprint + solved painting camera + modelled geometry + seamless painted-style material tiles (colours measured on the painting)",
+  "tris": {
+    "LOD0": 5677,
+    "LOD1": 3640,
+    "LOD2": 2340
+  },
+  "tris_by_node": {
+    "LOD0": {
+      "root": 2829,
+      "drum": 328,
+      "big_gear": 712,
+      "pinion": 484,
+      "crank": 412,
+      "pawl": 44,
+      "brake_lever": 234,
+      "rope": 128,
+      "chest": 274,
+      "chest_lid": 230,
+      "pit_void": 2
+    },
+    "LOD1": {
+      "root": 1327,
+      "drum": 220,
+      "big_gear": 696,
+      "pinion": 468,
+      "crank": 276,
+      "pawl": 36,
+      "brake_lever": 171,
+      "rope": 60,
+      "chest": 166,
+      "chest_lid": 218,
+      "pit_void": 2
+    },
+    "LOD2": {
+      "root": 936,
+      "drum": 136,
+      "big_gear": 346,
+      "pinion": 244,
+      "crank": 172,
+      "pawl": 36,
+      "brake_lever": 116,
+      "rope": 24,
+      "chest": 122,
+      "chest_lid": 206,
+      "pit_void": 2
+    }
+  },
+  "budget": "mechanism LOD0 <= 6000 tris",
+  "bones": 0,
+  "materials": [
+    "lf_mechanism_winch_sequence_brass",
+    "lf_mechanism_winch_sequence_grass",
+    "lf_mechanism_winch_sequence_ground",
+    "lf_mechanism_winch_sequence_iron",
+    "lf_mechanism_winch_sequence_rope",
+    "lf_mechanism_winch_sequence_stone",
+    "lf_mechanism_winch_sequence_void",
+    "lf_mechanism_winch_sequence_wood"
+  ],
+  "textures": {
+    "lf_mechanism_winch_sequence_wood_c.jpg": 512,
+    "lf_mechanism_winch_sequence_iron_c.jpg": 512,
+    "lf_mechanism_winch_sequence_rope_c.jpg": 512,
+    "lf_mechanism_winch_sequence_stone_c.jpg": 512,
+    "lf_mechanism_winch_sequence_brass_c.jpg": 256,
+    "lf_mechanism_winch_sequence_ground_c.jpg": 1024,
+    "lf_mechanism_winch_sequence_grass_c.jpg": 256,
+    "lf_mechanism_winch_sequence_void_c.jpg": 8
+  },
+  "texture_sizes": {
+    "lf_mechanism_winch_sequence_wood_c.jpg": [
+      512,
+      512
+    ],
+    "lf_mechanism_winch_sequence_iron_c.jpg": [
+      512,
+      512
+    ],
+    "lf_mechanism_winch_sequence_rope_c.jpg": [
+      512,
+      512
+    ],
+    "lf_mechanism_winch_sequence_stone_c.jpg": [
+      512,
+      512
+    ],
+    "lf_mechanism_winch_sequence_brass_c.jpg": [
+      256,
+      256
+    ],
+    "lf_mechanism_winch_sequence_ground_c.jpg": [
+      1024,
+      1024
+    ],
+    "lf_mechanism_winch_sequence_grass_c.jpg": [
+      64,
+      256
+    ],
+    "lf_mechanism_winch_sequence_void_c.jpg": [
+      8,
+      8
+    ]
+  },
+  "texture_mode": "external JPEG tiles next to the GLB (relative URIs), one per material, shared by LOD0/1/2; UVs box-mapped in metres (TEXCOORD_0, repeat); no alpha",
+  "tile_metres": {
+    "wood": 0.9,
+    "iron": 0.45,
+    "rope": 0.28,
+    "stone": 0.7,
+    "brass": 0.22,
+    "ground": 2.2,
+    "grass": 1.0
+  },
+  "paintedLightMix": 0.55,
+  "vertexAO": true,
+  "vertexAONote": "COLOR_0.a = sqrt((F - 0.42) / 0.58), F = baked ambient occlusion x soft sun shadow (rest pose; moving parts by themselves); actor_rig enables the painted shader's use_ao for this asset",
+  "vertexAOStats": {
+    "LOD0": {
+      "mean": 0.73,
+      "p10": 0.42
+    },
+    "LOD1": {
+      "mean": 0.72,
+      "p10": 0.42
+    },
+    "LOD2": {
+      "mean": 0.714,
+      "p10": 0.42
+    }
+  },
+  "paintedLightNote": "tiles carry no painted light: shade = albedo * mix(1, lambert, paintedLightMix) (actor_rig.apply_look -> ForestKit.painted_material)",
+  "coordinate_space": "glTF (Y up, metres) relative to the GLB root; front (door / main face) faces +Z",
+  "bounds_m": {
+    "min": [
+      -3.105,
+      -1.04,
+      -2.414
+    ],
+    "max": [
+      2.439,
+      3.045,
+      1.643
+    ]
+  },
+  "lod_nodes": {
+    "LOD0": [
+      "lf_mechanism_winch_sequence_LOD0",
+      "lf_mechanism_winch_sequence_big_gear_LOD0",
+      "lf_mechanism_winch_sequence_brake_lever_LOD0",
+      "lf_mechanism_winch_sequence_chest_LOD0",
+      "lf_mechanism_winch_sequence_chest_lid_LOD0",
+      "lf_mechanism_winch_sequence_crank_LOD0",
+      "lf_mechanism_winch_sequence_drum_LOD0",
+      "lf_mechanism_winch_sequence_pawl_LOD0",
+      "lf_mechanism_winch_sequence_pinion_LOD0",
+      "lf_mechanism_winch_sequence_pit_void_LOD0",
+      "lf_mechanism_winch_sequence_rope_LOD0"
+    ],
+    "LOD1": [
+      "lf_mechanism_winch_sequence_LOD1",
+      "lf_mechanism_winch_sequence_big_gear_LOD1",
+      "lf_mechanism_winch_sequence_brake_lever_LOD1",
+      "lf_mechanism_winch_sequence_chest_LOD1",
+      "lf_mechanism_winch_sequence_chest_lid_LOD1",
+      "lf_mechanism_winch_sequence_crank_LOD1",
+      "lf_mechanism_winch_sequence_drum_LOD1",
+      "lf_mechanism_winch_sequence_pawl_LOD1",
+      "lf_mechanism_winch_sequence_pinion_LOD1",
+      "lf_mechanism_winch_sequence_pit_void_LOD1",
+      "lf_mechanism_winch_sequence_rope_LOD1"
+    ],
+    "LOD2": [
+      "lf_mechanism_winch_sequence_LOD2",
+      "lf_mechanism_winch_sequence_big_gear_LOD2",
+      "lf_mechanism_winch_sequence_brake_lever_LOD2",
+      "lf_mechanism_winch_sequence_chest_LOD2",
+      "lf_mechanism_winch_sequence_chest_lid_LOD2",
+      "lf_mechanism_winch_sequence_crank_LOD2",
+      "lf_mechanism_winch_sequence_drum_LOD2",
+      "lf_mechanism_winch_sequence_pawl_LOD2",
+      "lf_mechanism_winch_sequence_pinion_LOD2",
+      "lf_mechanism_winch_sequence_pit_void_LOD2",
+      "lf_mechanism_winch_sequence_rope_LOD2"
+    ]
+  },
+  "lod_note": "LOD meshes are siblings named *_LOD0/1/2 (actor_rig.set_lod); LOD1/LOD2 are hidden by default (KHR_node_visibility) so a plain instance shows LOD0 only.",
+  "hidden_by_default": [],
+  "clips": {
+    "lf_winch_brake": {
+      "seconds": 0.6,
+      "loop": false,
+      "frames": 18,
+      "markers": {
+        "brake_set": 0.5
+      },
+      "note": "brake lever thrown",
+      "nodes": [
+        "brake_lever"
+      ]
+    },
+    "lf_winch_pawl": {
+      "seconds": 0.5,
+      "loop": false,
+      "frames": 15,
+      "markers": {
+        "pawl_engaged": 0.37
+      },
+      "note": "pawl drops on the ratchet",
+      "nodes": [
+        "brake_lever",
+        "pawl"
+      ]
+    },
+    "lf_rope_release": {
+      "seconds": 1.3,
+      "loop": false,
+      "frames": 39,
+      "markers": {
+        "chest_clear_of_pit": 1.0
+      },
+      "note": "crank turns the drum, the rope shortens, the chest rises out of the pit",
+      "nodes": [
+        "big_gear",
+        "brake_lever",
+        "chest",
+        "crank",
+        "drum",
+        "pawl",
+        "pinion",
+        "rope"
+      ]
+    },
+    "lf_lock_mechanism": {
+      "seconds": 1.8,
+      "loop": false,
+      "frames": 54,
+      "markers": {
+        "lid_unlocked": 0.4666666666666667,
+        "lid_open": 1.5333333333333334
+      },
+      "note": "chest hangs clear, the lid unlocks and opens",
+      "nodes": [
+        "big_gear",
+        "chest",
+        "chest_lid",
+        "crank",
+        "drum",
+        "pawl",
+        "pinion",
+        "rope"
+      ]
+    }
+  },
+  "glb_nodes": [
+    "lf_mechanism_winch_sequence_big_gear_LOD0",
+    "lf_mechanism_winch_sequence_big_gear_LOD1",
+    "lf_mechanism_winch_sequence_big_gear_LOD2",
+    "big_gear",
+    "lf_mechanism_winch_sequence_brake_lever_LOD0",
+    "lf_mechanism_winch_sequence_brake_lever_LOD1",
+    "lf_mechanism_winch_sequence_brake_lever_LOD2",
+    "brake_lever",
+    "artifact_spot",
+    "lf_mechanism_winch_sequence_chest_lid_LOD0",
+    "lf_mechanism_winch_sequence_chest_lid_LOD1",
+    "lf_mechanism_winch_sequence_chest_lid_LOD2",
+    "chest_lid",
+    "lf_mechanism_winch_sequence_chest_LOD0",
+    "lf_mechanism_winch_sequence_chest_LOD1",
+    "lf_mechanism_winch_sequence_chest_LOD2",
+    "chest",
+    "lf_mechanism_winch_sequence_crank_LOD0",
+    "lf_mechanism_winch_sequence_crank_LOD1",
+    "lf_mechanism_winch_sequence_crank_LOD2",
+    "crank",
+    "lf_mechanism_winch_sequence_drum_LOD0",
+    "lf_mechanism_winch_sequence_drum_LOD1",
+    "lf_mechanism_winch_sequence_drum_LOD2",
+    "drum",
+    "lf_mechanism_winch_sequence_LOD0",
+    "lf_mechanism_winch_sequence_LOD1",
+    "lf_mechanism_winch_sequence_LOD2",
+    "lf_mechanism_winch_sequence_pawl_LOD0",
+    "lf_mechanism_winch_sequence_pawl_LOD1",
+    "lf_mechanism_winch_sequence_pawl_LOD2",
+    "pawl",
+    "lf_mechanism_winch_sequence_pinion_LOD0",
+    "lf_mechanism_winch_sequence_pinion_LOD1",
+    "lf_mechanism_winch_sequence_pinion_LOD2",
+    "pinion",
+    "lf_mechanism_winch_sequence_pit_void_LOD0",
+    "lf_mechanism_winch_sequence_pit_void_LOD1",
+    "lf_mechanism_winch_sequence_pit_void_LOD2",
+    "pit_void",
+    "lf_mechanism_winch_sequence_rope_LOD0",
+    "lf_mechanism_winch_sequence_rope_LOD1",
+    "lf_mechanism_winch_sequence_rope_LOD2",
+    "rope"
+  ],
+  "glb_animations": [
+    "lf_rope_release",
+    "lf_lock_mechanism",
+    "lf_winch_brake",
+    "lf_winch_pawl"
+  ],
+  "blueprint": {
+    "AX": 2.2727,
+    "L2": 0.5249,
+    "Rc": 0.4254,
+    "FXL": 1.2965,
+    "FXR": 0.8961,
+    "HX": 1.155,
+    "KX": -0.8151,
+    "Ls": 0.4908,
+    "Ac": 0.8093,
+    "Lg": 0.5971,
+    "PR": 0.85,
+    "PY": -0.18,
+    "Wc": 0.9463,
+    "Hc": 0.5525,
+    "Zt": 0.3508,
+    "SPL": 0.56,
+    "WH": 0.44,
+    "TB": 0.45,
+    "LW": 0.245,
+    "FY": 0.46,
+    "TZ": 0.68,
+    "SPIL": 0.2,
+    "SPIR": 0.06,
+    "PX": -0.3,
+    "PSX": -0.4,
+    "RGP": 0.52,
+    "GT": 45.0,
+    "PH": 197.5345,
+    "GBX": 0.2293,
+    "GBY": -0.22,
+    "GBZ": 0.091,
+    "HR": 0.19
+  },
+  "qa": {
+    "views": {
+      "main": {
+        "iou_raw": 0.7458,
+        "iou_filled": 0.8558,
+        "colour_err": 0.1468,
+        "colour_err_core": 0.1464,
+        "ref_px": 129699,
+        "render_px": 104548,
+        "ignored_px": 8126,
+        "camera_rms_px": 2.5,
+        "camera_max_px": 5.03,
+        "camera_points": 17,
+        "iou_raw_open_mask": 0.7732
+      }
+    },
+    "cameras": {
+      "main": {
+        "rms_px": 2.5,
+        "max_px": 5.03,
+        "n": 17,
+        "fov_deg": 21.76,
+        "per_point_px": {
+          "coil_lt": 1.33,
+          "coil_rt": 0.61,
+          "coil_lb": 1.86,
+          "coil_rb": 1.93,
+          "hub_c": 0.62,
+          "shaft_end": 2.76,
+          "grip_in": 5.03,
+          "grip_out": 4.28,
+          "gear_c": 2.17,
+          "bgear_c": 1.96,
+          "knob": 2.46,
+          "ttop_l": 0.85,
+          "ttop_r": 4.53,
+          "chest_tl": 1.24,
+          "chest_tr": 0.64,
+          "chest_bl": 1.8,
+          "chest_br": 2.13
+        }
+      }
+    },
+    "colour_ramps": {
+      "stone": {
+        "px": 7371,
+        "mean_srgb": [
+          106,
+          88,
+          74
+        ]
+      },
+      "ground": {
+        "px": 9802,
+        "mean_srgb": [
+          155,
+          128,
+          96
+        ]
+      },
+      "wood": {
+        "px": 27069,
+        "mean_srgb": [
+          148,
+          115,
+          82
+        ]
+      },
+      "iron": {
+        "px": 10887,
+        "mean_srgb": [
+          127,
+          100,
+          77
+        ]
+      },
+      "brass": {
+        "px": 2348,
+        "mean_srgb": [
+          164,
+          125,
+          86
+        ]
+      },
+      "grass": {
+        "px": 428,
+        "mean_srgb": [
+          167,
+          144,
+          100
+        ]
+      },
+      "rope": {
+        "px": 8486,
+        "mean_srgb": [
+          171,
+          131,
+          89
+        ]
+      },
+      "void": {
+        "px": 81,
+        "mean_srgb": [
+          62,
+          50,
+          41
+        ]
+      }
+    },
+    "calibration": {
+      "stone": {
+        "gain": [
+          1.515,
+          1.474,
+          1.357
+        ],
+        "px": 10746,
+        "painting": [
+          96,
+          79,
+          62
+        ],
+        "render": [
+          64,
+          53,
+          46
+        ]
+      },
+      "ground": {
+        "gain": [
+          1.056,
+          1.066,
+          1.038
+        ],
+        "px": 9412,
+        "painting": [
+          128,
+          106,
+          80
+        ],
+        "render": [
+          122,
+          99,
+          77
+        ]
+      },
+      "rope": {
+        "gain": [
+          0.876,
+          0.892,
+          0.94
+        ],
+        "px": 9130,
+        "painting": [
+          120,
+          91,
+          63
+        ],
+        "render": [
+          137,
+          102,
+          67
+        ]
+      }
+    },
+    "sheets": "forest_rescue/qa/compare/lf_mechanism_winch_sequence/v2_iter26_*",
+    "godot_import": {
+      "errors_warnings": 0,
+      "lines": []
+    }
+  },
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/props/v2/build_asset.py mech_winch --iter 26",
+  "mechanism": "winch_sequence",
+  "symbol_targets": {
+    "brake": {
+      "node": "brake_lever",
+      "rotation_x_deg": -48.0,
+      "clip": "lf_winch_brake"
+    },
+    "pawl": {
+      "node": "pawl",
+      "rotation_x_deg": -24.0,
+      "clip": "lf_winch_pawl"
+    },
+    "raise": {
+      "clip": "lf_rope_release",
+      "nodes": {
+        "drum": {
+          "rotation_x_deg": -145.47
+        },
+        "crank": {
+          "rotation_x_deg": -145.47
+        },
+        "big_gear": {
+          "rotation_about_own_axis_deg": -145.47,
+          "axis": "drum axle turned GT about the vertical toward the viewer",
+          "teeth": 25
+        },
+        "pinion": {
+          "rotation_about_own_axis_deg": 227.29,
+          "ratio": 1.5625,
+          "teeth": 16,
+          "axis": "parallel to the big gear's"
+        },
+        "rope": {
+          "scale_y": 0.5645,
+          "note": "rope node scales along its own length (glTF Y)"
+        },
+        "chest": {
+          "translation_offset": [
+            0,
+            1.08,
+            0
+          ]
+        },
+        "brake_lever": {
+          "rotation_x_deg": 0.0
+        }
+      }
+    },
+    "solved": {
+      "clip": "lf_lock_mechanism",
+      "chest_lid": {
+        "rotation_x_deg": -105.0
+      }
+    },
+    "wrong_input": "server resets: tween nodes back to rest (all 0, rope scale 1)",
+    "sites": [
+      "lf_site_03",
+      "lf_site_07",
+      "lf_site_11"
+    ],
+    "order": [
+      "brake",
+      "pawl",
+      "raise"
+    ]
+  },
+  "sockets": {
+    "artifact_spot_raised": [
+      0.0,
+      0.2823,
+      0.23
+    ]
+  },
+  "pit_void": {
+    "node": "pit_void",
+    "rest_y_m": -0.24,
+    "note": "dark pit mouth; at rest 0.24 m below the ground (painting match); the game lifts it to the terrain surface (+0.25 m) so the pit reads dark through the terrain"
+  },
+  "gear_train": {
+    "big_gear_teeth": 25,
+    "pinion_teeth": 16,
+    "ratio": 1.5625,
+    "pitch_radius_m": {
+      "big_gear": 0.52,
+      "pinion": 0.3328
+    }
+  },
+  "notes": "v2 material path: modelled geometry (real gear teeth, hubs and spokes; bolts; turned grip and knob; modelled grass blades) with seamless painted-style material tiles (wood, iron, rope, stone, brass, ground, grass, void) box-mapped in metres; no alpha anywhere. Crank and drum share the axle (1:1); the big 25-tooth gear on the drum's left end turns with the drum, the coplanar 16-tooth pinion the other way at 25/16; the pawl clicks over the big gear while raising."
+}

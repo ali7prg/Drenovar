@@ -1,0 +1,288 @@
+{
+  "id": "lf_env_reed_fern",
+  "generation": "v2 image-based reconstruction from art/02 (solid painted blocks / logs)",
+  "heightM": 2.44,
+  "footprintM": [
+    4.67,
+    3.92
+  ],
+  "scaleNote": "real metres from the 1.8 m figure on art/02 (understory without a figure: realistic height, see build script); world layer should respect heightM instead of normalising",
+  "variants": {
+    "mixed_v1": {
+      "nodes": [
+        "lf_env_reed_fern_mixed_v1_LOD0",
+        "lf_env_reed_fern_mixed_v1_LOD1",
+        "lf_env_reed_fern_mixed_v1_LOD2"
+      ],
+      "tris": {
+        "LOD0": 474,
+        "LOD1": 238,
+        "LOD2": 120
+      },
+      "materials": {
+        "LOD0": [
+          "lf_foliage",
+          "lf_foliage"
+        ],
+        "LOD1": [
+          "lf_foliage",
+          "lf_foliage"
+        ],
+        "LOD2": [
+          "lf_foliage",
+          "lf_foliage"
+        ]
+      },
+      "height_m": 2.41,
+      "footprint_radius_m": 1.64,
+      "bounds_m_blender": [
+        [
+          -1.64,
+          -0.39,
+          -0.07
+        ],
+        [
+          1.61,
+          1.15,
+          2.41
+        ]
+      ],
+      "display_offset_gltf": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "heightM": 2.41,
+      "footprintM": [
+        3.25,
+        1.54
+      ]
+    },
+    "reed_v1": {
+      "nodes": [
+        "lf_env_reed_fern_reed_v1_LOD0",
+        "lf_env_reed_fern_reed_v1_LOD1",
+        "lf_env_reed_fern_reed_v1_LOD2"
+      ],
+      "tris": {
+        "LOD0": 1070,
+        "LOD1": 536,
+        "LOD2": 268
+      },
+      "materials": {
+        "LOD0": [
+          "lf_foliage",
+          "lf_foliage"
+        ],
+        "LOD1": [
+          "lf_foliage",
+          "lf_foliage"
+        ],
+        "LOD2": [
+          "lf_foliage",
+          "lf_foliage"
+        ]
+      },
+      "height_m": 2.44,
+      "footprint_radius_m": 1.82,
+      "bounds_m_blender": [
+        [
+          -1.76,
+          -1.77,
+          -0.02
+        ],
+        [
+          1.82,
+          1.7,
+          2.44
+        ]
+      ],
+      "display_offset_gltf": [
+        6.676,
+        0.0,
+        0.0
+      ],
+      "heightM": 2.44,
+      "footprintM": [
+        3.58,
+        3.47
+      ]
+    },
+    "reed_v2": {
+      "nodes": [
+        "lf_env_reed_fern_reed_v2_LOD0",
+        "lf_env_reed_fern_reed_v2_LOD1",
+        "lf_env_reed_fern_reed_v2_LOD2"
+      ],
+      "tris": {
+        "LOD0": 824,
+        "LOD1": 412,
+        "LOD2": 206
+      },
+      "materials": {
+        "LOD0": [
+          "lf_foliage",
+          "lf_foliage"
+        ],
+        "LOD1": [
+          "lf_foliage",
+          "lf_foliage"
+        ],
+        "LOD2": [
+          "lf_foliage",
+          "lf_foliage"
+        ]
+      },
+      "height_m": 2.19,
+      "footprint_radius_m": 1.25,
+      "bounds_m_blender": [
+        [
+          -1.25,
+          -1.24,
+          -0.02
+        ],
+        [
+          1.21,
+          1.23,
+          2.19
+        ]
+      ],
+      "display_offset_gltf": [
+        13.351,
+        0.0,
+        0.0
+      ],
+      "heightM": 2.19,
+      "footprintM": [
+        2.46,
+        2.47
+      ]
+    },
+    "fern_v1": {
+      "nodes": [
+        "lf_env_reed_fern_fern_v1_LOD0",
+        "lf_env_reed_fern_fern_v1_LOD1",
+        "lf_env_reed_fern_fern_v1_LOD2"
+      ],
+      "tris": {
+        "LOD0": 320,
+        "LOD1": 160,
+        "LOD2": 80
+      },
+      "materials": {
+        "LOD0": [
+          "lf_foliage",
+          "lf_foliage"
+        ],
+        "LOD1": [
+          "lf_foliage",
+          "lf_foliage"
+        ],
+        "LOD2": [
+          "lf_foliage",
+          "lf_foliage"
+        ]
+      },
+      "height_m": 1.0,
+      "footprint_radius_m": 2.41,
+      "bounds_m_blender": [
+        [
+          -2.26,
+          -1.99,
+          0.08
+        ],
+        [
+          2.41,
+          1.93,
+          1.0
+        ]
+      ],
+      "display_offset_gltf": [
+        20.027,
+        0.0,
+        0.0
+      ],
+      "heightM": 1.0,
+      "footprintM": [
+        4.67,
+        3.92
+      ]
+    },
+    "fern_v2": {
+      "nodes": [
+        "lf_env_reed_fern_fern_v2_LOD0",
+        "lf_env_reed_fern_fern_v2_LOD1",
+        "lf_env_reed_fern_fern_v2_LOD2"
+      ],
+      "tris": {
+        "LOD0": 216,
+        "LOD1": 108,
+        "LOD2": 54
+      },
+      "materials": {
+        "LOD0": [
+          "lf_foliage",
+          "lf_foliage"
+        ],
+        "LOD1": [
+          "lf_foliage",
+          "lf_foliage"
+        ],
+        "LOD2": [
+          "lf_foliage",
+          "lf_foliage"
+        ]
+      },
+      "height_m": 0.98,
+      "footprint_radius_m": 2.27,
+      "bounds_m_blender": [
+        [
+          -1.84,
+          -1.08,
+          0.08
+        ],
+        [
+          2.27,
+          1.71,
+          0.98
+        ]
+      ],
+      "display_offset_gltf": [
+        26.703,
+        0.0,
+        0.0
+      ],
+      "heightM": 0.98,
+      "footprintM": [
+        4.11,
+        2.79
+      ]
+    }
+  },
+  "tris": {
+    "LOD0": 1070,
+    "LOD1": 536,
+    "LOD2": 268
+  },
+  "bones": 0,
+  "materials": [
+    "lf_foliage"
+  ],
+  "glb_images": [
+    "lf_foliage_atlas.png"
+  ],
+  "textures": {
+    "lf_foliage_atlas.png": 2048
+  },
+  "paintedLightMix": 0.35,
+  "paintedLightNote": "Texture = the painting (front/back), painted swatches on sides/tops. Shade as albedo * mix(1, lambert, paintedLightMix).",
+  "wind": {
+    "attribute": "COLOR_0",
+    "R": "0 (static); plant cards 0.1-0.6",
+    "G": "plant flutter",
+    "B": "phase",
+    "A": "AO"
+  },
+  "layout_note": "Variants laid out along +X (display_offset_gltf); the LODs of a variant share its origin.",
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/paint3d/build_reedfern.py"
+}

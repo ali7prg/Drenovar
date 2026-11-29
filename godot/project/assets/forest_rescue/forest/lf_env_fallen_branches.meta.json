@@ -1,0 +1,145 @@
+{
+  "id": "lf_env_fallen_branches",
+  "generation": "v2: painted tiles from art/02 (grass bases / bracket fungi) and painted golden-oak limbs",
+  "variants": {
+    "v1": {
+      "nodes": [
+        "lf_env_fallen_branches_v1_LOD0",
+        "lf_env_fallen_branches_v1_LOD1",
+        "lf_env_fallen_branches_v1_LOD2"
+      ],
+      "tris": {
+        "LOD0": 1158,
+        "LOD1": 482,
+        "LOD2": 78
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_oak",
+          "lf_foliage"
+        ],
+        "LOD1": [
+          "lf_bark_oak",
+          "lf_foliage"
+        ],
+        "LOD2": [
+          "lf_bark_oak",
+          "lf_foliage"
+        ]
+      },
+      "height_m": 0.44,
+      "footprint_radius_m": 2.08,
+      "bounds_m_blender": [
+        [
+          -0.87,
+          -1.23,
+          -0.04
+        ],
+        [
+          2.08,
+          1.89,
+          0.44
+        ]
+      ],
+      "display_offset_gltf": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "heightM": 0.44,
+      "footprintM": [
+        2.95,
+        3.12
+      ]
+    },
+    "v2": {
+      "nodes": [
+        "lf_env_fallen_branches_v2_LOD0",
+        "lf_env_fallen_branches_v2_LOD1",
+        "lf_env_fallen_branches_v2_LOD2"
+      ],
+      "tris": {
+        "LOD0": 726,
+        "LOD1": 208,
+        "LOD2": 66
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_oak",
+          "lf_foliage"
+        ],
+        "LOD1": [
+          "lf_bark_oak",
+          "lf_foliage"
+        ],
+        "LOD2": [
+          "lf_bark_oak",
+          "lf_foliage"
+        ]
+      },
+      "height_m": 0.32,
+      "footprint_radius_m": 1.71,
+      "bounds_m_blender": [
+        [
+          -1.71,
+          -1.26,
+          -0.04
+        ],
+        [
+          1.11,
+          0.82,
+          0.32
+        ]
+      ],
+      "display_offset_gltf": [
+        5.121,
+        0.0,
+        0.0
+      ],
+      "heightM": 0.32,
+      "footprintM": [
+        2.82,
+        2.08
+      ]
+    }
+  },
+  "tris": {
+    "LOD0": 1158,
+    "LOD1": 482,
+    "LOD2": 78
+  },
+  "bones": 0,
+  "materials": [
+    "lf_bark_oak",
+    "lf_foliage"
+  ],
+  "glb_images": [
+    "lf_bark_oak_n.png",
+    "lf_bark_oak_c.jpg",
+    "lf_bark_oak_r.png",
+    "lf_foliage_atlas.png"
+  ],
+  "textures": {
+    "lf_foliage_atlas.png": 2048,
+    "lf_bark_oak_c.jpg": 1024,
+    "lf_bark_oak_n.png": 1024,
+    "lf_bark_oak_r.png": 1024
+  },
+  "paintedLightMix": 0.35,
+  "paintedLightNote": "Texture = the painting (front/back), painted swatches on sides/tops. Shade as albedo * mix(1, lambert, paintedLightMix).",
+  "wind": {
+    "attribute": "COLOR_0",
+    "R": "0 (static); plant cards 0.1-0.6",
+    "G": "plant flutter",
+    "B": "phase",
+    "A": "AO"
+  },
+  "layout_note": "Variants laid out along +X (display_offset_gltf); the LODs of a variant share its origin.",
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/paint3d/build_groundcover.py",
+  "heightM": 0.44,
+  "footprintM": [
+    2.95,
+    3.12
+  ],
+  "scaleNote": "real metres (art/02 1.8 m figure; understory without a figure at realistic size); world layer should respect heightM per variant instead of normalising"
+}

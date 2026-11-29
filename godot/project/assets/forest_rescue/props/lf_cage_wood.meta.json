@@ -1,0 +1,461 @@
+{
+  "id": "lf_cage_wood",
+  "generation": "props v2: measured blueprint + solved painting cameras + painting projection",
+  "tris": {
+    "LOD0": 7890,
+    "LOD1": 3080,
+    "LOD2": 1772
+  },
+  "tris_by_node": {
+    "LOD0": {
+      "root": 6716,
+      "roof": 114,
+      "door_pivot": 600,
+      "socket_stone_rune": 248,
+      "socket_bronze_seal": 68,
+      "socket_amber_crystal": 44,
+      "socket_bone_key": 76,
+      "latch_pivot": 24
+    },
+    "LOD1": {
+      "root": 2398,
+      "roof": 82,
+      "door_pivot": 248,
+      "socket_stone_rune": 140,
+      "socket_bronze_seal": 68,
+      "socket_amber_crystal": 44,
+      "socket_bone_key": 76,
+      "latch_pivot": 24
+    },
+    "LOD2": {
+      "root": 1238,
+      "roof": 22,
+      "door_pivot": 208,
+      "socket_stone_rune": 92,
+      "socket_bronze_seal": 68,
+      "socket_amber_crystal": 44,
+      "socket_bone_key": 76,
+      "latch_pivot": 24
+    }
+  },
+  "budget": {},
+  "bones": 0,
+  "materials": [
+    "lf_cage_wood_lod1_mat",
+    "lf_cage_wood_lod2_mat",
+    "lf_cage_wood_mat"
+  ],
+  "textures": {
+    "lf_cage_wood_c.jpg": 2048,
+    "lf_cage_wood_n.png": 1024,
+    "lf_cage_wood_lod1_c.jpg": 1024,
+    "lf_cage_wood_lod2_c.jpg": 512
+  },
+  "texture_mode": "external JPEG/PNG next to the GLB (relative URIs); LOD1/LOD2 have their own atlases",
+  "paintedLightMix": 0.38,
+  "paintedLightNote": "albedo carries the painted light: shade = albedo * mix(1, lambert, paintedLightMix) (actor_rig.apply_look -> ForestKit.painted_material)",
+  "coordinate_space": "glTF (Y up, metres) relative to the GLB root; front (door / main face) faces +Z",
+  "bounds_m": {
+    "min": [
+      -1.9,
+      0.0,
+      -1.757
+    ],
+    "max": [
+      1.9,
+      4.022,
+      3.26
+    ]
+  },
+  "lod_nodes": {
+    "LOD0": [
+      "lf_cage_wood_LOD0",
+      "lf_cage_wood_door_pivot_LOD0",
+      "lf_cage_wood_latch_pivot_LOD0",
+      "lf_cage_wood_roof_LOD0",
+      "lf_cage_wood_socket_amber_crystal_LOD0",
+      "lf_cage_wood_socket_bone_key_LOD0",
+      "lf_cage_wood_socket_bronze_seal_LOD0",
+      "lf_cage_wood_socket_stone_rune_LOD0"
+    ],
+    "LOD1": [
+      "lf_cage_wood_LOD1",
+      "lf_cage_wood_door_pivot_LOD1",
+      "lf_cage_wood_latch_pivot_LOD1",
+      "lf_cage_wood_roof_LOD1",
+      "lf_cage_wood_socket_amber_crystal_LOD1",
+      "lf_cage_wood_socket_bone_key_LOD1",
+      "lf_cage_wood_socket_bronze_seal_LOD1",
+      "lf_cage_wood_socket_stone_rune_LOD1"
+    ],
+    "LOD2": [
+      "lf_cage_wood_LOD2",
+      "lf_cage_wood_door_pivot_LOD2",
+      "lf_cage_wood_latch_pivot_LOD2",
+      "lf_cage_wood_roof_LOD2",
+      "lf_cage_wood_socket_amber_crystal_LOD2",
+      "lf_cage_wood_socket_bone_key_LOD2",
+      "lf_cage_wood_socket_bronze_seal_LOD2",
+      "lf_cage_wood_socket_stone_rune_LOD2"
+    ]
+  },
+  "lod_note": "LOD meshes are siblings named *_LOD0/1/2 (actor_rig.set_lod); LOD1/LOD2 are hidden by default (KHR_node_visibility) so a plain instance shows LOD0 only.",
+  "hidden_by_default": [
+    "socket_amber_crystal",
+    "socket_bone_key",
+    "socket_bronze_seal"
+  ],
+  "clips": {
+    "lf_cage_unlock": {
+      "seconds": 1.0,
+      "loop": false,
+      "frames": 30,
+      "markers": {
+        "latch_clear": 0.7
+      },
+      "note": "socket plate settles (artifact pressed home), latch bolt slides 0.12 m toward the hinge",
+      "nodes": [
+        "latch_pivot",
+        "socket_amber_crystal",
+        "socket_bone_key",
+        "socket_bronze_seal",
+        "socket_stone_rune"
+      ]
+    },
+    "lf_cage_gate_open": {
+      "seconds": 1.6,
+      "loop": false,
+      "frames": 48,
+      "markers": {
+        "passage_clear": 1.2
+      },
+      "note": "door swings OUTWARD 95 deg about the left-jamb hinge axis",
+      "nodes": [
+        "door_pivot",
+        "latch_pivot"
+      ]
+    },
+    "lf_cage_gate_settle": {
+      "seconds": 0.4,
+      "loop": false,
+      "frames": 12,
+      "markers": {},
+      "note": "small damped settle at the open stop (95 deg)",
+      "nodes": [
+        "door_pivot",
+        "latch_pivot"
+      ]
+    },
+    "lf_cage_gate_close": {
+      "seconds": 1.2,
+      "loop": false,
+      "frames": 36,
+      "markers": {},
+      "note": "door returns to the frame, latch re-engages at the end",
+      "nodes": [
+        "door_pivot",
+        "latch_pivot"
+      ]
+    }
+  },
+  "glb_nodes": [
+    "captive_slot_0",
+    "captive_slot_1",
+    "captive_slot_2",
+    "key_slot",
+    "lf_cage_wood_latch_pivot_LOD0",
+    "lf_cage_wood_latch_pivot_LOD1",
+    "lf_cage_wood_latch_pivot_LOD2",
+    "latch_pivot",
+    "lf_cage_wood_door_pivot_LOD0",
+    "lf_cage_wood_door_pivot_LOD1",
+    "lf_cage_wood_door_pivot_LOD2",
+    "lf_cage_wood_socket_amber_crystal_LOD0",
+    "lf_cage_wood_socket_amber_crystal_LOD1",
+    "lf_cage_wood_socket_amber_crystal_LOD2",
+    "socket_amber_crystal",
+    "lf_cage_wood_socket_bone_key_LOD0",
+    "lf_cage_wood_socket_bone_key_LOD1",
+    "lf_cage_wood_socket_bone_key_LOD2",
+    "socket_bone_key",
+    "lf_cage_wood_socket_bronze_seal_LOD0",
+    "lf_cage_wood_socket_bronze_seal_LOD1",
+    "lf_cage_wood_socket_bronze_seal_LOD2",
+    "socket_bronze_seal",
+    "lf_cage_wood_socket_stone_rune_LOD0",
+    "lf_cage_wood_socket_stone_rune_LOD1",
+    "lf_cage_wood_socket_stone_rune_LOD2",
+    "socket_stone_rune",
+    "door_pivot",
+    "exit_corridor_0",
+    "exit_corridor_1",
+    "exit_corridor_2",
+    "exit_corridor_3",
+    "floor",
+    "hinge_axis_bottom",
+    "hinge_axis_top",
+    "lf_cage_wood_LOD0",
+    "lf_cage_wood_LOD1",
+    "lf_cage_wood_LOD2",
+    "lf_cage_wood_roof_LOD0",
+    "lf_cage_wood_roof_LOD1",
+    "lf_cage_wood_roof_LOD2",
+    "roof"
+  ],
+  "glb_animations": [
+    "lf_cage_gate_open",
+    "lf_cage_gate_settle",
+    "lf_cage_gate_close",
+    "lf_cage_unlock"
+  ],
+  "blueprint": {
+    "c": 1.6,
+    "cy": 1.4568,
+    "s": 0.29,
+    "e": 0.0702,
+    "hb": 0.6692,
+    "zf": 3.5522,
+    "zr": 4.0224,
+    "bt": 3.1773,
+    "bh": 0.2805,
+    "ov": 0.0949,
+    "hx": -0.4901,
+    "dx1": 1.2978,
+    "dz0": 0.1051,
+    "sz": 1.2274,
+    "sx": 0.9465,
+    "zda": 2.4373,
+    "ax": 0.4465,
+    "ay": 0.1045
+  },
+  "qa": {
+    "views": {
+      "closed34": {
+        "iou_raw": 0.8251,
+        "iou_filled": 0.9489,
+        "colour_err": 0.0932,
+        "colour_err_core": 0.0823,
+        "ref_px": 88026,
+        "render_px": 80981,
+        "ignored_px": 0,
+        "camera_rms_px": 1.76,
+        "camera_max_px": 3.42,
+        "camera_points": 16
+      },
+      "open34": {
+        "iou_raw": 0.7985,
+        "iou_filled": 0.9569,
+        "colour_err": 0.1177,
+        "colour_err_core": 0.1084,
+        "ref_px": 82099,
+        "render_px": 71639,
+        "ignored_px": 37698,
+        "camera_rms_px": 1.52,
+        "camera_max_px": 3.57,
+        "camera_points": 11
+      }
+    },
+    "cameras": {
+      "closed34": {
+        "rms_px": 1.76,
+        "max_px": 3.42,
+        "n": 16,
+        "fov_deg": 20.37,
+        "per_point_px": {
+          "fin_n": 0.98,
+          "fin_l": 2.54,
+          "fin_r": 3.42,
+          "apex": 0.62,
+          "base_n0": 0.22,
+          "base_n1": 0.38,
+          "base_l0": 1.75,
+          "base_r0": 2.01,
+          "door_bl": 1.19,
+          "door_br": 1.4,
+          "door_ap": 1.01,
+          "sock": 0.0,
+          "beam_r_t": 3.07,
+          "beam_r_b": 1.47,
+          "beam_l_t": 1.95,
+          "beam_l_b": 1.78
+        }
+      },
+      "open34": {
+        "rms_px": 1.52,
+        "max_px": 3.57,
+        "n": 11,
+        "fov_deg": 24.09,
+        "per_point_px": {
+          "fin_n": 3.57,
+          "fin_l": 1.17,
+          "fin_r": 0.38,
+          "apex": 1.0,
+          "beam_r_t": 1.63,
+          "beam_r_b": 0.53,
+          "beam_l_t": 0.98,
+          "beam_l_b": 1.27,
+          "base_l0": 0.56,
+          "plinth_fr0": 1.56,
+          "plinth_fr1": 1.41
+        }
+      }
+    },
+    "texture": {
+      "texels": 2376448,
+      "projected_frac": 0.1982,
+      "per_view_frac": {
+        "closed34": 0.1173,
+        "open34": 0.1094,
+        "mirror_x_closed": 0.1065,
+        "back_from_left": 0.1004
+      },
+      "seconds": 37.2
+    },
+    "sheets": "forest_rescue/qa/compare/lf_cage_wood/v2_iter30_*"
+  },
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/props/v2/build_asset.py cage_oak --iter 30",
+  "door_open_deg": -95.0,
+  "door_open_deg_note": "signed Godot rotation.y of door_pivot for the open pose (actor_director.swing_door fallback adds door_open_deg * amount: negative = outward)",
+  "sockets": {
+    "floor": [
+      0.0,
+      0.12,
+      -0.0
+    ],
+    "hinge": [
+      -0.3801,
+      0.1051,
+      1.5518
+    ],
+    "captive_slot_0": [
+      -0.72,
+      0.12,
+      0.1
+    ],
+    "captive_slot_1": [
+      0.05,
+      0.12,
+      -0.45
+    ],
+    "captive_slot_2": [
+      0.74,
+      0.12,
+      0.18
+    ]
+  },
+  "socketInfo": {
+    "floor": {
+      "node": "floor",
+      "height_m": 0.12,
+      "note": "top of the cage floor (glTF y). Seat captives at cage.global_transform * sockets.floor (or add sockets.floor[1] to their ground height); captive_slot_0..2 are seat spots on the floor that match actor_director CAGE_SLOTS."
+    },
+    "key_slot": {
+      "node": "key_slot",
+      "parent": "door_pivot",
+      "position_closed": [
+        0.9465,
+        1.2274,
+        1.5668
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "note": "live node on the door (moves with it). Use find_part('key_slot').global_transform; parent the artifact there with identity transform. Not listed in 'sockets' on purpose (a static array would leave the artifact floating when the door is open)."
+    },
+    "socket_plates": {
+      "stone_rune": "socket_stone_rune",
+      "bronze_seal": "socket_bronze_seal",
+      "amber_crystal": "socket_amber_crystal",
+      "bone_key": "socket_bone_key"
+    },
+    "socket_native": "socket_stone_rune",
+    "socket_switch": "all four plates are children of door_pivot at the same spot; only the native one is visible by default (KHR_node_visibility). For a site whose artifact family differs, set socket_<family>.visible = true and socket_<native>.visible = false.",
+    "hinge_axis": {
+      "nodes": [
+        "hinge_axis_bottom",
+        "hinge_axis_top"
+      ],
+      "point": [
+        -0.3801,
+        0.0,
+        1.5518
+      ],
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "side": "LEFT jamb seen from outside (glTF -X side of the opening)"
+    },
+    "door": {
+      "node": "door_pivot",
+      "open_rotation_y_deg": -95.0,
+      "rule": "door_pivot rotates about its local +Y (through the hinge pins); closed 0, open -95 deg (outward: the free edge moves toward +Z)",
+      "clear_width_m": 1.658,
+      "clear_height_m": 2.092
+    },
+    "latch": {
+      "node": "latch_pivot",
+      "travel_m": 0.12,
+      "axis_gltf": [
+        -1,
+        0,
+        0
+      ]
+    },
+    "exit_corridor": [
+      [
+        0.1099,
+        0.12,
+        0.9568
+      ],
+      [
+        0.1099,
+        0.12,
+        1.7568
+      ],
+      [
+        0.1099,
+        0.0,
+        2.8568
+      ],
+      [
+        0.1099,
+        0.0,
+        4.0568
+      ]
+    ]
+  },
+  "poses": {
+    "closed": {
+      "door_pivot": {
+        "rotation_y_deg": 0.0
+      },
+      "latch_pivot": {
+        "translation_offset": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "open": {
+      "door_pivot": {
+        "rotation_y_deg": -95.0
+      },
+      "latch_pivot": {
+        "translation_offset": [
+          -0.12,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "cage_type": "oak",
+  "native_family": "stone_rune",
+  "roofNode": "roof",
+  "roofNote": "hip roof + apex finial as one node (meshes lf_cage_wood_roof_LOD0/1/2): fade or hide it when captives are inside and the camera is above"
+}

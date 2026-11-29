@@ -1,0 +1,578 @@
+{
+  "entrance_reveal_0": {
+    "perf": {
+      "draws": 204,
+      "fogOnly": 8,
+      "full": 4,
+      "inst": 820,
+      "landmark_tris": 0,
+      "prims": 272178,
+      "proxy": 0,
+      "tris_est": 51966
+    },
+    "px_per_m": 13.695652173913,
+    "target": [
+      -8.0,
+      -50.0
+    ],
+    "zoom": 46.0
+  },
+  "entrance_reveal_1": {
+    "perf": {
+      "draws": 217,
+      "fogOnly": 7,
+      "full": 4,
+      "inst": 878,
+      "landmark_tris": 0,
+      "prims": 306266,
+      "proxy": 1,
+      "tris_est": 73510
+    },
+    "px_per_m": 13.695652173913,
+    "target": [
+      -8.0,
+      -50.0
+    ],
+    "zoom": 46.0
+  },
+  "entrance_reveal_2": {
+    "perf": {
+      "draws": 216,
+      "fogOnly": 7,
+      "full": 4,
+      "inst": 878,
+      "landmark_tris": 0,
+      "prims": 306256,
+      "proxy": 1,
+      "tris_est": 73510
+    },
+    "px_per_m": 13.695652173913,
+    "target": [
+      -8.0,
+      -50.0
+    ],
+    "zoom": 46.0
+  },
+  "entrance_reveal_3": {
+    "perf": {
+      "draws": 215,
+      "fogOnly": 7,
+      "full": 4,
+      "inst": 878,
+      "landmark_tris": 0,
+      "prims": 306246,
+      "proxy": 1,
+      "tris_est": 73510
+    },
+    "px_per_m": 13.695652173913,
+    "target": [
+      -8.0,
+      -50.0
+    ],
+    "zoom": 46.0
+  },
+  "entrance_reveal_4": {
+    "perf": {
+      "draws": 213,
+      "fogOnly": 7,
+      "full": 4,
+      "inst": 878,
+      "landmark_tris": 0,
+      "prims": 306226,
+      "proxy": 1,
+      "tris_est": 73510
+    },
+    "px_per_m": 13.695652173913,
+    "target": [
+      -8.0,
+      -50.0
+    ],
+    "zoom": 46.0
+  },
+  "full_arena_z40": {
+    "perf": {
+      "draws": 264,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 700,
+      "landmark_tris": 29921,
+      "prims": 189070,
+      "proxy": 3,
+      "tris_est": 25117
+    },
+    "px_per_m": 15.75,
+    "target": [
+      75.0,
+      -84.0
+    ],
+    "zoom": 40.0
+  },
+  "full_arena_z68": {
+    "perf": {
+      "draws": 261,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 1058,
+      "landmark_tris": 31275,
+      "prims": 191941,
+      "proxy": 4,
+      "tris_est": 14286
+    },
+    "px_per_m": 9.26470588235294,
+    "target": [
+      75.0,
+      -84.0
+    ],
+    "zoom": 68.0
+  },
+  "full_east_z40": {
+    "perf": {
+      "draws": 273,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 567,
+      "landmark_tris": 38745,
+      "prims": 228874,
+      "proxy": 2,
+      "tris_est": 46552
+    },
+    "px_per_m": 15.75,
+    "target": [
+      98.0,
+      -30.0
+    ],
+    "zoom": 40.0
+  },
+  "full_east_z68": {
+    "perf": {
+      "draws": 270,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 1024,
+      "landmark_tris": 33373,
+      "prims": 191158,
+      "proxy": 7,
+      "tris_est": 13275
+    },
+    "px_per_m": 9.26470588235294,
+    "target": [
+      98.0,
+      -30.0
+    ],
+    "zoom": 68.0
+  },
+  "full_grove_z40": {
+    "perf": {
+      "draws": 91,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 718,
+      "landmark_tris": 10776,
+      "prims": 140648,
+      "proxy": 4,
+      "tris_est": 40852
+    },
+    "px_per_m": 15.75,
+    "target": [
+      -88.0,
+      8.0
+    ],
+    "zoom": 40.0
+  },
+  "full_grove_z68": {
+    "perf": {
+      "draws": 241,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 1102,
+      "landmark_tris": 5616,
+      "prims": 203554,
+      "proxy": 8,
+      "tris_est": 12426
+    },
+    "px_per_m": 9.26470588235294,
+    "target": [
+      -88.0,
+      8.0
+    ],
+    "zoom": 68.0
+  },
+  "full_overview_z120": {
+    "perf": {
+      "draws": 399,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 2775,
+      "landmark_tris": 34114,
+      "prims": 308407,
+      "proxy": 8,
+      "tris_est": 5692
+    },
+    "px_per_m": 5.25,
+    "target": [
+      0.0,
+      0.0
+    ],
+    "zoom": 120.0
+  },
+  "full_overview_z140": {
+    "perf": {
+      "draws": 404,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 3030,
+      "landmark_tris": 34114,
+      "prims": 311040,
+      "proxy": 8,
+      "tris_est": 6202
+    },
+    "px_per_m": 4.5,
+    "target": [
+      0.0,
+      0.0
+    ],
+    "zoom": 140.0
+  },
+  "full_quarry_z40": {
+    "perf": {
+      "draws": 111,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 685,
+      "landmark_tris": 13180,
+      "prims": 151641,
+      "proxy": 3,
+      "tris_est": 43331
+    },
+    "px_per_m": 15.75,
+    "target": [
+      -28.0,
+      88.0
+    ],
+    "zoom": 40.0
+  },
+  "full_quarry_z68": {
+    "perf": {
+      "draws": 194,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 1144,
+      "landmark_tris": 6752,
+      "prims": 163747,
+      "proxy": 7,
+      "tris_est": 15209
+    },
+    "px_per_m": 9.26470588235294,
+    "target": [
+      -28.0,
+      88.0
+    ],
+    "zoom": 68.0
+  },
+  "full_river_bridge_z40": {
+    "perf": {
+      "draws": 249,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 713,
+      "landmark_tris": 12188,
+      "prims": 202514,
+      "proxy": 4,
+      "tris_est": 40599
+    },
+    "px_per_m": 15.75,
+    "target": [
+      88.0,
+      16.0
+    ],
+    "zoom": 40.0
+  },
+  "full_river_bridge_z68": {
+    "perf": {
+      "draws": 256,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 1270,
+      "landmark_tris": 33743,
+      "prims": 185913,
+      "proxy": 7,
+      "tris_est": 16647
+    },
+    "px_per_m": 9.26470588235294,
+    "target": [
+      88.0,
+      16.0
+    ],
+    "zoom": 68.0
+  },
+  "full_spruce_z40": {
+    "perf": {
+      "draws": 217,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 898,
+      "landmark_tris": 8800,
+      "prims": 217390,
+      "proxy": 3,
+      "tris_est": 53750
+    },
+    "px_per_m": 15.75,
+    "target": [
+      38.0,
+      84.0
+    ],
+    "zoom": 40.0
+  },
+  "full_spruce_z68": {
+    "perf": {
+      "draws": 221,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 1334,
+      "landmark_tris": 4926,
+      "prims": 166239,
+      "proxy": 7,
+      "tris_est": 14142
+    },
+    "px_per_m": 9.26470588235294,
+    "target": [
+      38.0,
+      84.0
+    ],
+    "zoom": 68.0
+  },
+  "full_top_birch_z40": {
+    "perf": {
+      "draws": 119,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 815,
+      "landmark_tris": 11380,
+      "prims": 178254,
+      "proxy": 5,
+      "tris_est": 57178
+    },
+    "px_per_m": 15.75,
+    "target": [
+      -30.0,
+      -72.0
+    ],
+    "zoom": 40.0
+  },
+  "full_top_birch_z68": {
+    "perf": {
+      "draws": 171,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 1331,
+      "landmark_tris": 33621,
+      "prims": 173112,
+      "proxy": 7,
+      "tris_est": 20785
+    },
+    "px_per_m": 9.26470588235294,
+    "target": [
+      -30.0,
+      -72.0
+    ],
+    "zoom": 68.0
+  },
+  "full_town_z40": {
+    "perf": {
+      "draws": 277,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 757,
+      "landmark_tris": 0,
+      "prims": 213937,
+      "proxy": 8,
+      "tris_est": 8270
+    },
+    "px_per_m": 15.75,
+    "target": [
+      5.0,
+      -4.0
+    ],
+    "zoom": 40.0
+  },
+  "full_town_z68": {
+    "perf": {
+      "draws": 301,
+      "fogOnly": 0,
+      "full": 4,
+      "inst": 1479,
+      "landmark_tris": 31383,
+      "prims": 243045,
+      "proxy": 8,
+      "tris_est": 11694
+    },
+    "px_per_m": 9.26470588235294,
+    "target": [
+      5.0,
+      -4.0
+    ],
+    "zoom": 68.0
+  },
+  "locked_overview_z130": {
+    "perf": {
+      "draws": 296,
+      "fogOnly": 12,
+      "full": 4,
+      "inst": 2928,
+      "landmark_tris": 0,
+      "prims": 271872,
+      "proxy": 0,
+      "tris_est": 5998
+    },
+    "px_per_m": 4.84615384615385,
+    "target": [
+      0.0,
+      0.0
+    ],
+    "zoom": 130.0
+  },
+  "locked_town_z40": {
+    "perf": {
+      "draws": 259,
+      "fogOnly": 8,
+      "full": 4,
+      "inst": 710,
+      "landmark_tris": 0,
+      "prims": 297958,
+      "proxy": 0,
+      "tris_est": 53318
+    },
+    "px_per_m": 15.75,
+    "target": [
+      0.0,
+      -30.0
+    ],
+    "zoom": 40.0
+  },
+  "locked_town_z68": {
+    "perf": {
+      "draws": 263,
+      "fogOnly": 12,
+      "full": 4,
+      "inst": 1446,
+      "landmark_tris": 0,
+      "prims": 222872,
+      "proxy": 0,
+      "tris_est": 3898
+    },
+    "px_per_m": 9.26470588235294,
+    "target": [
+      5.0,
+      -4.0
+    ],
+    "zoom": 68.0
+  },
+  "partial_edge_z68": {
+    "perf": {
+      "draws": 102,
+      "fogOnly": 4,
+      "full": 4,
+      "inst": 1310,
+      "landmark_tris": 4780,
+      "prims": 131388,
+      "proxy": 3,
+      "tris_est": 13886
+    },
+    "px_per_m": 9.26470588235294,
+    "target": [
+      -55.0,
+      -58.0
+    ],
+    "zoom": 68.0
+  },
+  "partial_overview_z130": {
+    "perf": {
+      "draws": 307,
+      "fogOnly": 9,
+      "full": 4,
+      "inst": 2876,
+      "landmark_tris": 1275,
+      "prims": 267508,
+      "proxy": 3,
+      "tris_est": 5894
+    },
+    "px_per_m": 4.84615384615385,
+    "target": [
+      -10.0,
+      -10.0
+    ],
+    "zoom": 130.0
+  },
+  "partial_path_z40": {
+    "perf": {
+      "draws": 107,
+      "fogOnly": 2,
+      "full": 4,
+      "inst": 785,
+      "landmark_tris": 11380,
+      "prims": 169434,
+      "proxy": 3,
+      "tris_est": 56246
+    },
+    "px_per_m": 15.75,
+    "target": [
+      -38.0,
+      -66.0
+    ],
+    "zoom": 40.0
+  },
+  "partial_squad_z40": {
+    "perf": {
+      "draws": 95,
+      "fogOnly": 2,
+      "full": 4,
+      "inst": 779,
+      "landmark_tris": 6280,
+      "prims": 142423,
+      "proxy": 2,
+      "tris_est": 46869
+    },
+    "px_per_m": 15.75,
+    "target": [
+      -72.0,
+      -52.0
+    ],
+    "zoom": 40.0
+  },
+  "unlocked_entrance_z68": {
+    "perf": {
+      "draws": 268,
+      "fogOnly": 9,
+      "full": 4,
+      "inst": 1421,
+      "landmark_tris": 0,
+      "prims": 227284,
+      "proxy": 1,
+      "tris_est": 8786
+    },
+    "px_per_m": 9.26470588235294,
+    "target": [
+      -4.0,
+      -44.0
+    ],
+    "zoom": 68.0
+  },
+  "unlocked_horse_z30": {
+    "perf": {
+      "draws": 113,
+      "fogOnly": 6,
+      "full": 4,
+      "inst": 510,
+      "landmark_tris": 0,
+      "prims": 237232,
+      "proxy": 1,
+      "tris_est": 91068
+    },
+    "px_per_m": 21.0,
+    "target": [
+      -9.0,
+      -56.0
+    ],
+    "zoom": 30.0
+  }
+}

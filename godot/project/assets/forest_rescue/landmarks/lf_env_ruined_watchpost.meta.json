@@ -1,0 +1,191 @@
+{
+  "id": "lf_env_ruined_watchpost",
+  "generation": "v3 (blueprint + solved art/06 camera + painting projection)",
+  "tris": {
+    "LOD0": 1590,
+    "LOD1": 526,
+    "LOD2": 110
+  },
+  "tris_detail": {
+    "LOD0": {
+      "structure": 1590,
+      "base": 1098,
+      "total": 2688
+    },
+    "LOD1": {
+      "structure": 526,
+      "base": 190,
+      "total": 716
+    },
+    "LOD2": {
+      "structure": 110,
+      "base": 24,
+      "total": 134
+    }
+  },
+  "budget": {
+    "LOD0": 6000,
+    "LOD1": 1500,
+    "LOD2": 400,
+    "note": "structure meshes; the toggleable ground base is counted separately in tris_detail"
+  },
+  "bones": 0,
+  "materials": [
+    "lf_env_ruined_watchpost_card.001",
+    "lf_env_ruined_watchpost_ground.001",
+    "lf_env_ruined_watchpost_stone.001"
+  ],
+  "glb_images": [
+    "lf_env_ruined_watchpost_cards.png",
+    "lf_env_ruined_watchpost_n.png",
+    "lf_env_ruined_watchpost_c.jpg"
+  ],
+  "textures": {
+    "lf_env_ruined_watchpost_c.jpg": 2048,
+    "lf_env_ruined_watchpost_n.png": 1024,
+    "lf_env_ruined_watchpost_lod1_c.jpg": 1024,
+    "lf_env_ruined_watchpost_lod2_c.jpg": 512,
+    "lf_env_ruined_watchpost_cards.png": 1024
+  },
+  "texture_mode": "external per-asset files next to the GLB (relative URIs); LOD1/LOD2 have their own atlases",
+  "nodes": {
+    "LOD0": [
+      "lf_env_ruined_watchpost_LOD0",
+      "lf_env_ruined_watchpost_base"
+    ],
+    "LOD1": [
+      "lf_env_ruined_watchpost_LOD1",
+      "lf_env_ruined_watchpost_base_LOD1"
+    ],
+    "LOD2": [
+      "lf_env_ruined_watchpost_LOD2",
+      "lf_env_ruined_watchpost_base_LOD2"
+    ]
+  },
+  "lod_files": {
+    "LOD0": "lf_env_ruined_watchpost.glb",
+    "LOD1": "lf_env_ruined_watchpost_LOD1.glb",
+    "LOD2": "lf_env_ruined_watchpost_LOD2.glb"
+  },
+  "base_node": {
+    "LOD0": "lf_env_ruined_watchpost_base",
+    "LOD1": "lf_env_ruined_watchpost_base_LOD1",
+    "LOD2": "lf_env_ruined_watchpost_base_LOD2",
+    "note": "painted ground patch (dirt/gravel/grass/stones/water) as a separate node; the world may hide it"
+  },
+  "bounds_m_gltf": [
+    [
+      -3.914,
+      0.0,
+      -0.984
+    ],
+    [
+      5.965,
+      6.107,
+      5.057
+    ]
+  ],
+  "collision": [
+    {
+      "type": "box",
+      "centre": [
+        0.0,
+        0.972,
+        -0.0
+      ],
+      "size": [
+        4.4,
+        1.945,
+        2.4
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "type": "box",
+      "centre": [
+        0.0,
+        3.745,
+        -0.6
+      ],
+      "size": [
+        4.0,
+        3.6,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "type": "ramp",
+      "centre": [
+        3.414,
+        0.972,
+        2.705
+      ],
+      "size": [
+        3.497,
+        1.945,
+        1.9
+      ],
+      "yaw_deg": -38.0
+    }
+  ],
+  "collision_note": "Godot axes (x, y=up, z), metres, relative to the asset origin; box size = full extents; 'ramp' = oriented box along the slope; 'cylinder' size = (diameter, height, diameter); yaw about +Y.",
+  "layout_note": "Main GLB = LOD0 at the asset origin; LOD1/LOD2 in <id>_LOD1.glb / <id>_LOD2.glb (same origin).",
+  "paintedLightMix": 0.35,
+  "paintedLightNote": "Textures carry the painted light. Shade as albedo * mix(1, lambert, paintedLightMix) (lambert = max(dot(N, L), 0)), as the nature kit (forest_kit.json 'shading').",
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/landmarks/v3/pipeline.py ruined_watchpost",
+  "qa": {
+    "main_view": {
+      "iou": 0.8573,
+      "colour_err": 0.0856,
+      "ssim": 0.6117,
+      "ref_px": 86455,
+      "render_px": 86917,
+      "iou_structure_only": 0.7097766425737732
+    },
+    "camera": {
+      "rms_px": 11.77,
+      "max_px": 20.12,
+      "n_points": 8
+    },
+    "insets": {
+      "front": {
+        "iou": 0.4746,
+        "colour_err": 0.1533,
+        "ssim": 0.3677,
+        "ref_px": 95280,
+        "render_px": 98952
+      },
+      "side": {
+        "iou": 0.51,
+        "colour_err": 0.1654,
+        "ssim": 0.3615,
+        "ref_px": 70784,
+        "render_px": 100805
+      }
+    },
+    "texture": {
+      "texels": 3059878,
+      "projected_frac": 0.0734774392965994,
+      "seconds": 11.9
+    },
+    "sheets": "forest_rescue/qa/compare/lf_env_ruined_watchpost/v3_iter06_*"
+  },
+  "dimensions": {
+    "terrace_height_m": 1.94,
+    "stair": "9 steps, riser 0.22 m",
+    "construction": "walls follow the painted foot lines (back-projected); per image column the painted solid runs give the wall heights and the arch opening"
+  },
+  "sockets": {
+    "stair_top": [
+      2.036,
+      1.945,
+      1.63
+    ],
+    "stair_foot": [
+      4.793,
+      0.0,
+      3.781
+    ]
+  }
+}

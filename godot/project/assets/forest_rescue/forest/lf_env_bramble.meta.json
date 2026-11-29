@@ -1,0 +1,271 @@
+{
+  "id": "lf_env_bramble",
+  "generation": "v2 image-based reconstruction from art/02 (painted cards + projected bark)",
+  "heightM": 2.27,
+  "footprintM": [
+    2.99,
+    2.65
+  ],
+  "variants": {
+    "v1": {
+      "nodes": [
+        "lf_env_bramble_v1_LOD0",
+        "lf_env_bramble_v1_LOD1",
+        "lf_env_bramble_v1_LOD2"
+      ],
+      "tris": {
+        "LOD0": 936,
+        "LOD1": 256,
+        "LOD2": 54
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_bramble",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_bramble",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_bramble",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 2.06,
+      "crown_radius_m": 1.51,
+      "bounds_m_blender": [
+        [
+          -1.51,
+          -1.07,
+          -0.3
+        ],
+        [
+          1.48,
+          1.31,
+          2.06
+        ]
+      ],
+      "display_offset_gltf": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "heightM": 2.06,
+      "footprintM": [
+        2.99,
+        2.38
+      ],
+      "recipe": {
+        "copies": [
+          [
+            100,
+            0.9
+          ],
+          [
+            -110,
+            0.85
+          ]
+        ]
+      }
+    },
+    "v2": {
+      "nodes": [
+        "lf_env_bramble_v2_LOD0",
+        "lf_env_bramble_v2_LOD1",
+        "lf_env_bramble_v2_LOD2"
+      ],
+      "tris": {
+        "LOD0": 1100,
+        "LOD1": 232,
+        "LOD2": 68
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_bramble",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_bramble",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_bramble",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 2.06,
+      "crown_radius_m": 1.52,
+      "bounds_m_blender": [
+        [
+          -1.48,
+          -1.13,
+          -0.3
+        ],
+        [
+          1.51,
+          1.52,
+          2.06
+        ]
+      ],
+      "display_offset_gltf": [
+        4.991,
+        0.0,
+        0.0
+      ],
+      "heightM": 2.06,
+      "footprintM": [
+        2.99,
+        2.65
+      ],
+      "recipe": {
+        "mirror": true,
+        "copies": [
+          [
+            80,
+            0.9
+          ],
+          [
+            -130,
+            0.9
+          ]
+        ]
+      }
+    },
+    "v3": {
+      "nodes": [
+        "lf_env_bramble_v3_LOD0",
+        "lf_env_bramble_v3_LOD1",
+        "lf_env_bramble_v3_LOD2"
+      ],
+      "tris": {
+        "LOD0": 954,
+        "LOD1": 288,
+        "LOD2": 80
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_bramble",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_bramble",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_bramble",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 2.27,
+      "crown_radius_m": 1.21,
+      "bounds_m_blender": [
+        [
+          -1.21,
+          -0.85,
+          -0.33
+        ],
+        [
+          1.19,
+          1.1,
+          2.27
+        ]
+      ],
+      "display_offset_gltf": [
+        9.982,
+        0.0,
+        0.0
+      ],
+      "heightM": 2.27,
+      "footprintM": [
+        2.4,
+        1.95
+      ],
+      "recipe": {
+        "copies": [
+          [
+            120,
+            0.85
+          ],
+          [
+            -90,
+            0.9
+          ]
+        ],
+        "scale": [
+          0.8,
+          1.1
+        ]
+      }
+    }
+  },
+  "tris": {
+    "LOD0": 1100,
+    "LOD1": 288,
+    "LOD2": 80
+  },
+  "bones": 0,
+  "materials": [
+    "lf_bark_bramble",
+    "lf_foliage",
+    "lf_foliage_vol"
+  ],
+  "textures": {
+    "lf_foliage_atlas.png": 2048,
+    "lf_bark_bramble_c.jpg": 1024,
+    "lf_bark_bramble_n.png": 1024,
+    "lf_bark_bramble_r.png": 1024
+  },
+  "texture_mode": "external shared files next to the GLB (relative URIs); one foliage atlas for the whole kit",
+  "alpha": {
+    "lf_foliage": {
+      "mode": "MASK",
+      "cutoff": 0.5,
+      "double_sided": true
+    }
+  },
+  "paintedLightMix": 0.35,
+  "paintedLightNote": "Textures carry the painted light. Shade as albedo * mix(1, lambert, paintedLightMix) (lambert = max(dot(N, L), 0)); foliage normals are smoothed crown normals.",
+  "edgeFade": {
+    "what": "alpha *= smoothstep(0.10, 0.30, |dot(face_normal, view_dir)|) on foliage (alpha-tested) surfaces; face normal from screen derivatives (cross(dFdx(VERTEX), dFdy(VERTEX))) so cards seen edge-on vanish instead of streaking",
+    "range": [
+      0.1,
+      0.3
+    ]
+  },
+  "aoFormula": "albedo *= mix(0.42, 1.0, COLOR_0.a^2) (same as forest_wind.gdshader)",
+  "recommendedTint": "art/02 palette (olive leaves, red berries, red-brown canes)",
+  "wind": {
+    "attribute": "COLOR_0 (RGBA float, linear)",
+    "R": "sway weight 0 at the trunk base -> 1 at crown tips",
+    "G": "leaf flutter (cards 0.45..1, bark 0)",
+    "B": "per-branch / crown-sector phase 0..1",
+    "A": "ambient occlusion (1 outer front/top cards, 0.9 fill, 0.78 inner, bark 1)"
+  },
+  "clips": {
+    "lf_forest_wind": {
+      "seconds": 8.0,
+      "loop": true,
+      "type": "shader (vertex colour driven)"
+    }
+  },
+  "layout_note": "Variants laid out along +X (display_offset_gltf); the three LODs of a variant share its origin (trunk base on the ground).",
+  "scale_note": "Real scale from the 1.8 m figure on art/02 (29.8 px/m).",
+  "glb_images": [
+    "lf_bark_bramble_n.png",
+    "lf_bark_bramble_c.jpg",
+    "lf_bark_bramble_r.png",
+    "lf_foliage_atlas.png"
+  ],
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/paint3d/build_tree.py bramble",
+  "scaleNote": "real metres (art/02 1.8 m figure; understory without a figure at realistic size); world layer should respect heightM per variant instead of normalising"
+}

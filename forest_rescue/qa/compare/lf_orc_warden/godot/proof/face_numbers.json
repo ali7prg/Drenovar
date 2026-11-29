@@ -1,0 +1,83 @@
+{
+ "front": {
+  "mean_hex": "#685138",
+  "mean": [
+   0.408,
+   0.318,
+   0.22
+  ],
+  "lum_mean": 0.334,
+  "lum_p95": 0.435,
+  "pixels": 359046,
+  "above_8a6a45_pct": 3.3,
+  "darkest8pct_hex": "#251c14",
+  "eye_dark_pct": 43.9,
+  "eye_brightest10_hex": "#a2885b",
+  "tusk_mean_hex": "#80623e",
+  "tusk_lit_hex": "#a17f53",
+  "tusk_base_hex": "#574129"
+ },
+ "34": {
+  "mean_hex": "#604c34",
+  "mean": [
+   0.378,
+   0.297,
+   0.206
+  ],
+  "lum_mean": 0.311,
+  "lum_p95": 0.435,
+  "pixels": 256983,
+  "above_8a6a45_pct": 4.0,
+  "darkest8pct_hex": "#1a150f",
+  "eye_dark_pct": 35.3,
+  "eye_brightest10_hex": "#a78854",
+  "tusk_mean_hex": "#836540",
+  "tusk_lit_hex": "#a28054",
+  "tusk_base_hex": "#5b442a"
+ },
+ "profile": {
+  "mean_hex": "#50402c",
+  "mean": [
+   0.314,
+   0.25,
+   0.173
+  ],
+  "lum_mean": 0.26,
+  "lum_p95": 0.43,
+  "pixels": 100085,
+  "above_8a6a45_pct": 2.4,
+  "darkest8pct_hex": "#13100a",
+  "tusk_mean_hex": "#735838",
+  "tusk_lit_hex": "#94734a",
+  "tusk_base_hex": "#543e27"
+ },
+ "game7.5": {
+  "mean_hex": "#614b34",
+  "mean": [
+   0.379,
+   0.294,
+   0.205
+  ],
+  "lum_mean": 0.309,
+  "lum_p95": 0.413,
+  "pixels": 1261,
+  "above_8a6a45_pct": 1.7,
+  "darkest8pct_hex": "#261d16",
+  "tusk_mean_hex": "#7b5e3c",
+  "tusk_lit_hex": "#99774f",
+  "tusk_base_hex": "#5b442b"
+ },
+ "game14": {
+  "mean_hex": "#5e4933",
+  "mean": [
+   0.369,
+   0.285,
+   0.198
+  ],
+  "lum_mean": 0.3,
+  "lum_p95": 0.399,
+  "pixels": 357,
+  "above_8a6a45_pct": 0.6,
+  "darkest8pct_hex": "#292017"
+ }
+}

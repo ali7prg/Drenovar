@@ -1,0 +1,209 @@
+{
+  "id": "lf_env_quarry_mine",
+  "generation": "v3 (blueprint + solved art/06 camera + painting projection)",
+  "tris": {
+    "LOD0": 5880,
+    "LOD1": 1136,
+    "LOD2": 254
+  },
+  "tris_detail": {
+    "LOD0": {
+      "structure": 5880,
+      "base": 904,
+      "total": 6784
+    },
+    "LOD1": {
+      "structure": 1136,
+      "base": 138,
+      "total": 1274
+    },
+    "LOD2": {
+      "structure": 254,
+      "base": 16,
+      "total": 270
+    }
+  },
+  "budget": {
+    "LOD0": 6000,
+    "LOD1": 1500,
+    "LOD2": 400,
+    "note": "structure meshes; the toggleable ground base is counted separately in tris_detail"
+  },
+  "bones": 0,
+  "materials": [
+    "lf_env_quarry_mine_card.001",
+    "lf_env_quarry_mine_ground.001",
+    "lf_env_quarry_mine_metal.001",
+    "lf_env_quarry_mine_rope.001",
+    "lf_env_quarry_mine_stone.001",
+    "lf_env_quarry_mine_wood.001"
+  ],
+  "glb_images": [
+    "lf_env_quarry_mine_cards.png",
+    "lf_env_quarry_mine_n.png",
+    "lf_env_quarry_mine_c.jpg"
+  ],
+  "textures": {
+    "lf_env_quarry_mine_c.jpg": 2048,
+    "lf_env_quarry_mine_n.png": 1024,
+    "lf_env_quarry_mine_lod1_c.jpg": 1024,
+    "lf_env_quarry_mine_lod2_c.jpg": 512,
+    "lf_env_quarry_mine_cards.png": 1024
+  },
+  "texture_mode": "external per-asset files next to the GLB (relative URIs); LOD1/LOD2 have their own atlases",
+  "nodes": {
+    "LOD0": [
+      "lf_env_quarry_mine_LOD0",
+      "lf_env_quarry_mine_base"
+    ],
+    "LOD1": [
+      "lf_env_quarry_mine_LOD1",
+      "lf_env_quarry_mine_base_LOD1"
+    ],
+    "LOD2": [
+      "lf_env_quarry_mine_LOD2",
+      "lf_env_quarry_mine_base_LOD2"
+    ]
+  },
+  "lod_files": {
+    "LOD0": "lf_env_quarry_mine.glb",
+    "LOD1": "lf_env_quarry_mine_LOD1.glb",
+    "LOD2": "lf_env_quarry_mine_LOD2.glb"
+  },
+  "base_node": {
+    "LOD0": "lf_env_quarry_mine_base",
+    "LOD1": "lf_env_quarry_mine_base_LOD1",
+    "LOD2": "lf_env_quarry_mine_base_LOD2",
+    "note": "painted ground patch (dirt/gravel/grass/stones/water) as a separate node; the world may hide it"
+  },
+  "bounds_m_gltf": [
+    [
+      -4.363,
+      -0.015,
+      -3.37
+    ],
+    [
+      5.178,
+      4.149,
+      3.723
+    ]
+  ],
+  "collision": [
+    {
+      "type": "box",
+      "centre": [
+        -1.2,
+        2.0,
+        -1.6
+      ],
+      "size": [
+        7.6,
+        4.0,
+        3.4
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "type": "box",
+      "centre": [
+        -1.25,
+        1.2,
+        0.0
+      ],
+      "size": [
+        0.32,
+        2.4,
+        0.32
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "type": "box",
+      "centre": [
+        1.25,
+        1.2,
+        0.0
+      ],
+      "size": [
+        0.32,
+        2.4,
+        0.32
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "type": "box",
+      "centre": [
+        4.2,
+        1.6,
+        0.5
+      ],
+      "size": [
+        2.6,
+        3.2,
+        1.6
+      ],
+      "yaw_deg": 0.0
+    }
+  ],
+  "collision_note": "Godot axes (x, y=up, z), metres, relative to the asset origin; box size = full extents; 'ramp' = oriented box along the slope; 'cylinder' size = (diameter, height, diameter); yaw about +Y.",
+  "layout_note": "Main GLB = LOD0 at the asset origin; LOD1/LOD2 in <id>_LOD1.glb / <id>_LOD2.glb (same origin).",
+  "paintedLightMix": 0.35,
+  "paintedLightNote": "Textures carry the painted light. Shade as albedo * mix(1, lambert, paintedLightMix) (lambert = max(dot(N, L), 0)), as the nature kit (forest_kit.json 'shading').",
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/landmarks/v3/pipeline.py quarry_mine",
+  "qa": {
+    "main_view": {
+      "iou": 0.8862,
+      "colour_err": 0.1028,
+      "ssim": 0.5151,
+      "ref_px": 123500,
+      "render_px": 131650,
+      "iou_structure_only": 0.7734850029835414
+    },
+    "camera": {
+      "rms_px": 3.56,
+      "max_px": 5.91,
+      "n_points": 8
+    },
+    "insets": {
+      "mine_front": {
+        "iou": 0.5702,
+        "colour_err": 0.1727,
+        "ssim": 0.2545,
+        "ref_px": 132832,
+        "render_px": 82933
+      }
+    },
+    "texture": {
+      "texels": 3006382,
+      "projected_frac": 0.055304016588710286,
+      "seconds": 12.4
+    },
+    "sheets": "forest_rescue/qa/compare/lf_env_quarry_mine/v3_iter10_*"
+  },
+  "sockets": {
+    "mine_entrance_centre": [
+      0.0,
+      0.0,
+      0.15
+    ],
+    "winch_axle": [
+      4.489,
+      1.05,
+      1.988
+    ],
+    "jib_tip": [
+      2.076,
+      3.449,
+      1.934
+    ]
+  },
+  "dimensions": {
+    "portal_clear_m": [
+      2.2,
+      2.0
+    ],
+    "rail_gauge_m": 0.6
+  },
+  "notes": "crane, blocks, crate and rails are placed by back-projecting their painted ground contacts (v3 camera json)"
+}

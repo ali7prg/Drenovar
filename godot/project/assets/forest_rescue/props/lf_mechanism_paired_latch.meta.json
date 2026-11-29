@@ -1,0 +1,293 @@
+{
+  "id": "lf_mechanism_paired_latch",
+  "generation": "props v2: measured blueprint + solved painting cameras + painting projection",
+  "tris": {
+    "LOD0": 2874,
+    "LOD1": 1214,
+    "LOD2": 1104
+  },
+  "tris_by_node": {
+    "LOD0": {
+      "root": 706,
+      "plate_left": 140,
+      "spring_left": 864,
+      "plate_right": 140,
+      "spring_right": 864,
+      "latch_tongue": 24,
+      "lever_left": 68,
+      "lever_right": 68
+    },
+    "LOD1": {
+      "root": 406,
+      "plate_left": 60,
+      "spring_left": 288,
+      "plate_right": 60,
+      "spring_right": 288,
+      "latch_tongue": 24,
+      "lever_left": 44,
+      "lever_right": 44
+    },
+    "LOD2": {
+      "root": 296,
+      "plate_left": 60,
+      "spring_left": 288,
+      "plate_right": 60,
+      "spring_right": 288,
+      "latch_tongue": 24,
+      "lever_left": 44,
+      "lever_right": 44
+    }
+  },
+  "budget": {},
+  "bones": 0,
+  "materials": [
+    "lf_mechanism_paired_latch_lod1_mat",
+    "lf_mechanism_paired_latch_lod2_mat",
+    "lf_mechanism_paired_latch_mat"
+  ],
+  "textures": {
+    "lf_mechanism_paired_latch_c.jpg": 2048,
+    "lf_mechanism_paired_latch_n.png": 1024,
+    "lf_mechanism_paired_latch_lod1_c.jpg": 1024,
+    "lf_mechanism_paired_latch_lod2_c.jpg": 512
+  },
+  "texture_mode": "external JPEG/PNG next to the GLB (relative URIs); LOD1/LOD2 have their own atlases",
+  "paintedLightMix": 0.38,
+  "paintedLightNote": "albedo carries the painted light: shade = albedo * mix(1, lambert, paintedLightMix) (actor_rig.apply_look -> ForestKit.painted_material)",
+  "coordinate_space": "glTF (Y up, metres) relative to the GLB root; front (door / main face) faces +Z",
+  "bounds_m": {
+    "min": [
+      -4.414,
+      0.0,
+      -1.523
+    ],
+    "max": [
+      4.414,
+      2.21,
+      1.617
+    ]
+  },
+  "lod_nodes": {
+    "LOD0": [
+      "lf_mechanism_paired_latch_LOD0",
+      "lf_mechanism_paired_latch_latch_tongue_LOD0",
+      "lf_mechanism_paired_latch_lever_left_LOD0",
+      "lf_mechanism_paired_latch_lever_right_LOD0",
+      "lf_mechanism_paired_latch_plate_left_LOD0",
+      "lf_mechanism_paired_latch_plate_right_LOD0",
+      "lf_mechanism_paired_latch_spring_left_LOD0",
+      "lf_mechanism_paired_latch_spring_right_LOD0"
+    ],
+    "LOD1": [
+      "lf_mechanism_paired_latch_LOD1",
+      "lf_mechanism_paired_latch_latch_tongue_LOD1",
+      "lf_mechanism_paired_latch_lever_left_LOD1",
+      "lf_mechanism_paired_latch_lever_right_LOD1",
+      "lf_mechanism_paired_latch_plate_left_LOD1",
+      "lf_mechanism_paired_latch_plate_right_LOD1",
+      "lf_mechanism_paired_latch_spring_left_LOD1",
+      "lf_mechanism_paired_latch_spring_right_LOD1"
+    ],
+    "LOD2": [
+      "lf_mechanism_paired_latch_LOD2",
+      "lf_mechanism_paired_latch_latch_tongue_LOD2",
+      "lf_mechanism_paired_latch_lever_left_LOD2",
+      "lf_mechanism_paired_latch_lever_right_LOD2",
+      "lf_mechanism_paired_latch_plate_left_LOD2",
+      "lf_mechanism_paired_latch_plate_right_LOD2",
+      "lf_mechanism_paired_latch_spring_left_LOD2",
+      "lf_mechanism_paired_latch_spring_right_LOD2"
+    ]
+  },
+  "lod_note": "LOD meshes are siblings named *_LOD0/1/2 (actor_rig.set_lod); LOD1/LOD2 are hidden by default (KHR_node_visibility) so a plain instance shows LOD0 only.",
+  "hidden_by_default": [],
+  "clips": {
+    "lf_latch_plate_left": {
+      "seconds": 0.8,
+      "loop": false,
+      "frames": 24,
+      "markers": {},
+      "note": "left plate pressed (squad member steps on)",
+      "nodes": [
+        "lever_left",
+        "plate_left",
+        "spring_left"
+      ]
+    },
+    "lf_latch_plate_right": {
+      "seconds": 0.8,
+      "loop": false,
+      "frames": 24,
+      "markers": {},
+      "note": "right plate pressed",
+      "nodes": [
+        "lever_right",
+        "plate_right",
+        "spring_right"
+      ]
+    },
+    "lf_lock_mechanism": {
+      "seconds": 1.8,
+      "loop": false,
+      "frames": 54,
+      "markers": {
+        "plates_down": 0.6,
+        "latch_open": 1.7
+      },
+      "note": "both plates pressed and held, linkage pulls, the central latch tongue lifts (solved pose = last frame)",
+      "nodes": [
+        "latch_tongue",
+        "lever_left",
+        "lever_right",
+        "plate_left",
+        "plate_right",
+        "spring_left",
+        "spring_right"
+      ]
+    },
+    "lf_latch_reset": {
+      "seconds": 1.0,
+      "loop": false,
+      "frames": 30,
+      "markers": {},
+      "note": "wrong input / plates released: springs push both plates back up",
+      "nodes": [
+        "lever_left",
+        "lever_right",
+        "plate_left",
+        "plate_right",
+        "spring_left",
+        "spring_right"
+      ]
+    }
+  },
+  "glb_nodes": [
+    "artifact_spot",
+    "lf_mechanism_paired_latch_latch_tongue_LOD0",
+    "lf_mechanism_paired_latch_latch_tongue_LOD1",
+    "lf_mechanism_paired_latch_latch_tongue_LOD2",
+    "latch_tongue",
+    "lf_mechanism_paired_latch_lever_left_LOD0",
+    "lf_mechanism_paired_latch_lever_left_LOD1",
+    "lf_mechanism_paired_latch_lever_left_LOD2",
+    "lever_left",
+    "lf_mechanism_paired_latch_lever_right_LOD0",
+    "lf_mechanism_paired_latch_lever_right_LOD1",
+    "lf_mechanism_paired_latch_lever_right_LOD2",
+    "lever_right",
+    "lf_mechanism_paired_latch_LOD0",
+    "lf_mechanism_paired_latch_LOD1",
+    "lf_mechanism_paired_latch_LOD2",
+    "lf_mechanism_paired_latch_plate_left_LOD0",
+    "lf_mechanism_paired_latch_plate_left_LOD1",
+    "lf_mechanism_paired_latch_plate_left_LOD2",
+    "plate_left",
+    "plate_left_top",
+    "lf_mechanism_paired_latch_plate_right_LOD0",
+    "lf_mechanism_paired_latch_plate_right_LOD1",
+    "lf_mechanism_paired_latch_plate_right_LOD2",
+    "plate_right",
+    "plate_right_top",
+    "lf_mechanism_paired_latch_spring_left_LOD0",
+    "lf_mechanism_paired_latch_spring_left_LOD1",
+    "lf_mechanism_paired_latch_spring_left_LOD2",
+    "spring_left",
+    "lf_mechanism_paired_latch_spring_right_LOD0",
+    "lf_mechanism_paired_latch_spring_right_LOD1",
+    "lf_mechanism_paired_latch_spring_right_LOD2",
+    "spring_right"
+  ],
+  "glb_animations": [
+    "lf_lock_mechanism",
+    "lf_latch_plate_left",
+    "lf_latch_reset",
+    "lf_latch_plate_right"
+  ],
+  "blueprint": {
+    "px": 2.6,
+    "ph": 0.6969,
+    "hs": 0.7645,
+    "hd": 0.5725,
+    "cw": 0.6231,
+    "cd": 1.4154,
+    "chh": 0.62,
+    "top": 2.1231,
+    "hw": 0.5239
+  },
+  "qa": {
+    "views": {
+      "unpressed": {
+        "iou_raw": 0.8348,
+        "iou_filled": 0.879,
+        "colour_err": 0.0546,
+        "colour_err_core": 0.0523,
+        "ref_px": 96210,
+        "render_px": 94316,
+        "ignored_px": 0,
+        "camera_rms_px": 3.7,
+        "camera_max_px": 8.12,
+        "camera_points": 13
+      }
+    },
+    "cameras": {
+      "unpressed": {
+        "rms_px": 3.7,
+        "max_px": 8.12,
+        "n": 13,
+        "fov_deg": 19.1,
+        "per_point_px": {
+          "l_tl": 2.25,
+          "l_tr": 4.42,
+          "l_bl": 5.44,
+          "l_br": 2.22,
+          "r_tl": 4.61,
+          "r_tr": 0.72,
+          "r_bl": 1.75,
+          "r_br": 8.12,
+          "c_apex": 3.78,
+          "c_bl": 1.2,
+          "c_br": 1.24,
+          "h_l": 2.54,
+          "h_r": 1.99
+        }
+      }
+    },
+    "texture": {
+      "texels": 2996009,
+      "projected_frac": 0.2419,
+      "per_view_frac": {
+        "unpressed": 0.2423
+      },
+      "seconds": 17.0
+    },
+    "sheets": "forest_rescue/qa/compare/lf_mechanism_paired_latch/v2_iter30_*"
+  },
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/props/v2/build_asset.py mech_paired_latch --iter 30",
+  "mechanism": "paired_latch",
+  "sockets": {
+    "plate_left": [
+      -2.6,
+      0.6969,
+      -0.0
+    ],
+    "plate_right": [
+      2.6,
+      0.6969,
+      -0.0
+    ],
+    "artifact": [
+      0.0,
+      2.46,
+      1.4754
+    ]
+  },
+  "steps": {
+    "left_plate": "lf_latch_plate_left",
+    "right_plate": "lf_latch_plate_right",
+    "center_latch": "lf_lock_mechanism"
+  },
+  "solved_clip": "lf_lock_mechanism (hold last frame)",
+  "reset_clip": "lf_latch_reset",
+  "plate_spacing_m": 5.2,
+  "nodes_note": "plate_left/right translate -Y(glTF) by 0.14 m, spring_left/right scale Y (compress), lever_left/right rotate about their pedestal pins, latch_tongue lifts 0.34 m"
+}

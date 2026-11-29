@@ -1,0 +1,508 @@
+{
+  "id": "lf_props_supplies",
+  "generation": "props v2: measured blueprint + solved painting cameras + painting projection",
+  "tris": {
+    "LOD0": 4616,
+    "LOD1": 2751,
+    "LOD2": 2043
+  },
+  "tris_by_node": {
+    "LOD0": {
+      "supply_crate_closed": 226,
+      "supply_crate_open": 214,
+      "supply_blankets": 168,
+      "supply_sacks": 498,
+      "supply_coins": 788,
+      "supply_arrows": 1176,
+      "supply_bread": 640,
+      "supply_bandages": 128,
+      "supply_chest": 778
+    },
+    "LOD1": {
+      "supply_crate_closed": 142,
+      "supply_crate_open": 130,
+      "supply_blankets": 84,
+      "supply_sacks": 333,
+      "supply_coins": 364,
+      "supply_arrows": 840,
+      "supply_bread": 160,
+      "supply_bandages": 80,
+      "supply_chest": 618
+    },
+    "LOD2": {
+      "supply_crate_closed": 118,
+      "supply_crate_open": 130,
+      "supply_blankets": 84,
+      "supply_sacks": 333,
+      "supply_coins": 220,
+      "supply_arrows": 300,
+      "supply_bread": 160,
+      "supply_bandages": 80,
+      "supply_chest": 618
+    }
+  },
+  "budget": {},
+  "bones": 0,
+  "materials": [
+    "lf_props_supplies_lod1_mat",
+    "lf_props_supplies_lod2_mat",
+    "lf_props_supplies_mat"
+  ],
+  "textures": {
+    "lf_props_supplies_c.jpg": 2048,
+    "lf_props_supplies_n.png": 1024,
+    "lf_props_supplies_lod1_c.jpg": 1024,
+    "lf_props_supplies_lod2_c.jpg": 512
+  },
+  "texture_mode": "external JPEG/PNG next to the GLB (relative URIs); LOD1/LOD2 have their own atlases",
+  "paintedLightMix": 0.38,
+  "paintedLightNote": "albedo carries the painted light: shade = albedo * mix(1, lambert, paintedLightMix) (actor_rig.apply_look -> ForestKit.painted_material)",
+  "coordinate_space": "glTF (Y up, metres) relative to the GLB root; front (door / main face) faces +Z",
+  "bounds_m": {
+    "min": [
+      -2.102,
+      -0.395,
+      -1.04
+    ],
+    "max": [
+      1.726,
+      0.742,
+      0.762
+    ]
+  },
+  "lod_nodes": {
+    "LOD0": [
+      "lf_props_supplies_supply_arrows_LOD0",
+      "lf_props_supplies_supply_bandages_LOD0",
+      "lf_props_supplies_supply_blankets_LOD0",
+      "lf_props_supplies_supply_bread_LOD0",
+      "lf_props_supplies_supply_chest_LOD0",
+      "lf_props_supplies_supply_coins_LOD0",
+      "lf_props_supplies_supply_crate_closed_LOD0",
+      "lf_props_supplies_supply_crate_open_LOD0",
+      "lf_props_supplies_supply_sacks_LOD0"
+    ],
+    "LOD1": [
+      "lf_props_supplies_supply_arrows_LOD1",
+      "lf_props_supplies_supply_bandages_LOD1",
+      "lf_props_supplies_supply_blankets_LOD1",
+      "lf_props_supplies_supply_bread_LOD1",
+      "lf_props_supplies_supply_chest_LOD1",
+      "lf_props_supplies_supply_coins_LOD1",
+      "lf_props_supplies_supply_crate_closed_LOD1",
+      "lf_props_supplies_supply_crate_open_LOD1",
+      "lf_props_supplies_supply_sacks_LOD1"
+    ],
+    "LOD2": [
+      "lf_props_supplies_supply_arrows_LOD2",
+      "lf_props_supplies_supply_bandages_LOD2",
+      "lf_props_supplies_supply_blankets_LOD2",
+      "lf_props_supplies_supply_bread_LOD2",
+      "lf_props_supplies_supply_chest_LOD2",
+      "lf_props_supplies_supply_coins_LOD2",
+      "lf_props_supplies_supply_crate_closed_LOD2",
+      "lf_props_supplies_supply_crate_open_LOD2",
+      "lf_props_supplies_supply_sacks_LOD2"
+    ]
+  },
+  "lod_note": "LOD meshes are siblings named *_LOD0/1/2 (actor_rig.set_lod); LOD1/LOD2 are hidden by default (KHR_node_visibility) so a plain instance shows LOD0 only.",
+  "hidden_by_default": [],
+  "clips": {},
+  "glb_nodes": [
+    "lf_props_supplies_supply_arrows_LOD0",
+    "lf_props_supplies_supply_arrows_LOD1",
+    "lf_props_supplies_supply_arrows_LOD2",
+    "supply_arrows",
+    "lf_props_supplies_supply_bandages_LOD0",
+    "lf_props_supplies_supply_bandages_LOD1",
+    "lf_props_supplies_supply_bandages_LOD2",
+    "supply_bandages",
+    "lf_props_supplies_supply_blankets_LOD0",
+    "lf_props_supplies_supply_blankets_LOD1",
+    "lf_props_supplies_supply_blankets_LOD2",
+    "supply_blankets",
+    "lf_props_supplies_supply_bread_LOD0",
+    "lf_props_supplies_supply_bread_LOD1",
+    "lf_props_supplies_supply_bread_LOD2",
+    "supply_bread",
+    "lf_props_supplies_supply_chest_LOD0",
+    "lf_props_supplies_supply_chest_LOD1",
+    "lf_props_supplies_supply_chest_LOD2",
+    "supply_chest",
+    "lf_props_supplies_supply_coins_LOD0",
+    "lf_props_supplies_supply_coins_LOD1",
+    "lf_props_supplies_supply_coins_LOD2",
+    "supply_coins",
+    "lf_props_supplies_supply_crate_closed_LOD0",
+    "lf_props_supplies_supply_crate_closed_LOD1",
+    "lf_props_supplies_supply_crate_closed_LOD2",
+    "supply_crate_closed",
+    "lf_props_supplies_supply_crate_open_LOD0",
+    "lf_props_supplies_supply_crate_open_LOD1",
+    "lf_props_supplies_supply_crate_open_LOD2",
+    "supply_crate_open",
+    "lf_props_supplies_supply_sacks_LOD0",
+    "lf_props_supplies_supply_sacks_LOD1",
+    "lf_props_supplies_supply_sacks_LOD2",
+    "supply_sacks"
+  ],
+  "glb_animations": [],
+  "blueprint": {},
+  "qa": {
+    "views": {
+      "crate_closed": {
+        "iou_raw": 0.9488,
+        "iou_filled": 0.9488,
+        "colour_err": 0.0925,
+        "colour_err_core": 0.0877,
+        "ref_px": 23973,
+        "render_px": 24274,
+        "ignored_px": 0,
+        "camera_rms_px": 1.75,
+        "camera_max_px": 1.89,
+        "camera_points": 4
+      },
+      "crate_open": {
+        "iou_raw": 0.818,
+        "iou_filled": 0.818,
+        "colour_err": 0.0723,
+        "colour_err_core": 0.0669,
+        "ref_px": 24878,
+        "render_px": 26452,
+        "ignored_px": 0,
+        "camera_rms_px": 4.57,
+        "camera_max_px": 4.57,
+        "camera_points": 4
+      },
+      "blankets": {
+        "iou_raw": 0.8625,
+        "iou_filled": 0.8625,
+        "colour_err": 0.0861,
+        "colour_err_core": 0.0797,
+        "ref_px": 22581,
+        "render_px": 24300,
+        "ignored_px": 0,
+        "camera_rms_px": 5.84,
+        "camera_max_px": 6.79,
+        "camera_points": 4
+      },
+      "sacks": {
+        "iou_raw": 0.8545,
+        "iou_filled": 0.8545,
+        "colour_err": 0.0953,
+        "colour_err_core": 0.0885,
+        "ref_px": 25236,
+        "render_px": 26237,
+        "ignored_px": 0,
+        "camera_rms_px": 12.27,
+        "camera_max_px": 12.81,
+        "camera_points": 4
+      },
+      "coins": {
+        "iou_raw": 0.7515,
+        "iou_filled": 0.7515,
+        "colour_err": 0.0999,
+        "colour_err_core": 0.0935,
+        "ref_px": 10437,
+        "render_px": 9453,
+        "ignored_px": 0,
+        "camera_rms_px": 7.37,
+        "camera_max_px": 9.45,
+        "camera_points": 4
+      },
+      "arrows": {
+        "iou_raw": 0.5843,
+        "iou_filled": 0.5985,
+        "colour_err": 0.1796,
+        "colour_err_core": 0.1755,
+        "ref_px": 18679,
+        "render_px": 12746,
+        "ignored_px": 0,
+        "camera_rms_px": 3.53,
+        "camera_max_px": 7.03,
+        "camera_points": 9
+      },
+      "bread": {
+        "iou_raw": 0.7604,
+        "iou_filled": 0.7604,
+        "colour_err": 0.0814,
+        "colour_err_core": 0.0762,
+        "ref_px": 15507,
+        "render_px": 14246,
+        "ignored_px": 0,
+        "camera_rms_px": 7.48,
+        "camera_max_px": 9.44,
+        "camera_points": 4
+      },
+      "bandages": {
+        "iou_raw": 0.6218,
+        "iou_filled": 0.6218,
+        "colour_err": 0.1373,
+        "colour_err_core": 0.1241,
+        "ref_px": 9197,
+        "render_px": 10840,
+        "ignored_px": 0,
+        "camera_rms_px": 1.31,
+        "camera_max_px": 1.74,
+        "camera_points": 4
+      },
+      "chest": {
+        "iou_raw": 0.874,
+        "iou_filled": 0.874,
+        "colour_err": 0.0973,
+        "colour_err_core": 0.0954,
+        "ref_px": 91271,
+        "render_px": 92825,
+        "ignored_px": 0,
+        "camera_rms_px": 0.77,
+        "camera_max_px": 0.86,
+        "camera_points": 4
+      }
+    },
+    "cameras": {
+      "crate_closed": {
+        "rms_px": 1.75,
+        "max_px": 1.89,
+        "n": 4,
+        "fov_deg": 1.25,
+        "per_point_px": {
+          "x0": 1.89,
+          "x1": -1.89,
+          "y0": -1.6,
+          "y1": 1.6
+        }
+      },
+      "crate_open": {
+        "rms_px": 4.57,
+        "max_px": 4.57,
+        "n": 4,
+        "fov_deg": 1.15,
+        "per_point_px": {
+          "x0": -4.57,
+          "x1": 4.57,
+          "y0": 4.57,
+          "y1": -4.57
+        }
+      },
+      "blankets": {
+        "rms_px": 5.84,
+        "max_px": 6.79,
+        "n": 4,
+        "fov_deg": 1.15,
+        "per_point_px": {
+          "x0": 6.79,
+          "x1": -6.79,
+          "y0": -4.71,
+          "y1": 4.71
+        }
+      },
+      "sacks": {
+        "rms_px": 12.27,
+        "max_px": 12.81,
+        "n": 4,
+        "fov_deg": 1.14,
+        "per_point_px": {
+          "x0": 11.71,
+          "x1": -11.71,
+          "y0": -12.81,
+          "y1": 12.81
+        }
+      },
+      "coins": {
+        "rms_px": 7.37,
+        "max_px": 9.45,
+        "n": 4,
+        "fov_deg": 0.47,
+        "per_point_px": {
+          "x0": -9.45,
+          "x1": 9.45,
+          "y0": 4.39,
+          "y1": -4.39
+        }
+      },
+      "arrows": {
+        "rms_px": 3.53,
+        "max_px": 7.03,
+        "n": 9,
+        "fov_deg": 12.22,
+        "per_point_px": {
+          "nock_c": 7.03,
+          "head_c": 2.65,
+          "tie_c": 2.4,
+          "tie_l": 1.07,
+          "tie_r": 3.25,
+          "head_l": 0.16,
+          "head_r": 3.64,
+          "nock_l": 3.08,
+          "nock_r": 3.92
+        }
+      },
+      "bread": {
+        "rms_px": 7.48,
+        "max_px": 9.44,
+        "n": 4,
+        "fov_deg": 0.9,
+        "per_point_px": {
+          "x0": 9.44,
+          "x1": -9.44,
+          "y0": -4.76,
+          "y1": 4.76
+        }
+      },
+      "bandages": {
+        "rms_px": 1.31,
+        "max_px": 1.74,
+        "n": 4,
+        "fov_deg": 1.06,
+        "per_point_px": {
+          "x0": 1.74,
+          "x1": -1.74,
+          "y0": -0.63,
+          "y1": 0.63
+        }
+      },
+      "chest": {
+        "rms_px": 0.77,
+        "max_px": 0.86,
+        "n": 4,
+        "fov_deg": 1.57,
+        "per_point_px": {
+          "x0": -0.86,
+          "x1": 0.86,
+          "y0": 0.66,
+          "y1": -0.66
+        }
+      }
+    },
+    "texture": {
+      "texels": 2810223,
+      "projected_frac": 0.1476,
+      "per_view_frac": {
+        "crate_closed": 0.0323,
+        "crate_open": 0.0359,
+        "blankets": 0.0186,
+        "sacks": 0.014,
+        "coins": 0.0037,
+        "arrows": 0.0037,
+        "bread": 0.0041,
+        "bandages": 0.0027,
+        "chest": 0.0327
+      },
+      "seconds": 35.4
+    },
+    "sheets": "forest_rescue/qa/compare/lf_props_supplies/v2_iter30_*"
+  },
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/props/v2/build_asset.py supplies --iter 30",
+  "items": {
+    "supply_crate_closed": {
+      "painted_box": [
+        20,
+        742,
+        208,
+        895
+      ],
+      "pile_xy_gltf": [
+        -1.75,
+        -0.55
+      ]
+    },
+    "supply_crate_open": {
+      "painted_box": [
+        214,
+        700,
+        388,
+        895
+      ],
+      "pile_xy_gltf": [
+        -1.0,
+        -0.65
+      ]
+    },
+    "supply_blankets": {
+      "painted_box": [
+        402,
+        754,
+        628,
+        895
+      ],
+      "pile_xy_gltf": [
+        -0.2,
+        -0.7
+      ]
+    },
+    "supply_sacks": {
+      "painted_box": [
+        626,
+        728,
+        845,
+        918
+      ],
+      "pile_xy_gltf": [
+        0.65,
+        -0.7
+      ]
+    },
+    "supply_coins": {
+      "painted_box": [
+        846,
+        780,
+        1018,
+        880
+      ],
+      "pile_xy_gltf": [
+        1.35,
+        -0.35
+      ]
+    },
+    "supply_arrows": {
+      "painted_box": [
+        970,
+        748,
+        1172,
+        982
+      ],
+      "pile_xy_gltf": [
+        1.45,
+        -0.95
+      ]
+    },
+    "supply_bread": {
+      "painted_box": [
+        92,
+        902,
+        318,
+        998
+      ],
+      "pile_xy_gltf": [
+        -1.55,
+        0.35
+      ]
+    },
+    "supply_bandages": {
+      "painted_box": [
+        394,
+        912,
+        630,
+        1002
+      ],
+      "pile_xy_gltf": [
+        -0.7,
+        0.35
+      ]
+    },
+    "supply_chest": {
+      "painted_box": [
+        1138,
+        702,
+        1510,
+        993
+      ],
+      "pile_xy_gltf": [
+        0.45,
+        0.45
+      ]
+    }
+  },
+  "budget_note": "supplies <= 1k tris per item at LOD0",
+  "usage": "each supply_* node can be shown/hidden or instanced separately (reward piles, chest contents)"
+}

@@ -1,0 +1,273 @@
+{
+  "id": "lf_env_willow",
+  "generation": "v2 image-based reconstruction from art/02 (painted cards + projected bark)",
+  "heightM": 12.19,
+  "footprintM": [
+    11.41,
+    10.87
+  ],
+  "variants": {
+    "v1": {
+      "nodes": [
+        "lf_env_willow_v1_LOD0",
+        "lf_env_willow_v1_LOD1",
+        "lf_env_willow_v1_LOD2"
+      ],
+      "tris": {
+        "LOD0": 1424,
+        "LOD1": 502,
+        "LOD2": 112
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_willow",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_willow",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_willow",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 11.52,
+      "crown_radius_m": 7.77,
+      "bounds_m_blender": [
+        [
+          -3.51,
+          -4.72,
+          -0.3
+        ],
+        [
+          7.77,
+          5.8,
+          11.52
+        ]
+      ],
+      "display_offset_gltf": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "heightM": 11.52,
+      "footprintM": [
+        11.28,
+        10.52
+      ],
+      "recipe": {
+        "copies": [
+          [
+            115,
+            0.92
+          ],
+          [
+            -120,
+            0.9
+          ]
+        ]
+      }
+    },
+    "v2": {
+      "nodes": [
+        "lf_env_willow_v2_LOD0",
+        "lf_env_willow_v2_LOD1",
+        "lf_env_willow_v2_LOD2"
+      ],
+      "tris": {
+        "LOD0": 1504,
+        "LOD1": 486,
+        "LOD2": 132
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_willow",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_willow",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_willow",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 11.49,
+      "crown_radius_m": 7.9,
+      "bounds_m_blender": [
+        [
+          -7.9,
+          -4.74,
+          -0.3
+        ],
+        [
+          3.51,
+          6.13,
+          11.49
+        ]
+      ],
+      "display_offset_gltf": [
+        13.41,
+        0.0,
+        0.0
+      ],
+      "heightM": 11.49,
+      "footprintM": [
+        11.41,
+        10.87
+      ],
+      "recipe": {
+        "mirror": true,
+        "copies": [
+          [
+            100,
+            0.9
+          ],
+          [
+            -140,
+            0.95
+          ]
+        ],
+        "palette": "green"
+      }
+    },
+    "v3": {
+      "nodes": [
+        "lf_env_willow_v3_LOD0",
+        "lf_env_willow_v3_LOD1",
+        "lf_env_willow_v3_LOD2"
+      ],
+      "tris": {
+        "LOD0": 1382,
+        "LOD1": 484,
+        "LOD2": 132
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_willow",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_willow",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_willow",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 12.19,
+      "crown_radius_m": 6.99,
+      "bounds_m_blender": [
+        [
+          -3.16,
+          -4.19,
+          -0.32
+        ],
+        [
+          6.99,
+          6.11,
+          12.19
+        ]
+      ],
+      "display_offset_gltf": [
+        26.82,
+        0.0,
+        0.0
+      ],
+      "heightM": 12.19,
+      "footprintM": [
+        10.15,
+        10.3
+      ],
+      "recipe": {
+        "copies": [
+          [
+            140,
+            0.9
+          ],
+          [
+            -100,
+            0.95
+          ]
+        ],
+        "scale": [
+          0.9,
+          1.06
+        ],
+        "palette": "green"
+      }
+    }
+  },
+  "tris": {
+    "LOD0": 1504,
+    "LOD1": 502,
+    "LOD2": 132
+  },
+  "bones": 0,
+  "materials": [
+    "lf_bark_willow",
+    "lf_foliage",
+    "lf_foliage_vol"
+  ],
+  "textures": {
+    "lf_foliage_atlas.png": 2048,
+    "lf_bark_willow_c.jpg": 1024,
+    "lf_bark_willow_n.png": 1024,
+    "lf_bark_willow_r.png": 1024
+  },
+  "texture_mode": "external shared files next to the GLB (relative URIs); one foliage atlas for the whole kit",
+  "alpha": {
+    "lf_foliage": {
+      "mode": "MASK",
+      "cutoff": 0.5,
+      "double_sided": true
+    }
+  },
+  "paintedLightMix": 0.3,
+  "paintedLightNote": "Textures carry the painted light. Shade as albedo * mix(1, lambert, paintedLightMix) (lambert = max(dot(N, L), 0)); foliage normals are smoothed crown normals.",
+  "edgeFade": {
+    "what": "alpha *= smoothstep(0.10, 0.30, |dot(face_normal, view_dir)|) on foliage (alpha-tested) surfaces; face normal from screen derivatives (cross(dFdx(VERTEX), dFdy(VERTEX))) so cards seen edge-on vanish instead of streaking",
+    "range": [
+      0.1,
+      0.3
+    ]
+  },
+  "aoFormula": "albedo *= mix(0.42, 1.0, COLOR_0.a^2) (same as forest_wind.gdshader)",
+  "recommendedTint": "art/02 palette (olive-green weeping willow)",
+  "wind": {
+    "attribute": "COLOR_0 (RGBA float, linear)",
+    "R": "sway weight 0 at the trunk base -> 1 at crown tips",
+    "G": "leaf flutter (cards 0.45..1, bark 0)",
+    "B": "per-branch / crown-sector phase 0..1",
+    "A": "ambient occlusion (1 outer front/top cards, 0.9 fill, 0.78 inner, bark 1)"
+  },
+  "clips": {
+    "lf_forest_wind": {
+      "seconds": 8.0,
+      "loop": true,
+      "type": "shader (vertex colour driven)"
+    }
+  },
+  "layout_note": "Variants laid out along +X (display_offset_gltf); the three LODs of a variant share its origin (trunk base on the ground).",
+  "scale_note": "Real scale from the 1.8 m figure on art/02 (29.8 px/m).",
+  "glb_images": [
+    "lf_bark_willow_n.png",
+    "lf_bark_willow_c.jpg",
+    "lf_bark_willow_r.png",
+    "lf_foliage_atlas.png"
+  ],
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/paint3d/build_tree.py willow",
+  "scaleNote": "real metres (art/02 1.8 m figure; understory without a figure at realistic size); world layer should respect heightM per variant instead of normalising"
+}

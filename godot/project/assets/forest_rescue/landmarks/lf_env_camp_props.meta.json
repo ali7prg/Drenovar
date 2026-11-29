@@ -1,0 +1,260 @@
+{
+  "id": "lf_env_camp_props",
+  "generation": "v3 (blueprint + solved art/06 camera + painting projection)",
+  "tris": {
+    "LOD0": 4400,
+    "LOD1": 1450,
+    "LOD2": 370
+  },
+  "tris_detail": {
+    "LOD0": {
+      "structure": 4400,
+      "base": 756,
+      "total": 5156
+    },
+    "LOD1": {
+      "structure": 1450,
+      "base": 150,
+      "total": 1600
+    },
+    "LOD2": {
+      "structure": 370,
+      "base": 22,
+      "total": 392
+    }
+  },
+  "budget": {
+    "LOD0": 6000,
+    "LOD1": 1500,
+    "LOD2": 400,
+    "note": "structure meshes; the toggleable ground base is counted separately in tris_detail"
+  },
+  "bones": 0,
+  "materials": [
+    "lf_env_camp_props_card.001",
+    "lf_env_camp_props_cloth.001",
+    "lf_env_camp_props_glow.001",
+    "lf_env_camp_props_ground.001",
+    "lf_env_camp_props_metal.001",
+    "lf_env_camp_props_rope.001",
+    "lf_env_camp_props_stone.001",
+    "lf_env_camp_props_wood.001"
+  ],
+  "glb_images": [
+    "lf_env_camp_props_cards.png",
+    "lf_env_camp_props_n.png",
+    "lf_env_camp_props_c.jpg"
+  ],
+  "textures": {
+    "lf_env_camp_props_c.jpg": 2048,
+    "lf_env_camp_props_n.png": 1024,
+    "lf_env_camp_props_lod1_c.jpg": 1024,
+    "lf_env_camp_props_lod2_c.jpg": 512,
+    "lf_env_camp_props_cards.png": 1024
+  },
+  "texture_mode": "external per-asset files next to the GLB (relative URIs); LOD1/LOD2 have their own atlases",
+  "nodes": {
+    "LOD0": [
+      "lf_env_camp_props_LOD0",
+      "lf_env_camp_props_cloth_LOD0",
+      "lf_env_camp_props_base"
+    ],
+    "LOD1": [
+      "lf_env_camp_props_LOD1",
+      "lf_env_camp_props_cloth_LOD1",
+      "lf_env_camp_props_base_LOD1"
+    ],
+    "LOD2": [
+      "lf_env_camp_props_LOD2",
+      "lf_env_camp_props_cloth_LOD2",
+      "lf_env_camp_props_base_LOD2"
+    ]
+  },
+  "lod_files": {
+    "LOD0": "lf_env_camp_props.glb",
+    "LOD1": "lf_env_camp_props_LOD1.glb",
+    "LOD2": "lf_env_camp_props_LOD2.glb"
+  },
+  "base_node": {
+    "LOD0": "lf_env_camp_props_base",
+    "LOD1": "lf_env_camp_props_base_LOD1",
+    "LOD2": "lf_env_camp_props_base_LOD2",
+    "note": "painted ground patch (dirt/gravel/grass/stones/water) as a separate node; the world may hide it"
+  },
+  "bounds_m_gltf": [
+    [
+      -3.455,
+      -0.01,
+      -3.038
+    ],
+    [
+      3.055,
+      2.78,
+      3.49
+    ]
+  ],
+  "collision": [
+    {
+      "type": "cylinder",
+      "centre": [
+        -2.025,
+        1.3,
+        1.225
+      ],
+      "size": [
+        0.2,
+        2.6,
+        0.2
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "type": "cylinder",
+      "centre": [
+        2.025,
+        1.01,
+        1.225
+      ],
+      "size": [
+        0.2,
+        2.019,
+        0.2
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "type": "cylinder",
+      "centre": [
+        2.025,
+        0.979,
+        -1.225
+      ],
+      "size": [
+        0.2,
+        1.958,
+        0.2
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "type": "cylinder",
+      "centre": [
+        -2.025,
+        0.726,
+        -1.225
+      ],
+      "size": [
+        0.2,
+        1.452,
+        0.2
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "type": "cylinder",
+      "centre": [
+        -0.501,
+        0.15,
+        1.053
+      ],
+      "size": [
+        1.2,
+        0.3,
+        1.2
+      ],
+      "yaw_deg": 0.0
+    }
+  ],
+  "collision_note": "Godot axes (x, y=up, z), metres, relative to the asset origin; box size = full extents; 'ramp' = oriented box along the slope; 'cylinder' size = (diameter, height, diameter); yaw about +Y.",
+  "layout_note": "Main GLB = LOD0 at the asset origin; LOD1/LOD2 in <id>_LOD1.glb / <id>_LOD2.glb (same origin).",
+  "paintedLightMix": 0.35,
+  "paintedLightNote": "Textures carry the painted light. Shade as albedo * mix(1, lambert, paintedLightMix) (lambert = max(dot(N, L), 0)), as the nature kit (forest_kit.json 'shading').",
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/landmarks/v3/pipeline.py camp_props",
+  "qa": {
+    "main_view": {
+      "iou": 0.8552,
+      "colour_err": 0.1182,
+      "ssim": 0.457,
+      "ref_px": 81683,
+      "render_px": 82536,
+      "iou_structure_only": 0.6155119551405356
+    },
+    "camera": {
+      "rms_px": 1.57,
+      "max_px": 2.75,
+      "n_points": 8
+    },
+    "insets": {
+      "front": {
+        "iou": 0.1847,
+        "colour_err": 0.1508,
+        "ssim": 0.4289,
+        "ref_px": 58656,
+        "render_px": 53631
+      },
+      "side": {
+        "iou": 0.1723,
+        "colour_err": 0.1595,
+        "ssim": 0.5233,
+        "ref_px": 37408,
+        "render_px": 18043
+      }
+    },
+    "texture": {
+      "texels": 2340284,
+      "projected_frac": 0.07146782185409976,
+      "seconds": 11.2
+    },
+    "sheets": "forest_rescue/qa/compare/lf_env_camp_props/v3_iter12_*"
+  },
+  "clips": {
+    "lf_banner_wind": {
+      "seconds": 4.5,
+      "loop": true,
+      "type": "morph-target animation (shape keys billow/ripple) on the cloth node",
+      "node": "lf_env_camp_props_cloth_LOD0"
+    }
+  },
+  "sockets": {
+    "lantern_light": [
+      1.675,
+      1.449,
+      1.275
+    ],
+    "fire_light": [
+      -0.501,
+      0.4,
+      1.053
+    ]
+  },
+  "dimensions": {
+    "pole_rectangle_m": [
+      4.05,
+      2.45
+    ],
+    "pole_heights_m": {
+      "FL": 2.6,
+      "FR": 2.02,
+      "BR": 1.96,
+      "BL": 1.45
+    }
+  },
+  "tarp_fit": {
+    "iou_in_painted_tarp_mask": 0.747,
+    "params": [
+      0.724,
+      0.115,
+      1.135,
+      -0.266,
+      -0.015,
+      -0.003,
+      0.748,
+      0.344,
+      0.002,
+      -0.011,
+      1.793,
+      0.004
+    ]
+  },
+  "notes": "origin = centre of the pole rectangle on the ground; pole layout and heights solved jointly with the art/06 camera"
+}

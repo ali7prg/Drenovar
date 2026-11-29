@@ -1,0 +1,363 @@
+{
+  "id": "lf_orc_warden",
+  "generation": "v2 pipeline, authored one-to-one after the owner's painting (forest_rescue/qa/references/story/lf_orc_warden_reference.png): SDF body + lamellar / cloak / hair / horn meshes, hand-painted procedural atlas (orc_tex), shared human_shared rig",
+  "rig": "human_shared",
+  "tris": {
+    "LOD0": 19543,
+    "LOD1": 7750,
+    "LOD2": 2865
+  },
+  "budget": {
+    "LOD0": 20000,
+    "LOD1": 8000,
+    "LOD2": 3000
+  },
+  "bones": {
+    "deform": 50,
+    "total": 59,
+    "weightedByLOD": {
+      "LOD0": 46,
+      "LOD1": 23,
+      "LOD2": 17
+    },
+    "maxInfluences": 4,
+    "names": [
+      "Hips",
+      "Spine",
+      "Chest",
+      "UpperChest",
+      "Neck",
+      "Head",
+      "LeftShoulder",
+      "LeftUpperArm",
+      "LeftLowerArm",
+      "LeftHand",
+      "LeftThumb1",
+      "LeftThumb2",
+      "LeftIndex1",
+      "LeftIndex2",
+      "LeftMiddle1",
+      "LeftMiddle2",
+      "LeftRing1",
+      "LeftPinky1",
+      "LeftUpperLeg",
+      "LeftLowerLeg",
+      "LeftFoot",
+      "LeftToes",
+      "RightShoulder",
+      "RightUpperArm",
+      "RightLowerArm",
+      "RightHand",
+      "RightThumb1",
+      "RightThumb2",
+      "RightIndex1",
+      "RightIndex2",
+      "RightMiddle1",
+      "RightMiddle2",
+      "RightRing1",
+      "RightPinky1",
+      "RightUpperLeg",
+      "RightLowerLeg",
+      "RightFoot",
+      "RightToes",
+      "SkirtFront1",
+      "SkirtFront2",
+      "SkirtBack1",
+      "SkirtBack2",
+      "SkirtLeft",
+      "SkirtRight",
+      "Cloak1",
+      "Cloak2",
+      "Hood",
+      "Bag",
+      "PropR",
+      "PropL"
+    ]
+  },
+  "nodes": {
+    "LOD0": "lf_orc_warden_LOD0",
+    "LOD1": "lf_orc_warden_LOD1",
+    "LOD2": "lf_orc_warden_LOD2",
+    "glow_LOD0": "lf_orc_warden_glow_LOD0",
+    "glow_LOD1": "lf_orc_warden_glow_LOD1",
+    "glow_LOD2": "lf_orc_warden_glow_LOD2"
+  },
+  "materials": [
+    "lf_orc_warden_body",
+    "lf_orc_warden_hair",
+    "lf_orc_warden_cloth",
+    "lf_orc_warden_gear",
+    "lf_orc_warden_glow",
+    "lf_orc_warden_hair_cards"
+  ],
+  "glowMaterials": [
+    "lf_orc_warden_glow"
+  ],
+  "glow": {
+    "material": "lf_orc_warden_glow",
+    "color": [
+      0.42,
+      1.0,
+      0.56
+    ],
+    "emissionStrength": 0.35,
+    "meshes": "lf_orc_warden_glow_LOD0/1/2: small rune inlays on the back of both bracers (LowerArm); faint at rest, the intro pulses them with set_glow() during lf_orc_drain"
+  },
+  "paintedLightMix": 0.4,
+  "shading": "albedo * mix(1, lambert(sun), paintedLightMix): the atlas carries the painted light",
+  "textures": {
+    "lf_orc_warden_color.jpg": 2048
+  },
+  "bounds_m": {
+    "min": [
+      -0.729,
+      -0.388,
+      -0.0
+    ],
+    "max": [
+      0.579,
+      0.414,
+      2.196
+    ]
+  },
+  "clips": {
+    "lf_orc_idle": {
+      "seconds": 3.2,
+      "loop": true,
+      "rootTranslation": "in_place",
+      "markers": {},
+      "footSlip_mm": {
+        "Left": 0.0,
+        "Right": 0.0
+      },
+      "ikOverreach_m": 0.0,
+      "loopSeamMaxQuatDiff": 0.0
+    },
+    "lf_orc_walk": {
+      "seconds": 1.2,
+      "loop": true,
+      "rootTranslation": "in_place",
+      "groundSpeed_mps": 1.05,
+      "strideLength_m": 1.26,
+      "markers": {
+        "step_l": 0.0,
+        "step_r": 0.6
+      },
+      "footSlip_mm": {
+        "Left": 1.2,
+        "Right": 1.34
+      },
+      "ikOverreach_m": 0.0025,
+      "loopSeamMaxQuatDiff": 0.0
+    },
+    "lf_orc_turn_left": {
+      "seconds": 1.0,
+      "loop": false,
+      "rootTranslation": "in_place",
+      "rootYawDeg": 90.0,
+      "yawCurve": "yaw(t) = rootYawDeg * smoothstep(t/1.0) about the root origin (apply to the node while the clip plays; planted feet stay fixed in that yawed world frame)",
+      "markers": {
+        "step_1": 0.34,
+        "step_2": 0.67,
+        "step_3": 0.95
+      },
+      "footSlip_mm": {
+        "Left": 0.0,
+        "Right": 0.0
+      },
+      "ikOverreach_m": 0.0
+    },
+    "lf_orc_turn_right": {
+      "seconds": 1.0,
+      "loop": false,
+      "rootTranslation": "in_place",
+      "rootYawDeg": -90.0,
+      "yawCurve": "yaw(t) = rootYawDeg * smoothstep(t/1.0) about the root origin (apply to the node while the clip plays; planted feet stay fixed in that yawed world frame)",
+      "markers": {
+        "step_1": 0.34,
+        "step_2": 0.67,
+        "step_3": 0.95
+      },
+      "footSlip_mm": {
+        "Left": 0.0,
+        "Right": 0.0
+      },
+      "ikOverreach_m": 0.0
+    },
+    "lf_orc_order_point": {
+      "seconds": 2.6,
+      "loop": false,
+      "rootTranslation": "in_place",
+      "markers": {
+        "point": 1.05
+      },
+      "footSlip_mm": {
+        "Left": 0.0,
+        "Right": 0.0
+      },
+      "ikOverreach_m": 0.0132
+    },
+    "lf_orc_order_point_left": {
+      "seconds": 2.6,
+      "loop": false,
+      "rootTranslation": "in_place",
+      "markers": {
+        "point": 1.05
+      },
+      "footSlip_mm": {
+        "Left": 0.0,
+        "Right": 0.0
+      },
+      "ikOverreach_m": 0.019
+    },
+    "lf_orc_talk": {
+      "seconds": 3.0,
+      "loop": true,
+      "rootTranslation": "in_place",
+      "markers": {},
+      "footSlip_mm": {
+        "Left": 0.0,
+        "Right": 0.0
+      },
+      "ikOverreach_m": 0.0,
+      "loopSeamMaxQuatDiff": 0.0
+    },
+    "lf_orc_drain": {
+      "seconds": 3.2,
+      "loop": false,
+      "rootTranslation": "in_place",
+      "markers": {
+        "drain_start": 0.9,
+        "drain_peak": 1.9,
+        "drain_end": 2.7
+      },
+      "footSlip_mm": {
+        "Left": 0.0,
+        "Right": 0.0
+      },
+      "ikOverreach_m": 0.0
+    },
+    "lf_orc_roar": {
+      "seconds": 2.0,
+      "loop": false,
+      "rootTranslation": "in_place",
+      "markers": {
+        "roar": 0.75
+      },
+      "footSlip_mm": {
+        "Left": 0.0,
+        "Right": 0.0
+      },
+      "ikOverreach_m": 0.0
+    },
+    "lf_orc_look": {
+      "seconds": 2.4,
+      "loop": false,
+      "rootTranslation": "in_place",
+      "markers": {
+        "look_left": 0.95,
+        "look_right": 1.95
+      },
+      "footSlip_mm": {
+        "Left": 0.0,
+        "Right": 0.0
+      },
+      "ikOverreach_m": 0.0
+    }
+  },
+  "sockets": {
+    "hand_r": [
+      -0.4447,
+      0.8038,
+      0.0241
+    ],
+    "hand_l": [
+      0.4447,
+      0.8038,
+      0.0241
+    ],
+    "head": [
+      0.0,
+      1.935,
+      0.045
+    ],
+    "head_top": [
+      0.0,
+      2.18,
+      0.0
+    ],
+    "horn_mouth": [
+      -0.2308,
+      1.022,
+      0.1878
+    ],
+    "rune_l": [
+      0.517,
+      1.1101,
+      -0.0201
+    ],
+    "rune_r": [
+      -0.517,
+      1.1101,
+      -0.0201
+    ]
+  },
+  "socketBones": {
+    "hand_r": {
+      "bone": "PropR",
+      "offset": [
+        0,
+        0,
+        0
+      ]
+    },
+    "hand_l": {
+      "bone": "PropL",
+      "offset": [
+        0,
+        0,
+        0
+      ]
+    },
+    "head": {
+      "bone": "Head",
+      "offset": [
+        0,
+        0,
+        0
+      ]
+    },
+    "horn_mouth": {
+      "bone": "Hips",
+      "offset": [
+        -0.2308,
+        -0.05,
+        0.2154
+      ]
+    },
+    "rune_l": {
+      "bone": "LeftLowerArm",
+      "offset": [
+        -0.0806,
+        0.193,
+        -0.0006
+      ]
+    },
+    "rune_r": {
+      "bone": "RightLowerArm",
+      "offset": [
+        0.0806,
+        0.193,
+        -0.0006
+      ]
+    }
+  },
+  "variants": {},
+  "coordinateConvention": {
+    "up": "+Y",
+    "forward": "+Z",
+    "unit": "metre",
+    "note": "Blender -Y forward exported to glTF +Z; feet on y=0, root at the origin; bounds_m in Blender axes (as the v2 humans)"
+  },
+  "notes": "Vargash, the orc warden of the birch-clearing cage, modelled after the owner's painting (also his dialogue portrait). Idle / talk / look / turns keep his right hand on the drinking horn at the right hip. Same skeleton as lf_squad_captain: human clips play on him, but their Hips translation keys are the human hip height (0.89 m vs 1.06 m), so retarget positions or use the orc clips. Turn clips: yaw the node by rootYawDeg along smoothstep(t/seconds). Surface lf_orc_warden_hair_cards (LOD0/LOD1) is alpha-tested strand cards (alphaMode MASK 0.5, double-sided: pelt edge / ruff, wet hair strands, goatee) - the painted override keeps the cutout (ForestKit CUTOUT_SHADER)."
+}

@@ -1,0 +1,308 @@
+{
+  "id": "lf_env_dark_pine",
+  "generation": "v2 image-based reconstruction from art/02 (painted cards + projected bark)",
+  "variants": {
+    "v1": {
+      "nodes": [
+        "lf_env_dark_pine_v1_LOD0",
+        "lf_env_dark_pine_v1_LOD1",
+        "lf_env_dark_pine_v1_LOD2"
+      ],
+      "tris": {
+        "LOD0": 1780,
+        "LOD1": 734,
+        "LOD2": 274
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_pine",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_pine",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_pine",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 14.17,
+      "crown_radius_m": 3.69,
+      "bounds_m_blender": [
+        [
+          -3.69,
+          -3.1,
+          -0.3
+        ],
+        [
+          3.44,
+          3.56,
+          14.17
+        ]
+      ],
+      "display_offset_gltf": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "recipe": {
+        "copies": []
+      },
+      "heightM": 14.17,
+      "footprintM": [
+        7.13,
+        6.66
+      ]
+    },
+    "v2": {
+      "nodes": [
+        "lf_env_dark_pine_v2_LOD0",
+        "lf_env_dark_pine_v2_LOD1",
+        "lf_env_dark_pine_v2_LOD2"
+      ],
+      "tris": {
+        "LOD0": 1816,
+        "LOD1": 700,
+        "LOD2": 286
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_pine",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_pine",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_pine",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 14.17,
+      "crown_radius_m": 3.74,
+      "bounds_m_blender": [
+        [
+          -3.44,
+          -2.89,
+          -0.3
+        ],
+        [
+          3.74,
+          3.56,
+          14.17
+        ]
+      ],
+      "display_offset_gltf": [
+        9.176,
+        0.0,
+        0.0
+      ],
+      "recipe": {
+        "mirror": true,
+        "copies": [],
+        "palette": "dark"
+      },
+      "heightM": 14.17,
+      "footprintM": [
+        7.18,
+        6.45
+      ]
+    },
+    "v3": {
+      "nodes": [
+        "lf_env_dark_pine_v3_LOD0",
+        "lf_env_dark_pine_v3_LOD1",
+        "lf_env_dark_pine_v3_LOD2"
+      ],
+      "tris": {
+        "LOD0": 1816,
+        "LOD1": 668,
+        "LOD2": 286
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_pine",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_pine",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_pine",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 15.3,
+      "crown_radius_m": 2.72,
+      "bounds_m_blender": [
+        [
+          -2.72,
+          -2.2,
+          -0.32
+        ],
+        [
+          2.54,
+          2.72,
+          15.3
+        ]
+      ],
+      "display_offset_gltf": [
+        18.352,
+        0.0,
+        0.0
+      ],
+      "recipe": {
+        "copies": [],
+        "scale": [
+          0.74,
+          1.08
+        ],
+        "palette": "dark"
+      },
+      "heightM": 15.3,
+      "footprintM": [
+        5.26,
+        4.92
+      ]
+    },
+    "v4": {
+      "nodes": [
+        "lf_env_dark_pine_v4_LOD0",
+        "lf_env_dark_pine_v4_LOD1",
+        "lf_env_dark_pine_v4_LOD2"
+      ],
+      "tris": {
+        "LOD0": 1772,
+        "LOD1": 682,
+        "LOD2": 282
+      },
+      "materials": {
+        "LOD0": [
+          "lf_bark_pine",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD1": [
+          "lf_bark_pine",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ],
+        "LOD2": [
+          "lf_bark_pine",
+          "lf_foliage",
+          "lf_foliage_vol"
+        ]
+      },
+      "height_m": 16.15,
+      "crown_radius_m": 2.43,
+      "bounds_m_blender": [
+        [
+          -2.27,
+          -2.0,
+          -0.34
+        ],
+        [
+          2.43,
+          2.32,
+          16.15
+        ]
+      ],
+      "display_offset_gltf": [
+        27.528,
+        0.0,
+        0.0
+      ],
+      "recipe": {
+        "mirror": true,
+        "copies": [],
+        "scale": [
+          0.66,
+          1.14
+        ],
+        "palette": "dark"
+      },
+      "heightM": 16.15,
+      "footprintM": [
+        4.7,
+        4.32
+      ]
+    }
+  },
+  "tris": {
+    "LOD0": 1816,
+    "LOD1": 734,
+    "LOD2": 286
+  },
+  "bones": 0,
+  "materials": [
+    "lf_bark_pine",
+    "lf_foliage",
+    "lf_foliage_vol"
+  ],
+  "textures": {
+    "lf_foliage_atlas.png": 2048,
+    "lf_bark_pine_c.jpg": 1024,
+    "lf_bark_pine_n.png": 1024,
+    "lf_bark_pine_r.png": 1024
+  },
+  "texture_mode": "external shared files next to the GLB (relative URIs); one foliage atlas for the whole kit",
+  "alpha": {
+    "lf_foliage": {
+      "mode": "MASK",
+      "cutoff": 0.5,
+      "double_sided": true
+    }
+  },
+  "paintedLightMix": 0.3,
+  "paintedLightNote": "Textures carry the painted light. Shade as albedo * mix(1, lambert, paintedLightMix) (lambert = max(dot(N, L), 0)); foliage normals are smoothed crown normals.",
+  "edgeFade": {
+    "what": "alpha *= smoothstep(0.10, 0.30, |dot(face_normal, view_dir)|) on foliage (alpha-tested) surfaces; face normal from screen derivatives (cross(dFdx(VERTEX), dFdy(VERTEX))) so cards seen edge-on vanish instead of streaking",
+    "range": [
+      0.1,
+      0.3
+    ]
+  },
+  "aoFormula": "albedo *= mix(0.42, 1.0, COLOR_0.a^2) (same as forest_wind.gdshader)",
+  "recommendedTint": "art/02 palette (dark blue-green spruce); world tint as forest_world.gd conifers is fine",
+  "wind": {
+    "attribute": "COLOR_0 (RGBA float, linear)",
+    "R": "sway weight 0 at the trunk base -> 1 at crown tips",
+    "G": "leaf flutter (cards 0.45..1, bark 0)",
+    "B": "per-branch / crown-sector phase 0..1",
+    "A": "ambient occlusion (1 outer front/top cards, 0.9 fill, 0.78 inner, bark 1)"
+  },
+  "clips": {
+    "lf_forest_wind": {
+      "seconds": 8.0,
+      "loop": true,
+      "type": "shader (vertex colour driven)"
+    }
+  },
+  "layout_note": "Variants laid out along +X (display_offset_gltf); the three LODs of a variant share its origin (trunk base on the ground).",
+  "scale_note": "Real scale from the 1.8 m figure on art/02 (29.8 px/m).",
+  "glb_images": [
+    "lf_bark_pine_n.png",
+    "lf_bark_pine_c.jpg",
+    "lf_bark_pine_r.png",
+    "lf_foliage_atlas.png"
+  ],
+  "build": "python3 forest_rescue/blender/run_limited.py forest_rescue/blender/assets/paint3d/build_tree.py dark_pine",
+  "heightM": 16.15,
+  "footprintM": [
+    7.18,
+    6.66
+  ],
+  "scaleNote": "real metres (art/02 1.8 m figure; understory without a figure at realistic size); world layer should respect heightM per variant instead of normalising"
+}

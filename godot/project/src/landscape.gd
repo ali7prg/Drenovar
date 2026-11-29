@@ -459,7 +459,217 @@ func point(value: Dictionary) -> Vector3:
 func array_point(value: Array) -> Vector3:
 	return Vector3(float(value[0]),float(value[1]),float(value[2]))
 
+## Height of the city ground: the hills and the river (raw_city_height) levelled under every
+## building to the height it stands on (building pads, build 1026).
 func sample_city(x: float, z: float) -> float:
+	var y := raw_city_height(x, z)
+	if building_pads.is_empty() or x < pads_bounds.position.x or z < pads_bounds.position.y \
+			or x > pads_bounds.end.x or z > pads_bounds.end.y:
+		return y
+	return padded_height(x, z, y)
+
+# --- Building pads (build 1026) -----------------------------------------------------------------
+# A building stands at the height of the ground under its centre. On a hillside the uphill side
+# of its body was inside the ground (up to 2-4 m on several plots) and the downhill side in the
+# air. Now the ground under every building's footprint (all its levels, +1 m) is levelled to that
+# height and slopes back to the hill over 3 m; construction sites get the same pad. The drawn
+# ground tiles are rewritten round the pads (apply_pads_to_ground) and sample_city, which places
+# the yards, streets, townsfolk, troops and trees, returns the levelled height.
+const PAD_MARGIN := 2.2               # flat ground round the footprint (> a ground-grid cell diagonal, 2.06 m)
+const PAD_BLEND := 3.0
+const SITE_PAD_HALF := 4.6
+var building_pads: Array = []          # [[Rect2 footprint, Rect2 level area, float height], ...] (x, z)
+var pads_bounds := Rect2()             # every pad's level area grown by PAD_BLEND
+var pads_signature := ""
+var pads_applied := ""                 # signature last written into the ground tiles
+const PAD_SOURCE_META := "drenovar_pad_source"
+
+static func rect_edge(r: Rect2, x: float, z: float) -> float:
+	return maxf(maxf(r.position.x - x, x - r.end.x), maxf(r.position.y - z, z - r.end.y))
+
+func padded_height(x: float, z: float, y: float) -> float:
+	var reach := 0.0
+	var total := 0.0
+	var weighted := 0.0
+	for pad: Array in building_pads:
+		var edge := rect_edge(pad[1], x, z)
+		if edge >= PAD_BLEND:
+			continue
+		var k := 1.0 - smoothstep(0.0, PAD_BLEND, edge)
+		reach = maxf(reach, k)
+		# Where two level areas meet, the nearer footprint wins (inverse distance to the
+		# footprint): every footprint is exactly level, the ground between two runs smoothly.
+		var w := k / pow(maxf(rect_edge(pad[0], x, z), 0.0) + 0.05, 2.0)
+		total += w
+		weighted += w * float(pad[2])
+	if total <= 0.0:
+		return y
+	return lerpf(y, weighted / total, reach)
+
+## Pads from the town plan's lots (the footprint of the building's current level) and from the
+## plots of the construction orders that have no building yet. Buildings whose footprints overlap
+## or stand closer than CLUSTER_GAP, and within CLUSTER_STEP of each other in height, share one
+## level (the mean of their heights): the ground between two close buildings cannot step without
+## running under one of them.
+const CLUSTER_GAP := 2.5
+const CLUSTER_STEP := 2.5
+func update_building_pads(jobs: Array, occupied: Dictionary, spots: Dictionary) -> void:
+	var entries: Array = []           # [footprint, centre, raw height]
+	for lot: Dictionary in town_plan.lots:
+		var at: Vector2 = lot.at
+		entries.append([lot.body, at, raw_city_height(at.x, at.y)])
+	for job: Variant in jobs:
+		if not job is Dictionary:
+			continue
+		var id := str(job.get("plotId", ""))
+		if id.is_empty() or occupied.has(id) or not spots.has(id):
+			continue
+		var p: Vector3 = spots[id]
+		entries.append([Rect2(p.x - SITE_PAD_HALF, p.z - SITE_PAD_HALF, SITE_PAD_HALF * 2.0, SITE_PAD_HALF * 2.0), Vector2(p.x, p.z), raw_city_height(p.x, p.z)])
+	# A plot in the river channel keeps the ground as it is (no pit dug into the bank).
+	entries = entries.filter(func(e): return float(e[2]) >= -0.2)
+	var parent: Array = range(entries.size())
+	var find := func(i: int, f: Callable) -> int:
+		return i if parent[i] == i else f.call(parent[i], f)
+	for i in entries.size():
+		for j in range(i + 1, entries.size()):
+			if (entries[i][0] as Rect2).grow(CLUSTER_GAP).intersects(entries[j][0]) and absf(float(entries[i][2]) - float(entries[j][2])) < CLUSTER_STEP:
+				var a: int = find.call(i, find)
+				var b: int = find.call(j, find)
+				if a != b:
+					parent[b] = a
+	var sums := {}
+	for i in entries.size():
+		var root: int = find.call(i, find)
+		var area: float = maxf(1.0, (entries[i][0] as Rect2).get_area())
+		var acc: Array = sums.get(root, [0.0, 0.0])
+		sums[root] = [acc[0] + float(entries[i][2]) * area, acc[1] + area]
+	var pads: Array = []
+	for i in entries.size():
+		var acc: Array = sums[find.call(i, find)]
+		var footprint: Rect2 = entries[i][0]
+		pads.append([footprint, footprint.grow(PAD_MARGIN), float(acc[0]) / float(acc[1])])
+	var signature := JSON.stringify(pads.map(func(pad): return [pad[0].position.x, pad[0].position.y, pad[0].size.x, pad[0].size.y, snappedf(pad[2], 0.001)]))
+	if signature == pads_signature:
+		return
+	pads_signature = signature
+	building_pads = pads
+	pads_bounds = Rect2()
+	for pad: Array in pads:
+		var area: Rect2 = (pad[1] as Rect2).grow(PAD_BLEND)
+		pads_bounds = area if not pads_bounds.has_area() else pads_bounds.merge(area)
+	static_heights.clear()
+	apply_pads_to_ground()
+
+## The level a building stands on: its pad's height when it has one (sample_city at its centre).
+func building_level(x: float, z: float) -> float:
+	return sample_city(x, z)
+
+## After the pads are set: buildings, their plots and their plates stand on their pad's level.
+func settle_on_pads(wanted: Array, spots: Dictionary) -> void:
+	if building_pads.is_empty():
+		return
+	var centres := {}
+	for lot: Dictionary in town_plan.lots:
+		var at: Vector2 = lot.at
+		centres[Vector2i(roundi(at.x * 100.0), roundi(at.y * 100.0))] = true
+	for entry: Array in wanted:
+		var xform: Transform3D = entry[2]
+		if centres.has(Vector2i(roundi(xform.origin.x * 100.0), roundi(xform.origin.z * 100.0))):
+			xform.origin.y = building_level(xform.origin.x, xform.origin.z)
+			entry[2] = xform
+	for id in spots:
+		var p: Vector3 = spots[id]
+		spots[id] = Vector3(p.x, building_level(p.x, p.z), p.z)
+	for marker: Dictionary in place_markers:
+		if String(marker.get("kind", "")) == "building" and not marker.get("wall", false):
+			var m: Vector3 = marker.position
+			marker.position = Vector3(m.x, building_level(m.x, m.z) + 5.0, m.z)
+
+## Rewrites the heights of the drawn ground tiles round the pads, from each tile's unlevelled
+## source (kept on the levelled mesh), so pads that move or go away leave no trace. Normals of
+## the changed vertices are recomputed from the new triangles.
+func apply_pads_to_ground(force := false) -> void:
+	if map_name != "city" or (pads_applied == pads_signature and not force):
+		return
+	pads_applied = pads_signature
+	for part: Variant in city_ground_meshes:
+		if not is_instance_valid(part) or (part as MeshInstance3D).mesh == null:
+			continue
+		var tile: MeshInstance3D = part
+		var source: Mesh = tile.mesh.get_meta(PAD_SOURCE_META) if tile.mesh.has_meta(PAD_SOURCE_META) else tile.mesh
+		var box: AABB = tile.global_transform * source.get_aabb()
+		var touched := building_pads.size() > 0 and Rect2(box.position.x, box.position.z, box.size.x, box.size.z).intersects(pads_bounds)
+		if not touched:
+			if source != tile.mesh:
+				tile.mesh = source
+			continue
+		var levelled := level_tile(source, tile.global_transform)
+		if levelled == null:
+			if source != tile.mesh:
+				tile.mesh = source
+			continue
+		levelled.set_meta(PAD_SOURCE_META, source)
+		tile.mesh = levelled
+	if townsfolk != null and "terrain_tiles" in townsfolk:
+		townsfolk.terrain_tiles.clear()
+
+func level_tile(source: Mesh, xform: Transform3D) -> ArrayMesh:
+	if source.get_surface_count() < 1:
+		return null
+	var out := ArrayMesh.new()
+	var changed := false
+	var inverse := xform.affine_inverse()
+	for surface in source.get_surface_count():
+		var arrays: Array = source.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var moved := PackedByteArray()
+		moved.resize(vertices.size())
+		for i in vertices.size():
+			var world := xform * vertices[i]
+			if world.x < pads_bounds.position.x or world.z < pads_bounds.position.y or world.x > pads_bounds.end.x or world.z > pads_bounds.end.y:
+				continue
+			var y := padded_height(world.x, world.z, world.y)
+			if absf(y - world.y) > 0.0005:
+				world.y = y
+				vertices[i] = inverse * world
+				moved[i] = 1
+				changed = true
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		var normals: Variant = arrays[Mesh.ARRAY_NORMAL]
+		if normals is PackedVector3Array and (normals as PackedVector3Array).size() == vertices.size():
+			arrays[Mesh.ARRAY_NORMAL] = relit_normals(vertices, normals, arrays[Mesh.ARRAY_INDEX], moved)
+		out.add_surface_from_arrays(source.surface_get_primitive_type(surface), arrays)
+		out.surface_set_material(surface, source.surface_get_material(surface))
+	return out if changed else null
+
+## Normals of the moved vertices from the faces around them (the others keep the tile's own).
+func relit_normals(vertices: PackedVector3Array, normals: PackedVector3Array, indices: Variant, moved: PackedByteArray) -> PackedVector3Array:
+	var result := normals.duplicate()
+	var sums := PackedVector3Array()
+	sums.resize(vertices.size())
+	var count := vertices.size()
+	var index: PackedInt32Array = indices if indices is PackedInt32Array else PackedInt32Array()
+	var triangles := index.size() / 3 if not index.is_empty() else count / 3
+	for t in triangles:
+		var a := index[t * 3] if not index.is_empty() else t * 3
+		var b := index[t * 3 + 1] if not index.is_empty() else t * 3 + 1
+		var c := index[t * 3 + 2] if not index.is_empty() else t * 3 + 2
+		if moved[a] == 0 and moved[b] == 0 and moved[c] == 0:
+			continue
+		var n := (vertices[b] - vertices[a]).cross(vertices[c] - vertices[a])
+		sums[a] += n
+		sums[b] += n
+		sums[c] += n
+	for i in count:
+		if moved[i] == 1 and sums[i].length_squared() > 0.0:
+			var n := sums[i].normalized()
+			# Faces wound either way: keep the tile's own up side.
+			result[i] = n if n.dot(normals[i]) >= 0.0 else -n
+	return result
+
+## The hills and the river of the settlement, before the building pads.
+func raw_city_height(x: float, z: float) -> float:
 	var west := -x + 0.16*z + 2.6*sin(z*0.095)
 	var north := -z + 0.13*x + 2.8*sin(x*0.078)
 	var shelf := 3.8*smoothstep(25,31,west)+2.1*smoothstep(43,49,west)+4.5*smoothstep(25,33,north)+1.7*smoothstep(43,50,north)+2.6*smoothstep(35,43,z+sin(x*0.08)*3)
@@ -1406,6 +1616,8 @@ func present_city(state: Dictionary, staged := false) -> void:
 		if grove.id in progress.get("cleared", []):
 			var half := float(grove.size) * 0.5
 			exclusions.append(Rect2(grove.x - half, grove.z - half, grove.size, grove.size))
+	update_building_pads([order, construction.get("order2") if construction is Dictionary else null], occupied, plot_positions)
+	settle_on_pads(wanted_buildings, plot_positions)
 	sync_city_buildings(wanted_buildings)
 	gate_node = null
 	for child in buildings.get_children():
@@ -4193,6 +4405,8 @@ func attach_forest_world(gate := Callable()) -> void:
 		forest_attach_state = "failed"
 		return
 	world.commit_ground()
+	# The forest keeps its rebuilt tiles between scenes: level the current building pads into them.
+	apply_pads_to_ground(true)
 	forest_world = world
 	world.visible = true
 	if not forest_last_city.is_empty():
@@ -4214,6 +4428,7 @@ func _setup_forest_world() -> void:
 	forest_world = script.new()
 	add_child(forest_world)
 	await forest_world.setup(self, city_ground_meshes)
+	apply_pads_to_ground(true)
 
 # --- Building placement (construction mode) ------------------------------------
 # A ghost of the chosen building that the player drags across the city with a

@@ -106,3 +106,20 @@ $PY rerig.py -- units/ENG-01.json work out/ENG-01    # units/*.json read the ori
 ```
 
 `.orig/` (git-ignored) holds the pre-Tripo rigs the configs read: `git show <commit before 8e10bb52>:<path>`.
+
+## Build 1032: the knight's horse on its hooves (`horsepitch.py`)
+
+The field horse of ENG-06 stood with its front hooves 2.6-3.1 cm in the ground in every clip (the sculpt's
+front soles reach lower under their joints than the hind ones). `horsepitch.py` pitches the whole rig
+(horse and rider, nothing deforms) about the hind contact line by the least angle that brings every planted
+hoof onto the floor, per clip (the clips without a root rotation track share the rest pose's angle), and
+lifts it by the remainder: HorseRoot's rest rotation and its rotation/translation keys only. Result: all
+four hooves +0.2…+1.0 cm in Idle, Walk, Trot, Run, Attack, Hit, Mounted_Drill (pitch 1.1°, lift 2-3 cm);
+Recruit_Showcase and Death are left as they were. LOD2 takes LOD1's angles so a LOD switch does not move it.
+
+```bash
+python3 -I horsepitch.py ../../project/assets/army/troops06/ENG-06-lod1.gltf --write --params-out units/ENG-06-horsepitch.json
+python3 -I horsepitch.py ../../project/assets/army/troops06/ENG-06-lod2.gltf --write --params-in units/ENG-06-horsepitch.json
+# then drop .godot/imported/ENG-06-lod*, --import, combat_v010/tools/build_troop_animations_troops06.gd
+# (keep only ENG-06.res and its manifest entry: the other libraries are unchanged)
+```

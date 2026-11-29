@@ -183,21 +183,21 @@
       "library": "animations/troops/ENG-06.res",
       "lod_validation": [
         {
-          "bin_sha256": "ef0546761924f9628f70c389302e015575b076285f583df400b0955f027df4f1",
+          "bin_sha256": "4a3a3eba7e38e4f7293b8e221b71f4f5f34227c8924b9061388abaf055bc3c2d",
           "file": "res://assets/army/troops06/ENG-06-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "6401d7043569d5872f31adab560650aa322ccd55e9bda829d3ce86a5344020fc"
+          "sha256": "093e5075e7a84a64764553d63172066dd73daeb59827cb618cc41307bbc7a5cf"
         },
         {
-          "bin_sha256": "1443cf210f355506496d36c98abfdc8d7b7a3446b882949eca0a6b3c9ed67aa2",
+          "bin_sha256": "7ccbfd80dbdd12ef5b56f5dc1c9d83df82796b3f7cff2e19c66a0be7741c35bc",
           "file": "res://assets/army/troops06/ENG-06-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "43a763cbd542183a3574ef0cfb1d5bbd7ea99c4c7d8544341259d1f2ed0d2023"
+          "sha256": "55e2c37dc60352a0efb756b2542f40fce6d83314407853d027395c90aef06ad1"
         }
       ],
       "skeleton_path": "ENG-06 Armature/Skeleton3D",
       "source_attack": "Attack",
-      "source_sha256": "6401d7043569d5872f31adab560650aa322ccd55e9bda829d3ce86a5344020fc",
+      "source_sha256": "093e5075e7a84a64764553d63172066dd73daeb59827cb618cc41307bbc7a5cf",
       "validation": "Godot load, exact node/bone path checks LOD1+2, foot lock for infantry attacks; aesthetic review pending"
     }
   ],

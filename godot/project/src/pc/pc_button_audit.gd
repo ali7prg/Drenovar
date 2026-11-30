@@ -16,7 +16,8 @@ const Lang = preload("res://src/i18n/loc.gd")
 ## film): their captions in the game's source language.
 const SKIP_TEXTS := ["Выйти из аккаунта", "Выйти из приложения", "Начать вход", "Открыть страницу входа",
 	"Основать поселение", "Подключить веб-версию", "Вступление", "Получить новый код", "Скопировать код",
-	"Скопировать ссылку", "Скопировать замер", "Проверить вход"]
+	"Скопировать ссылку", "Скопировать замер", "Проверить вход", "Открыть действующую веб-версию",
+	"Открыть основной город в браузере", "Открыть сборки DRENOVAR"]
 const SKIP_NAMES := ["ConfirmLanguage"]
 const MAX_DEPTH := 3
 const MAX_CLICKS := 520
@@ -183,7 +184,16 @@ func settle() -> void:
 	await ap.until(func(): return not ui.scene_loading, 600.0)
 	await ap.until(func(): return not ui.modal.visible or ui.modal.scale.is_equal_approx(Vector2.ONE), 2.0)
 	await ap.until(func(): return not ui.busy, 20.0)
-	await ap.frames(3)
+	# Until the screen stops changing (a strip sliding away, a window replacing another).
+	var last := ""
+	var still := 0
+	var deadline := Time.get_ticks_msec() + 2500
+	while still < 6 and Time.get_ticks_msec() < deadline:
+		await ap.frames(1)
+		var now := signature(false) + str(window_now().get("id", ""))
+		still = still + 1 if now == last else 0
+		last = now
+	await ap.frames(2)
 
 # ------------------------------------------------------------------ what is on screen
 
@@ -277,15 +287,23 @@ func signature(with_texts: bool) -> String:
 			var c := node as Control
 			if not c.is_visible_in_tree():
 				continue
+			# Captions without their numbers when the window counts down by itself (timers).
+			var text: Variant = c.get("text")
+			var shown: String = "" if text == null else (str(text) if with_texts else family(str(text)))
 			if c is BaseButton:
 				# The instance too: a page that is rebuilt (a category of cards) counts as an answer.
-				h = hash([h, c.get_instance_id(), (c as BaseButton).button_pressed, (c as BaseButton).disabled, c.get("text") if with_texts else ""])
+				h = hash([h, c.get_instance_id(), (c as BaseButton).button_pressed, (c as BaseButton).disabled, shown])
 			elif c is Range:
 				h = hash([h, (c as Range).value])
-			elif with_texts and c is Label:
-				h = hash([h, (c as Label).text])
+			elif c is Label:
+				h = hash([h, shown])
 			elif c is ScrollContainer:
 				h = hash([h, (c as ScrollContainer).scroll_vertical, (c as ScrollContainer).scroll_horizontal])
+			# Controls that draw their own state (a selected queue lane, a chosen card).
+			for state: String in ["selected", "active", "current", "chosen", "lit"]:
+				var value: Variant = c.get(state)
+				if value is bool:
+					h = hash([h, value])
 		parts.append(h)
 	return str(parts)
 
@@ -298,6 +316,9 @@ func run() -> void:
 	await ap.until(func(): return ap.forest_ready() or ap.intro_seen, 600.0)
 	await ap.seconds(2.0)
 	await ap.settle_intro()
+	# Every frame of the crawl is timed; a frame over 50 ms is kept with what the game was doing
+	# (report «hitches», main.gd probes).
+	ap.begin_segment("buttons")
 	var replay := OS.get_environment("DRENOVAR_AUDIT_WINDOWS")
 	if not replay.is_empty():
 		await layout_pass(replay)
@@ -404,6 +425,20 @@ func into_view(control: Control) -> void:
 			await ap.frames(2)
 			if Vector2(list.scroll_horizontal, list.scroll_vertical) == before:
 				break
+	# A card strip (build_strip.gd Swipe, group «panel_swipe»): the wheel over it, a card per notch.
+	var strip := control.get_parent()
+	while strip != null and not (strip is Control and (strip as Control).is_in_group("panel_swipe")):
+		strip = strip.get_parent()
+	if strip is Control:
+		for i in 24:
+			if not is_instance_valid(control):
+				return
+			var band: Rect2 = (strip as Control).get_global_rect().grow_individual(-8.0, 0.0, -70.0, 0.0)
+			var mid := control.get_global_rect().get_center()
+			if band.has_point(Vector2(mid.x, band.get_center().y)):
+				break
+			await ap.wheel(band.get_center(), mid.x < band.position.x, 1)
+			await ap.seconds(0.35)
 	var last := Vector2.INF
 	var still := 0
 	var deadline := Time.get_ticks_msec() + 2500
@@ -432,13 +467,23 @@ func measure_click(b: BaseButton, key: String, title: String, root_name: String,
 	var under: Control = ap.get_viewport().gui_get_hovered_control()
 	row.reachable = under == b or (under != null and b.is_ancestor_of(under))
 	if not row.reachable:
-		row.covered_by = str(under.get_path()).get_file() + " " + under.get_class() if under != null else "nothing"
+		row.covered_by = (str(under.get_path()).get_file() + " " + under.get_class() + " " + str(under.get_global_rect())) if under != null else "nothing"
+		row.at = str(at.round())
+		row.rect = str(b.get_global_rect())
 	# A window whose captions change by themselves (a timer) is compared without its captions.
 	var calm := signature(true)
 	await ap.frames(2)
 	var with_texts := calm == signature(true)
 	var before := signature(with_texts)
 	var generation: int = ui.request_generation
+	# A form with an empty text field (a connection code): the server's «enter the code» is the
+	# answer a player gets there, not a failure.
+	var empty_field := false
+	var win := window_now()
+	if not win.is_empty():
+		for node in (win.root as Node).find_children("*", "LineEdit", true, false):
+			if (node as LineEdit).is_visible_in_tree() and (node as LineEdit).text.strip_edges().is_empty():
+				empty_field = true
 	var error_before: String = ui.message.text if ui.message_tone == "warn" else ""
 	var fired := {"at": 0}
 	var spy := func():
@@ -487,9 +532,12 @@ func measure_click(b: BaseButton, key: String, title: String, root_name: String,
 		row.result = "covered"
 	elif not row.pressed:
 		row.result = "not pressed"
+	elif row.has("error") and empty_field:
+		row.result = "asks for input"
 	elif row.has("error"):
 		row.result = "error"
-	elif reacted == 0:
+	elif reacted == 0 or (not requested and row.reaction_ms > 1000.0):
+		# Nothing within a second: a change after that is the window's own refresh (a state poll).
 		row.result = "no visible answer"
 	elif requested and row.request_ms > SLOW_REQUEST_MS:
 		row.result = "slow request"

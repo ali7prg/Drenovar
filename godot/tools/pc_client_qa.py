@@ -7,6 +7,7 @@ files), and lets its autopilot (src/pc/pc_autoplay.gd) play the routes:
            world map, hunt on Velkor or Rootbreaker, battle, back home     (needs --server)
   restart  the same realm after the restart                               (needs --server)
   live     the production server without an account: launch, account window, camera
+  buttons  test realm: every window and every button clicked with the mouse  (needs --server)
 Each run writes autoplay-<route>.json and screenshots; the game's own log (godot.log) is copied.
 Optionally records the screen with ffmpeg (Windows: gdigrab, Linux: x11grab).
 
@@ -121,7 +122,7 @@ def run_route(exe, route, args, out):
     route_out = os.path.join(out, route)
     os.makedirs(route_out, exist_ok=True)
     user_args = ["--autoplay=" + route, "--autoplay-out=" + os.path.abspath(route_out), "--autoplay-quit"]
-    if args.server and route in ("full", "restart"):
+    if args.server and route in ("full", "restart", "buttons"):
         user_args += ["--server=" + args.server, "--autoplay-fast"]
     command = [exe, "--"] + user_args
     print("RUN", " ".join(command), flush=True)
@@ -145,6 +146,16 @@ def run_route(exe, route, args, out):
                                                                  len(report.get("failures", []))), flush=True)
     for failure in report.get("failures", []):
         print("  FAIL", failure, flush=True)
+    if report.get("buttons_summary"):
+        summary = report["buttons_summary"]
+        print("  BUTTONS windows=%s clicked=%s results=%s reaction_p50=%s p95=%s max=%s" % (
+            summary.get("windows"), summary.get("clicked"), summary.get("results"), summary.get("reaction", {}).get("p50_ms"),
+            summary.get("reaction", {}).get("p95_ms"), summary.get("reaction", {}).get("max_ms")), flush=True)
+        for row in report.get("buttons", []):
+            if row.get("result") not in ("ok", "skipped", "disabled"):
+                print("   ", row.get("result"), row.get("window"), "›", row.get("button"), row.get("error", ""), flush=True)
+        for item in report.get("layout", []):
+            print("    LAYOUT", item.get("window"), "›", item.get("control"), ":", item.get("problem"), flush=True)
     for name, seg in sorted(report.get("segments", {}).items()):
         if seg.get("frames"):
             print("  SEGMENT %-26s frames=%5d fps_avg=%6.1f p50=%7.1f p95=%7.1f p99=%8.1f max=%8.1f >33=%3d >50=%3d >100=%3d" % (

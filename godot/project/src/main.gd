@@ -4617,6 +4617,12 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		more.custom_minimum_size = Vector2(46, 46)
 		more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		selected[unit.id] = amount
+		# «−» at none and «+» at all available are greyed out (a click there would change nothing).
+		var limits := func(_value: float) -> void:
+			less.disabled = amount.value <= amount.min_value
+			more.disabled = amount.value >= amount.max_value
+		amount.value_changed.connect(limits)
+		limits.call(amount.value)
 		if true:
 			var slider := HSlider.new()
 			slider.max_value = amount.max_value

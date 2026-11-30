@@ -172,6 +172,8 @@ var uploaded_transform_bytes := 0
 var models: Dictionary = {}
 var trees: Dictionary = {}
 var geometries: Dictionary = {}
+## build_forest calls: a later one supersedes an earlier one still filling (keep_shown).
+var forest_build_serial := 0
 var army_routes: Dictionary = {}
 var place_markers: Array[Dictionary] = []
 var empty_plots: Array[Dictionary] = []
@@ -945,9 +947,15 @@ func batch_mesh(parent: Node3D, mesh: Mesh, offset: Transform3D, cells: Dictiona
 		"origins":origins_by_cell, "low":low_by_cell, "high":high_by_cell,
 		"total":count, "visible":0, "capacity":0, "layer":layer})
 
-func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, staged := false, swap := false) -> void:
+## keep_shown (PC, a later update with the world layer): the canopy keeps drawing the current
+## trees while the new instance buffers fill over the next frames (forest_world.build_city_forest),
+## and the old ground cover stays until the new one is made (with swap), so a moved building or a
+## new site costs a few milliseconds per frame instead of one long frame.
+func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, staged := false, swap := false, keep_shown := false) -> void:
 	# Trees and stumps depend on felled trees; understory and meadow only on exclusions
 	# and streets. A felled tree therefore never rebuilds the ground cover.
+	forest_build_serial += 1
+	var serial := forest_build_serial
 	forest_last_city = city  # [forest_rescue_v1 hook] the lazy world layer rebuilds from these
 	forest_last_exclusions = exclusions
 	# [forest_rescue_v1 hook] 1022: a newly felled tree takes only its own instances out.
@@ -982,7 +990,14 @@ func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, s
 	if forest_world != null:
 		forest_world.attach_canopy(group)
 		if staged:
-			await forest_world.build_city_forest(city, exclusions, true)
+			await forest_world.build_city_forest(city, exclusions, true, keep_shown)
+			if serial != forest_build_serial:
+				# A newer build took over: it keeps the ground cover on screen until its own is made
+				# (its swap holds these children too); only this build's old tree group goes.
+				for node in replaced:
+					if is_instance_valid(node) and node.get_parent() != city_ground_detail:
+						node.free()
+				return
 		else:
 			forest_world.build_city_forest(city, exclusions, false)
 		if rebuild_ground:
@@ -1670,6 +1685,9 @@ func present_city(state: Dictionary, staged := false) -> void:
 		if staged:
 			await yield_frame()
 			await build_forest(city, exclusions, rebuild_ground, true)
+		elif Engine.get_meta("drenovar_pc", false) and forest_world != null and is_instance_valid(trees.get("node")):
+			# PC: rebuilt over the next frames while the current trees and ground cover stay on screen.
+			build_forest(city, exclusions, rebuild_ground, true, true, true)
 		else:
 			build_forest(city, exclusions, rebuild_ground)
 		vegetation_rebuilds += 1

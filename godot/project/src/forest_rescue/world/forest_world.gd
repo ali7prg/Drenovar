@@ -779,9 +779,14 @@ func _city_blocked(p: Vector2, exclusions: Array, street_margin: float) -> bool:
 	return walls != null and walls.blocks(p.x, p.y)
 
 
-func build_city_forest(city: Dictionary, exclusions: Array, staged := false) -> void:
+## keep_shown (with staged): the canopy keeps showing the trees it shows now (no upload while the
+## buffers fill, on_camera_changed waits) and shows the new ones at the end in one upload.
+var _holding_view := false
+
+func build_city_forest(city: Dictionary, exclusions: Array, staged := false, keep_shown := false) -> void:
 	_forest_build_serial += 1
 	var serial := _forest_build_serial
+	_holding_view = staged and keep_shown
 	var started := Time.get_ticks_usec()
 	var slice := started
 	var part := started
@@ -954,6 +959,7 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false) -> 
 	last_cull.build_ms = (Time.get_ticks_usec() - started) / 1000.0
 	_built_felled = felled
 	_built_ok = true
+	_holding_view = false
 	setup_stage = previous_stage
 	if stage.camera != null and stage.camera.is_inside_tree():
 		on_camera_changed()
@@ -1040,7 +1046,7 @@ func _emit_ready_once() -> void:
 # Camera / streaming
 
 func on_camera_changed() -> void:
-	if canopy == null or stage == null:
+	if canopy == null or stage == null or _holding_view:
 		return
 	var started := Time.get_ticks_usec()
 	var target: Vector3 = stage.camera_target

@@ -785,9 +785,38 @@ func plan_town(town_buildings: Array, plots: Array, district: Variant) -> void:
 		obstacles.map(func(r: Rect2): return [r.position.x, r.position.y]), corners.map(func(c: Vector2): return [c.x, c.y])])
 	if key == geometries.get("town_signature", ""):
 		return
+	# PC: a new street layout (a building finished or moved; 0.3-0.4 s on a desktop for a large town)
+	# is laid out on a worker thread; the current streets stay until it is ready, then the city is
+	# presented again on it (ground, yards, trees, walkers).
+	if Engine.get_meta("drenovar_pc", false) and not town_plan.lots.is_empty() and \
+			town_plan.needs_layout(town_buildings, town_lots, gates, corners, obstacles):
+		if town_plan_task_key != key:
+			var next := TownPlan.new()
+			town_plan_task_key = key
+			town_plan_serial += 1
+			plan_town_later(next, WorkerThreadPool.add_task(next.plan.bind(town_buildings.duplicate(true), town_lots, gates.duplicate(true),
+				corners.duplicate(), obstacles.duplicate(), town_ground_ok), false, "town plan"), key, town_plan_serial)
+		return
 	geometries["town_signature"] = key
 	town_plan.plan(town_buildings, town_lots, gates, corners, obstacles, town_ground_ok)
 	city_streets = town_plan.street_lines()
+
+var town_plan_task_key := ""
+var town_plan_serial := 0
+
+func plan_town_later(next: TownPlan, task: int, key: String, serial: int) -> void:
+	while not WorkerThreadPool.is_task_completed(task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+	if serial != town_plan_serial or not is_inside_tree():
+		return   # a newer layout was asked for meanwhile
+	town_plan_task_key = ""
+	town_plan = next
+	city_streets = town_plan.street_lines()
+	geometries["town_signature"] = key
+	geometries["city_signature"] = ""
+	if forest_last_state.get("city") is Dictionary:
+		present_city(forest_last_state)
 
 func town_ground_ok(x: float, z: float) -> bool:
 	if maxf(absf(x), absf(z)) > 58.0 or static_height(x, z) < -0.2:

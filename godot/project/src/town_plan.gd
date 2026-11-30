@@ -88,11 +88,25 @@ static func corridors(values: Array) -> Array:
 # buildings: [{id, type, level, x, z, hall}] already on their plots (no wall gate).
 # gates: [[inner: Vector2, outer: Vector2], ...], main gate first (may be empty).
 # all_plots: every plot position (Vector2), for the corridors.
-func plan(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, obstacles: Array, ok: Callable) -> void:
-	# Streets depend only on where buildings stand: an upgrade only restyles the yards.
-	var key := JSON.stringify([buildings.map(func(b): return [b.id, b.type, b.x, b.z, b.get("hall", false)]),
+## Streets depend only on where buildings stand: an upgrade only restyles the yards.
+static func key_for(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, obstacles: Array) -> String:
+	return JSON.stringify([buildings.map(func(b): return [b.id, b.type, b.x, b.z, b.get("hall", false)]),
 		gates.map(func(g): return [g[0].x, g[0].y, g[1].x, g[1].y]), obstacles.map(func(r: Rect2): return [r.position.x, r.position.y, r.size.x, r.size.y]),
 		all_plots.size(), table.size()])
+
+## True when plan() would lay the streets out anew (not a restyle of the same layout, not the
+## plan kept on the device): the slow path (0.3-0.4 s on a desktop for a large town).
+func needs_layout(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, obstacles: Array) -> bool:
+	var key := key_for(buildings, table, gates, all_plots, obstacles)
+	if key == layout_key and lots.size() == buildings.size():
+		return false
+	if not FileAccess.file_exists(CACHE_PATH):
+		return true
+	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(CACHE_PATH))
+	return not (saved is Dictionary and saved.get("version") == CACHE_VERSION and saved.get("key") == key)
+
+func plan(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, obstacles: Array, ok: Callable) -> void:
+	var key := key_for(buildings, table, gates, all_plots, obstacles)
 	if key == layout_key and lots.size() == buildings.size():
 		for i in buildings.size():
 			var b: Dictionary = buildings[i]

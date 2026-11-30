@@ -1,0 +1,226 @@
+extends Node
+## DRENOVAR on a computer (Windows, macOS, Linux; the PC builds of 1032): the window, the keyboard
+## and mouse camera, and the PC graphics profile (src/pc/pc_graphics.gd).
+##
+## main.gd adds this node only in the desktop builds (custom feature "drenovar_pc" of the Windows,
+## macOS and Linux export presets) or when DRENOVAR_PC=1 is set for a QA run of the editor binary.
+## The iPhone build never loads it, and the Linux QA suites keep their 1366 x 630 phone canvas.
+##
+## Window: full screen (borderless) on the first launch; F11, Alt+Enter (Cmd+Ctrl+F on a Mac) or the
+## «Full screen» switch change it, and the choice, the window size and its place are remembered in
+## user://pc_display.cfg. The canvas keeps its phone width (1366 units) and grows in height
+## (stretch aspect «expand»), so a 16:9 or 16:10 screen shows the whole HUD without black bars.
+##
+## Camera: W A S D or the arrows move it, Q / E turn the world map, + / − or Page Up / Page Down and
+## the wheel zoom, the right or middle button drags it, Home centres the settlement, Esc closes a
+## window. Keys act only while no text field has the focus and no window is open.
+
+const Lang = preload("res://src/i18n/loc.gd")
+const PcGraphics = preload("res://src/pc/pc_graphics.gd")
+
+const SETTINGS_PATH := "user://pc_display.cfg"
+const FEATURE := "drenovar_pc"
+## The smallest window the HUD is laid out for (the canvas is 1366 units wide).
+const MIN_WINDOW := Vector2i(1024, 600)
+const DEFAULT_WINDOW := Vector2i(1600, 900)
+## Keyboard camera: canvas units per second (the canvas is 1366 wide), Shift doubles it.
+const PAN_SPEED := 760.0
+const ZOOM_RATE := 1.7        # zoom factor e^(rate x seconds) while + / − is held
+const TURN_RATE := 1.5        # radians per second on the world map (Q / E)
+
+var ui: Node                  # main.gd
+var graphics: PcGraphics
+var fullscreen := true
+var windowed_size := DEFAULT_WINDOW
+var windowed_position := Vector2i(-1, -1)
+var drag_button := MOUSE_BUTTON_NONE
+var drag_last := Vector2.ZERO
+var applying_mode := false
+
+static func wanted() -> bool:
+	return OS.has_feature(FEATURE) or (OS.has_feature("pc") and OS.get_environment("DRENOVAR_PC") == "1")
+
+func _init(host: Node) -> void:
+	ui = host
+	name = "PcProfile"
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+func _ready() -> void:
+	# The forest's landmark models load one at a time (forest_landmarks.gd max_parallel_loads); an
+	# Engine meta, so the forest scripts still load lazily after the launch.
+	Engine.set_meta("drenovar_pc", true)
+	load_settings()
+	var window := get_window()
+	window.min_size = MIN_WINDOW
+	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	if DisplayServer.get_name() != "headless" and OS.get_environment("DRENOVAR_PC_WINDOW") != "keep":
+		apply_window_mode()
+	window.size_changed.connect(remember_window)
+	graphics = PcGraphics.new(ui)
+	add_child(graphics)
+
+# ------------------------------------------------------------------ window
+
+func load_settings() -> void:
+	var saved := ConfigFile.new()
+	if saved.load(SETTINGS_PATH) != OK:
+		return
+	fullscreen = bool(saved.get_value("window", "fullscreen", true))
+	var size: Variant = saved.get_value("window", "size", DEFAULT_WINDOW)
+	if size is Vector2i:
+		windowed_size = Vector2i(maxi(size.x, MIN_WINDOW.x), maxi(size.y, MIN_WINDOW.y))
+	var at: Variant = saved.get_value("window", "position", Vector2i(-1, -1))
+	if at is Vector2i:
+		windowed_position = at
+
+func save_settings() -> void:
+	var saved := ConfigFile.new()
+	saved.load(SETTINGS_PATH)
+	saved.set_value("window", "fullscreen", fullscreen)
+	saved.set_value("window", "size", windowed_size)
+	saved.set_value("window", "position", windowed_position)
+	saved.save(SETTINGS_PATH)
+
+func apply_window_mode() -> void:
+	applying_mode = true
+	var window := get_window()
+	if fullscreen:
+		window.mode = Window.MODE_FULLSCREEN
+	else:
+		window.mode = Window.MODE_WINDOWED
+		var screen := window.current_screen
+		var usable := DisplayServer.screen_get_usable_rect(screen)
+		var size := Vector2i(mini(windowed_size.x, usable.size.x), mini(windowed_size.y, usable.size.y))
+		window.size = size
+		var at := windowed_position
+		if at.x < 0 or not Rect2i(usable).grow(-40).has_point(at + Vector2i(40, 40)):
+			at = usable.position + (usable.size - size) / 2
+		window.position = at
+	applying_mode = false
+	if ui.has_method("refresh_safe_area"):
+		ui.refresh_safe_area.call_deferred()
+
+func set_fullscreen(on: bool) -> void:
+	if get_window().mode == Window.MODE_WINDOWED:
+		remember_window()
+	fullscreen = on
+	apply_window_mode()
+	save_settings()
+
+func toggle_fullscreen() -> void:
+	set_fullscreen(get_window().mode != Window.MODE_FULLSCREEN and get_window().mode != Window.MODE_EXCLUSIVE_FULLSCREEN)
+
+func remember_window() -> void:
+	if applying_mode:
+		return
+	var window := get_window()
+	if window.mode == Window.MODE_WINDOWED:
+		windowed_size = window.size
+		windowed_position = window.position
+		save_settings.call_deferred()
+
+# ------------------------------------------------------------------ keyboard and mouse
+
+func typing() -> bool:
+	var focused := get_viewport().gui_get_focus_owner()
+	return focused is LineEdit or focused is TextEdit
+
+func steering() -> bool:
+	return is_instance_valid(ui.stage) and not ui.scene_loading and not ui.modal.visible and not typing()
+
+func _input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	var key: int = event.keycode
+	var mac_fullscreen: bool = key == KEY_F and event.ctrl_pressed and event.meta_pressed
+	if key == KEY_F11 or (key == KEY_ENTER and event.alt_pressed) or (key == KEY_KP_ENTER and event.alt_pressed) or mac_fullscreen:
+		toggle_fullscreen()
+		get_viewport().set_input_as_handled()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if not steering():
+			return
+		match event.keycode:
+			KEY_HOME:
+				if ui.map_name == "city":
+					ui.center_city()
+				else:
+					ui.show_world_overview()
+				get_viewport().set_input_as_handled()
+		return
+	# Right or middle button: drag the map (the left button drags it too, in main.gd).
+	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
+		if event.pressed and steering() and not ui.pointer_over_ui(event.position):
+			drag_button = event.button_index
+			drag_last = event.position
+			ui.followed_army = ""
+			ui.stage.begin_direct_manipulation()
+			get_viewport().set_input_as_handled()
+		elif not event.pressed and event.button_index == drag_button:
+			drag_button = MOUSE_BUTTON_NONE
+	elif event is InputEventMouseMotion and drag_button != MOUSE_BUTTON_NONE:
+		var mask: int = MOUSE_BUTTON_MASK_RIGHT if drag_button == MOUSE_BUTTON_RIGHT else MOUSE_BUTTON_MASK_MIDDLE
+		if (event.button_mask & mask) == 0 or not steering():
+			drag_button = MOUSE_BUTTON_NONE
+			return
+		ui.pc_camera_input_msec = Time.get_ticks_msec()
+		ui.stage.drag_between(drag_last, event.position)
+		drag_last = event.position
+		get_viewport().set_input_as_handled()
+
+func held(keys: Array) -> bool:
+	for key: int in keys:
+		if Input.is_physical_key_pressed(key):
+			return true
+	return false
+
+func _process(delta: float) -> void:
+	if not steering() or not get_window().has_focus():
+		return
+	var stage: Node = ui.stage
+	var move := Vector2.ZERO
+	if held([KEY_A, KEY_LEFT]):
+		move.x -= 1.0
+	if held([KEY_D, KEY_RIGHT]):
+		move.x += 1.0
+	if held([KEY_W, KEY_UP]):
+		move.y -= 1.0
+	if held([KEY_S, KEY_DOWN]):
+		move.y += 1.0
+	if move != Vector2.ZERO:
+		ui.pc_camera_input_msec = Time.get_ticks_msec()
+		ui.followed_army = ""
+		var speed := PAN_SPEED * (2.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
+		# stage.pan() moves the ground the way a finger drags it: the view goes the other way.
+		stage.pan(-move.normalized() * speed * minf(delta, 0.05))
+	var zoom := 0.0
+	if held([KEY_EQUAL, KEY_KP_ADD, KEY_PAGEUP]):
+		zoom += 1.0
+	if held([KEY_MINUS, KEY_KP_SUBTRACT, KEY_PAGEDOWN]):
+		zoom -= 1.0
+	if zoom != 0.0:
+		ui.pc_camera_input_msec = Time.get_ticks_msec()
+		stage.change_zoom(exp(zoom * ZOOM_RATE * minf(delta, 0.05)))
+	if ui.map_name == "world":
+		var turn := 0.0
+		if held([KEY_Q]):
+			turn -= 1.0
+		if held([KEY_E]):
+			turn += 1.0
+		if turn != 0.0:
+			ui.pc_camera_input_msec = Time.get_ticks_msec()
+			ui.followed_army = ""
+			stage.world_yaw = wrapf(stage.world_yaw + turn * TURN_RATE * minf(delta, 0.05), -PI, PI)
+
+## Help lines for the «Display and controls» window.
+static func control_lines() -> Array:
+	return [
+		[Lang.t("Камера"), Lang.t("W A S D или стрелки; правая или средняя кнопка мыши — перетащить карту")],
+		[Lang.t("Масштаб"), Lang.t("Колесо мыши, + / − или Page Up / Page Down")],
+		[Lang.t("Поворот карты мира"), Lang.t("Q / E")],
+		[Lang.t("Выбор"), Lang.t("Левая кнопка мыши: здание, отряд, цель; перетаскивание — сдвиг карты")],
+		[Lang.t("К поселению"), Lang.t("Home")],
+		[Lang.t("Закрыть окно"), Lang.t("Esc")],
+		[Lang.t("Полный экран"), Lang.t("F11 или Alt+Enter (на Mac: Cmd+Ctrl+F)")],
+	]

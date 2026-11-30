@@ -90,6 +90,8 @@ const LANE_BLEND_M := 8.0
 var gate_node: Node3D
 const CombatV010 = preload("res://combat_v010/runtime/combat_v010_presenter.gd")
 const CreatureVisuals = preload("res://src/creature_visuals.gd")
+# PC builds: wider full-detail rings and ambient occlusion (static fields stay 1.0/off on the phone).
+const PcGraphics = preload("res://src/pc/pc_graphics.gd")
 # Size of a field soldier (march and hunt) on each map. Up to build 1020 both maps
 # drew every soldier at 1.15: 2.0-2.2 m on foot, 3.1-3.3 m mounted (measured from
 # the GLB models, godot/tools/measure_field_scale.gd). In the city that is larger
@@ -237,6 +239,7 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	env.adjustment_contrast = 1.1
 	env.adjustment_saturation = 0.9
 	env.adjustment_brightness = 1.0
+	PcGraphics.tune_environment(env)
 	camera.environment = env
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -32, 0)
@@ -1197,8 +1200,11 @@ func update_visible_batches() -> void:
 		))
 		offsets.append(plane.d)
 	var overhead_canopies := camera_zoom >= CANOPY_OVERVIEW_ZOOM
-	var city_near_squared := 27.0 * 27.0 if camera_zoom <= 47.0 else 0.0
-	var city_mid_radius := clampf(camera_zoom * 0.52, 31.0, 46.0)
+	# Full-detail city trees around the camera focus: 27 m up to zoom 47 on the phone; a PC draws
+	# them further out and at higher zooms (PcGraphics.detail_reach).
+	var reach := PcGraphics.detail_reach
+	var city_near_squared := pow(27.0 * reach, 2.0) if camera_zoom <= 47.0 * (1.0 + (reach - 1.0) * 0.6) else 0.0
+	var city_mid_radius := clampf(camera_zoom * 0.52, 31.0, 46.0) * reach
 	var city_mid_squared := city_mid_radius * city_mid_radius
 	for batch in render_batches:
 		var node: MultiMeshInstance3D = batch.node
@@ -1218,7 +1224,7 @@ func update_visible_batches() -> void:
 			if (layer.detail and (not detail_layer or camera_zoom >= 105.0)) or (layer.resource and not resource_layer):
 				node.hide()
 				continue
-			near_zoom = camera_zoom < (TOWN_DETAIL_ZOOM if town else (90.0 if layer.tree else 80.0))
+			near_zoom = camera_zoom < (TOWN_DETAIL_ZOOM if town else (90.0 if layer.tree else 80.0)) * (1.0 + (reach - 1.0) * 0.3)
 			if not near_zoom and not layer.far:
 				node.hide()
 				continue
@@ -1234,7 +1240,7 @@ func update_visible_batches() -> void:
 		var visible_count := 0
 		var choose_distance: bool = landscape and near_zoom and (town or layer.tree)
 		var compare_detail := landscape and not (silhouette and not town)
-		var world_radius_squared := TOWN_DETAIL_RADIUS * TOWN_DETAIL_RADIUS if town else 2500.0
+		var world_radius_squared := (TOWN_DETAIL_RADIUS * TOWN_DETAIL_RADIUS if town else 2500.0) * reach * reach
 		var far: bool = layer.get("far", false)
 		var best: int = layer.get("tree_best", 0)
 		for i in buffers.size():

@@ -83,6 +83,12 @@ const FIRE_CENTER := Vector2(-0.5, 1.05)
 const FIRE_RADIUS := 1.05
 const BENCH_RECT := Rect2(-2.8, 0.75, 1.4, 0.9)
 
+## Threaded landmark GLB loads in flight at once during populate(); 0 = all at once (the iPhone
+## build). The PC builds set 1 (src/pc/pc_profile.gd): dozens of parallel GLB loads filled every
+## WorkerThreadPool thread on a 4-thread CPU and deadlocked them against the main thread (Godot
+## 4.6.3, Forward+; the 1022 note in actor_rig.gd describes the same engine deadlock for guardians).
+static var max_parallel_loads := 1 if Engine.get_meta("drenovar_pc", false) else 0
+
 var atlas: RefCounted
 var placements: Array = []        # [{id, position: Vector3, yaw, footprint, kind, pad, ...}]
 var missing: Dictionary = {}
@@ -388,16 +394,23 @@ func populate() -> void:
 	_cut_cache.clear()
 	# iPhone entry: the landmark GLBs load on worker threads (the city keeps drawing), then the instancing is
 	# time-sliced (about 8 ms of it per frame). Callers await populate().
-	var wanted := {}
+	var queue: Array = []
 	for placement in placements:
 		if not String(placement.id).begins_with("proc_"):
 			for path in lod_paths(placement.id, placement.get("dir", "")):
-				if not String(path).is_empty() and not wanted.has(path) and not ResourceLoader.has_cached(path):
-					if ResourceLoader.load_threaded_request(path) == OK:
-						wanted[path] = true
+				if not String(path).is_empty() and not queue.has(path) and not ResourceLoader.has_cached(path):
+					queue.append(path)
+	var wanted := {}
 	var held := {}
 	var tree := get_tree()
 	while tree != null:
+		# Keep at most max_parallel_loads requests in flight (0: request everything at once).
+		var in_flight := wanted.size() - held.size()
+		while not queue.is_empty() and (max_parallel_loads <= 0 or in_flight < max_parallel_loads):
+			var next: String = queue.pop_front()
+			if ResourceLoader.load_threaded_request(next) == OK:
+				wanted[next] = true
+				in_flight += 1
 		var pending := false
 		for path in wanted:
 			if not held.has(path):
@@ -406,7 +419,7 @@ func populate() -> void:
 					pending = true
 				else:
 					held[path] = ResourceLoader.load_threaded_get(path) if status == ResourceLoader.THREAD_LOAD_LOADED else null
-		if not pending:
+		if not pending and queue.is_empty():
 			break
 		await tree.process_frame
 	var slice := Time.get_ticks_usec()

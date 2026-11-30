@@ -1,0 +1,124 @@
+name: DRENOVAR PC builds (Windows, macOS, Linux)
+
+# PC builds of the published game (build 1032 and later): one Godot 4.6.3 export of this commit
+# for Windows 10/11 x64, macOS (universal: Apple Silicon and Intel) and Linux x64, each in its own
+# archive, with the PC profile (src/pc/: window, mouse and keyboard, graphics). The iPhone build
+# and its workflow (ios-repack.yml) are untouched: the desktop presets add the "drenovar_pc"
+# feature, and the desktop texture policy runs only on this job's checkout.
+#
+# Started by a change of godot/desktop-build-request.json on a PC branch (its "revision" and
+# "publish" fields), or by hand once this file is on the default branch. With publish the three
+# archives become the assets of the pre-release desktop-v<version>-b<build>-pc<revision>.
+on:
+  push:
+    branches: ['claude/drenovar-windows-x64-build-*', 'claude/drenovar-pc-*']
+    paths: [godot/desktop-build-request.json]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the archives as a pre-release
+        type: boolean
+        default: false
+      revision:
+        description: PC revision of this build number (pc1, pc2, ...)
+        type: string
+        default: "1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-builds-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: 4.6.3
+
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read version
+        id: meta
+        run: |
+          version=$(grep -oP 'config/version="\K[^"]+' godot/project/project.godot)
+          build=$(grep -oP 'config/build_number="\K[^"]+' godot/project/project.godot)
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            revision="${{ inputs.revision }}"; publish="${{ inputs.publish }}"
+          else
+            revision=$(python3 -c "import json;print(json.load(open('godot/desktop-build-request.json'))['revision'])")
+            publish=$(python3 -c "import json;print(str(json.load(open('godot/desktop-build-request.json')).get('publish', False)).lower())")
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "tag=desktop-v$version-b$build-pc$revision" >> "$GITHUB_OUTPUT"
+      - name: Install Godot and the desktop export templates
+        run: |
+          curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          echo "GODOT_BIN=$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> "$GITHUB_ENV"
+          curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+          templates="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$templates"
+          unzip -q -j "$RUNNER_TEMP/templates.tpz" 'templates/windows_release_x86_64*' 'templates/linux_release.x86_64' 'templates/macos.zip' 'templates/version.txt' -d "$templates"
+          rm "$RUNNER_TEMP/templates.tpz"
+          ls -la "$templates"
+      - name: Generate the V6 native buildings and siege model
+        run: DRENOVAR_GODOT_BIN="$GODOT_BIN" python3 godot/art/buildings-v6/build_all.py --native-only --package-dir "$RUNNER_TEMP/v6-art"
+      - name: Desktop texture policy (BC7 for 3D textures, desktop formats only)
+        run: |
+          python3 godot/tools/texture_import_policy.py godot/project --check
+          python3 godot/tools/desktop_texture_policy.py godot/project
+      - name: Import
+        working-directory: godot/project
+        run: timeout 7000 "$GODOT_BIN" --headless --path . --editor --import 2>&1 | grep -vE '^\[ *[0-9]+% \]' | tail -40
+      - name: Export Windows, macOS and Linux
+        working-directory: godot/project
+        run: |
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out/windows" "$out/linux" "$out/macos"
+          "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" "$out/windows/DRENOVAR.exe" 2>&1 | tail -20
+          "$GODOT_BIN" --headless --path . --export-release "Linux" "$out/linux/DRENOVAR.x86_64" 2>&1 | tail -20
+          "$GODOT_BIN" --headless --path . --export-release "macOS" "$out/macos/DRENOVAR.zip" 2>&1 | tail -20
+          test -s "$out/windows/DRENOVAR.exe" && test -s "$out/windows/DRENOVAR.pck"
+          test -s "$out/linux/DRENOVAR.x86_64" && test -s "$out/linux/DRENOVAR.pck"
+          test -s "$out/macos/DRENOVAR.zip"
+          ls -la "$out"/*
+          echo "OUT=$out" >> "$GITHUB_ENV"
+      - name: Verify the pack (interactive entry, account screen, both maps, models)
+        run: |
+          python3 godot/tools/check-ios-pack.py "$OUT/linux/DRENOVAR.pck"
+          XDG_DATA_HOME="$RUNNER_TEMP/empty-game-profile" timeout 600 "$GODOT_BIN" --headless --main-pack "$OUT/linux/DRENOVAR.pck" -s "$GITHUB_WORKSPACE/godot/tools/verify_playable_pack.gd" 2>&1 | tee "$RUNNER_TEMP/verify.log"
+          ! grep -q 'SCRIPT ERROR\|ERROR:' "$RUNNER_TEMP/verify.log"
+          grep -q '"failures":\[\]' "$RUNNER_TEMP/verify.log"
+      - name: Package the three archives
+        run: |
+          python3 godot/tools/package_desktop.py "$OUT" "$RUNNER_TEMP/dist" --version "${{ steps.meta.outputs.version }}" --build "${{ steps.meta.outputs.build }}" --commit "$GITHUB_SHA"
+          ls -la "$RUNNER_TEMP/dist"
+          cat "$RUNNER_TEMP/dist/SHA256.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drenovar-pc-${{ steps.meta.outputs.build }}-pc${{ steps.meta.outputs.revision }}
+          path: ${{ runner.temp }}/dist
+          retention-days: 7
+      - name: Publish as a pre-release (direct download links)
+        if: steps.meta.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.meta.outputs.tag }}"
+          notes="godot/runtime-audit-${{ steps.meta.outputs.build }}/RELEASE-PC-RU.md"
+          test -s "$notes" || notes="$RUNNER_TEMP/dist/README-RU.txt"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::$tag exists already; a published build is not replaced. Run again with the next revision."
+            exit 1
+          fi
+          gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "DRENOVAR для ПК — сборка ${{ steps.meta.outputs.build }} (pc${{ steps.meta.outputs.revision }})" --notes-file "$notes"
+          gh release upload "$tag" "$RUNNER_TEMP"/dist/DRENOVAR-*.zip "$RUNNER_TEMP/dist/SHA256.txt"
+          for f in DRENOVAR-Windows-x64.zip DRENOVAR-macOS-Universal.zip DRENOVAR-Linux-x64.zip; do
+            echo "Download: https://github.com/${GITHUB_REPOSITORY}/releases/download/$tag/$f"
+          done

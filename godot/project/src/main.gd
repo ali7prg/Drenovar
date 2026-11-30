@@ -33,6 +33,9 @@ const TITLE_FONT = preload("res://assets/ui/NotoSerif-Regular.ttf")
 const ForestFlags = preload("res://src/forest_rescue/world/forest_flags.gd")
 const ForestProgress = preload("res://src/forest_progress.gd")
 const SafeArea = preload("res://src/safe_area.gd")
+# PC builds (Windows, macOS, Linux): window, keyboard/mouse camera, graphics profile (src/pc/).
+const PcProfile = preload("res://src/pc/pc_profile.gd")
+const PcAutoplay = preload("res://src/pc/pc_autoplay.gd")
 # DRENOVAR-V6-ROSTER-5: spearman, swordsman, longbowman, crossbowman, knight (ENG-05/07/08/09/10 retired).
 const RECRUIT_ORDER := ["ENG-01", "ENG-02", "ENG-03", "ENG-04", "ENG-06"]
 const RECRUIT_FACILITIES := {"MIL-01":"Казармы пехоты", "MIL-02":"Стрельбище", "MIL-03":"Конюшня"}
@@ -309,9 +312,24 @@ var drag_samples: Array = []
 var retry_keys: Dictionary = {}
 var fling_velocity := Vector2.ZERO
 var fling_point := Vector2.ZERO
+# PC builds only (PcProfile.wanted()): null on the phone.
+var pc_profile: Node = null
+# PC: when the keyboard, the wheel or the right/middle button last moved the camera (msec).
+var pc_camera_input_msec := -100000
+
+## The player is moving the camera right now (a finger, a drag, or on a PC the keys or the
+## wheel within the last 0.25 s): scripted camera moves (the forest intro) yield to it.
+func user_moved_camera() -> bool:
+	return not fingers.is_empty() or dragging or Time.get_ticks_msec() - pc_camera_input_msec < 250
 
 func _ready() -> void:
 	last_ok_msec = Time.get_ticks_msec()
+	if PcProfile.wanted():
+		pc_profile = PcProfile.new(self)
+		add_child(pc_profile)
+	# Acceptance runs of the PC builds only (--autoplay=<route>, src/pc/pc_autoplay.gd).
+	if not PcAutoplay.requested().is_empty():
+		add_child(PcAutoplay.new(self, PcAutoplay.requested()))
 	Input.use_accumulated_input = false
 	frame_samples.resize(240)
 	motion_samples.resize(120)
@@ -877,6 +895,28 @@ func apply_frame_pacing() -> void:
 		Engine.max_fps = 0
 	if is_inside_tree():
 		get_viewport().scaling_3d_scale = POWER_SAVING_3D_SCALE if power_saving else 1.0
+
+## PC builds: full screen, the graphics level and the keys, at the top of «Плавность на этом устройстве».
+func add_pc_settings(parent: Container) -> void:
+	var screen := CheckButton.new()
+	screen.name = "FullscreenSwitch"
+	screen.text = Lang.t("Полный экран · F11 или Alt+Enter")
+	screen.button_pressed = get_window().mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
+	screen.focus_mode = Control.FOCUS_NONE
+	screen.custom_minimum_size.y = 52
+	screen.toggled.connect(func(on: bool): pc_profile.set_fullscreen(on))
+	parent.add_child(screen)
+	var quality := CheckButton.new()
+	quality.name = "GraphicsHighSwitch"
+	quality.text = Lang.t("Высокое качество графики · сглаживание 4x, мягкие тени, затенение (выкл.: сбалансированное)")
+	quality.button_pressed = pc_profile.graphics.level == "high"
+	quality.focus_mode = Control.FOCUS_NONE
+	quality.custom_minimum_size.y = 52
+	quality.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	quality.toggled.connect(func(on: bool): pc_profile.graphics.set_level("high" if on else "balanced"))
+	parent.add_child(quality)
+	for line: Array in PcProfile.control_lines():
+		row(parent, "%s: %s" % [line[0], line[1]])
 
 func save_setting(key: String, value: Variant) -> void:
 	var saved := ConfigFile.new()
@@ -5095,6 +5135,8 @@ func show_performance() -> void:
 	saver.accessibility_name = Lang.t("Экономия заряда")
 	saver.toggled.connect(set_power_saving)
 	modal_body.add_child(saver)
+	if pc_profile != null:
+		add_pc_settings(modal_body)
 	row(modal_body, diagnostics.summary())
 	if frame_count < 30:
 		row(modal_body, Lang.t("Поиграй несколько секунд, чтобы получить замер."))
@@ -7195,6 +7237,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
+	# PC: a press or a wheel turn over a visible window, panel or button never reaches the map, even
+	# where that interface lets the event pass (a panel background, a label row): no building ring or
+	# forest site opens behind a panel, and the wheel over a list does not zoom the map.
+	if pc_profile != null and event is InputEventMouseButton and event.pressed and pointer_over_ui(event.position):
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed and v6_panels.build.blocks_touch(event.position):
 			return
@@ -7231,13 +7278,59 @@ func _unhandled_input(event: InputEvent) -> void:
 				if pointer_distance < 8:
 					pick_marker(event.position)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			pc_camera_input_msec = Time.get_ticks_msec()
 			stage.zoom_at(1.1, event.position)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			pc_camera_input_msec = Time.get_ticks_msec()
 			stage.zoom_at(0.9, event.position)
 	elif event is InputEventMouseMotion and dragging:
 		pointer_distance += event.relative.length()
 		followed_army = ""
 		stage.drag_between(event.position - event.relative, event.position)
+
+## PC: is the mouse over a visible part of the interface? Walks up from the control under the
+## pointer; plain layout containers (boxes, margins) do not count, anything that draws does
+## (panels, buttons, lists, pictures, text fields). Controls that ignore the mouse are not seen.
+func pointer_over_ui(at: Vector2) -> bool:
+	var control: Control = get_viewport().gui_get_hovered_control()
+	if control == null or not control.get_global_rect().has_point(at):
+		control = null
+		for root: Node in [hud, story_flow]:
+			if control == null and root != null:
+				control = _ui_surface_at(root, at)
+		return control != null
+	while control != null:
+		if control.is_visible_in_tree() and _draws_surface(control):
+			return true
+		control = control.get_parent() as Control
+	return false
+
+static func _draws_surface(control: Control) -> bool:
+	if control is BaseButton or control is ScrollContainer or control is LineEdit or control is TextEdit or \
+			control is Range or control is ItemList or control is TabBar or control is NinePatchRect:
+		return true
+	if control is PanelContainer or control is Panel:
+		return not control.get_theme_stylebox("panel") is StyleBoxEmpty
+	if control is TextureRect:
+		return (control as TextureRect).texture != null
+	if control is ColorRect:
+		return (control as ColorRect).color.a > 0.05
+	return false
+
+## The topmost drawing control (not ignoring the mouse) under `at` inside `root`, or null.
+func _ui_surface_at(root: Node, at: Vector2) -> Control:
+	for index in range(root.get_child_count() - 1, -1, -1):
+		var child := root.get_child(index)
+		if child is CanvasItem and not (child as CanvasItem).visible:
+			continue
+		var found := _ui_surface_at(child, at)
+		if found != null:
+			return found
+		if child is Control:
+			var control := child as Control
+			if control.mouse_filter != Control.MOUSE_FILTER_IGNORE and control.get_global_rect().has_point(at) and _draws_surface(control):
+				return control
+	return null
 
 func pick_marker(screen_position: Vector2) -> void:
 	if not placing.is_empty():

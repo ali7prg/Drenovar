@@ -1,4 +1,5 @@
 extends RefCounted
+const PcGraphics = preload("res://src/pc/pc_graphics.gd")   # PC: LOD1 kept further (1.0 on the phone)
 const Lang = preload("res://src/i18n/loc.gd")
 
 ## creatures-v2 visual binding (see godot/art/creatures-v2/README.md).
@@ -213,7 +214,7 @@ static func install(actor: Node3D, species: String, level: int, actor_scale: flo
 		return
 	var e := entry(species)
 	level = clampi(level, 1, 3)
-	var lod_m := float(e.get("lod_switch_m", 50.0)) * actor_scale
+	var lod_m := float(e.get("lod_switch_m", 50.0)) * actor_scale * PcGraphics.creature_lod_scale
 	var meshes: Array = []
 	var parts: Array = []
 	for part: MeshInstance3D in actor.find_children("*", "MeshInstance3D", true, false):

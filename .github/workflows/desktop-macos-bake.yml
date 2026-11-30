@@ -1,0 +1,143 @@
+name: DRENOVAR PC — macOS archive with baked Metal shaders
+
+# Godot's shader baker compiles Metal libraries only on an Apple Silicon Mac (the Intel build of the
+# editor has no Metal driver). This workflow checks out the commit of an already published PC
+# release, imports the project and exports the macOS preset with baked shaders on a GitHub macOS
+# machine, replaces that release's DRENOVAR-macOS-Universal.zip (and its line in SHA256.txt), then
+# starts the new archive once from a clean folder (route «live»: launch, settlement, account window;
+# screen recording) and keeps that run's report, screenshots and recording on the branch
+# claude/pc-macos-qa-<tag>.
+#
+# Started by a push of godot/desktop-macos-bake-request.json on a PC branch:
+#   {"commit": "<full sha of the release>", "tag": "desktop-v…-pcN", "runner": "macos-15"}
+on:
+  push:
+    branches: ['claude/drenovar-windows-x64-build-*', 'claude/drenovar-pc-*']
+    paths: [godot/desktop-macos-bake-request.json]
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: 4.6.3
+
+jobs:
+  meta:
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.request.outputs.commit }}
+      tag: ${{ steps.request.outputs.tag }}
+      runner: ${{ steps.request.outputs.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: godot/desktop-macos-bake-request.json
+      - id: request
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          r = json.load(open("godot/desktop-macos-bake-request.json"))
+          print("commit=%s" % r["commit"])
+          print("tag=%s" % r["tag"])
+          print("runner=%s" % r.get("runner", "macos-15"))
+          PY
+
+  bake:
+    needs: meta
+    runs-on: ${{ needs.meta.outputs.runner }}
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.commit }}
+      - name: Install Godot (macOS editor) and the macOS export template
+        run: |
+          curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.universal.zip" -o "$RUNNER_TEMP/godot.zip"
+          ditto -x -k "$RUNNER_TEMP/godot.zip" "$RUNNER_TEMP/godot"
+          echo "GODOT_BIN=$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+          curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+          templates="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$templates"
+          unzip -q -j "$RUNNER_TEMP/templates.tpz" 'templates/macos.zip' 'templates/version.txt' -d "$templates"
+          rm "$RUNNER_TEMP/templates.tpz"
+          uname -m; system_profiler SPDisplaysDataType | head -12
+      - name: Generate the V6 native buildings and siege model
+        run: |
+          set -o pipefail
+          DRENOVAR_GODOT_BIN="$GODOT_BIN" python3 godot/art/buildings-v6/build_all.py --native-only --package-dir "$RUNNER_TEMP/v6-art" 2>&1 | grep -vE '^\[ *[0-9]+% \]' | tail -20
+      - name: Desktop texture policy (BC7 / ASTC 4x4 for 3D textures)
+        run: python3 godot/tools/desktop_texture_policy.py godot/project
+      - name: Import
+        working-directory: godot/project
+        run: |
+          set -o pipefail
+          "$GODOT_BIN" --headless --path . --editor --import 2>&1 | grep -vE '^\[ *[0-9]+% \]' | tail -20
+      - name: Export macOS with baked Metal shaders
+        working-directory: godot/project
+        run: |
+          python3 - <<'PY'
+          p = "export_presets.cfg"
+          s = open(p).read()
+          i = s.index("[preset.3.options]")
+          s = s[:i] + s[i:].replace("shader_baker/enabled=false", "shader_baker/enabled=true", 1)
+          open(p, "w").write(s)
+          PY
+          mkdir -p "$RUNNER_TEMP/out/macos"
+          "$GODOT_BIN" --path . --rendering-method forward_plus --rendering-driver metal --export-release "macOS" "$RUNNER_TEMP/out/macos/DRENOVAR.zip" > "$RUNNER_TEMP/export-macos.log" 2>&1 || true
+          tail -5 "$RUNNER_TEMP/export-macos.log"
+          grep -aq "DONE.*baking_shaders" "$RUNNER_TEMP/export-macos.log"
+          test -s "$RUNNER_TEMP/out/macos/DRENOVAR.zip"
+      - name: Pack and replace the release's macOS archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          python3 godot/tools/package_desktop.py "$RUNNER_TEMP/out" "$RUNNER_TEMP/dist" --version 0.6.0 --build 1032 --commit "${{ needs.meta.outputs.commit }}" --only macos
+          new=$(shasum -a 256 "$RUNNER_TEMP/dist/DRENOVAR-macOS-Universal.zip" | cut -d' ' -f1)
+          cd "$RUNNER_TEMP/dist"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256.txt --output SHA256-release.txt --clobber
+          python3 - "$new" <<'PY'
+          import sys
+          lines = open("SHA256-release.txt").read().splitlines()
+          out = [("%s  DRENOVAR-macOS-Universal.zip" % sys.argv[1]) if l.endswith("DRENOVAR-macOS-Universal.zip") else l for l in lines]
+          open("SHA256.txt", "w").write("\n".join(out) + "\n")
+          print("\n".join(out))
+          PY
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" DRENOVAR-macOS-Universal.zip SHA256.txt --clobber
+      - name: Launch the new archive from a clean folder (route live, recorded)
+        env:
+          QA_RECORD_FPS: '12'
+        run: |
+          command -v ffmpeg || brew install ffmpeg > /dev/null 2>&1 || echo "no ffmpeg (no recording)"
+          # The QA tool of the branch's newest commit (screen recording on macOS), the game of the release's.
+          curl -fL --retry 3 "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/godot/tools/pc_client_qa.py" -o "$RUNNER_TEMP/pc_client_qa.py"
+          python3 "$RUNNER_TEMP/pc_client_qa.py" --zip "$RUNNER_TEMP/dist/DRENOVAR-macOS-Universal.zip" --out "$RUNNER_TEMP/qa/out" \
+            --clean "$RUNNER_TEMP/qa/clean-folder" --routes live --record --jpeg --timeout 1800 || true
+      - name: Keep the run on a branch (report, screenshots, recording)
+        if: always()
+        run: |
+          branch="claude/pc-macos-qa-${{ needs.meta.outputs.tag }}"
+          dest="$RUNNER_TEMP/results"
+          git clone -q --depth 1 --no-checkout "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$dest"
+          cd "$dest"
+          git checkout -q --orphan "$branch"
+          git rm -rq --cached . > /dev/null 2>&1 || true
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          mkdir -p results
+          # Reports, screenshots and the recording only (no game logs).
+          python3 - "$RUNNER_TEMP/qa/out" "$dest/results" <<'PY' || true
+          import os, shutil, sys
+          src, dst = sys.argv[1], sys.argv[2]
+          for base, dirs, files in os.walk(src):
+              for name in files:
+                  path = os.path.join(base, name)
+                  if name.endswith((".json", ".jpg", ".mp4")) and os.path.getsize(path) < 90 << 20:
+                      target = os.path.join(dst, os.path.relpath(path, src))
+                      os.makedirs(os.path.dirname(target), exist_ok=True)
+                      shutil.copy(path, target)
+          PY
+          grep -a "baking_shaders" "$RUNNER_TEMP/export-macos.log" | tail -3 > results/bake.txt 2>/dev/null || true
+          git -c user.name="pc-macos-bake" -c user.email="pc-macos-bake@users.noreply.github.com" add -A
+          git -c user.name="pc-macos-bake" -c user.email="pc-macos-bake@users.noreply.github.com" commit -qm "macOS archive with baked Metal shaders: launch run (${{ needs.meta.outputs.tag }})" || true
+          git push -qf origin "$branch"

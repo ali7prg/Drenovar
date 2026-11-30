@@ -82,14 +82,15 @@ def start_recording(path):
     if not ffmpeg:
         return None
     system = platform.system()
+    fps = os.environ.get("QA_RECORD_FPS", "4")
     if system == "Windows":
-        source = ["-f", "gdigrab", "-framerate", "8", "-i", "desktop"]
+        source = ["-f", "gdigrab", "-framerate", fps, "-i", "desktop"]
     elif system == "Linux" and os.environ.get("DISPLAY"):
-        source = ["-f", "x11grab", "-framerate", "8", "-video_size", os.environ.get("QA_SCREEN", "1920x1080"), "-i", os.environ["DISPLAY"]]
+        source = ["-f", "x11grab", "-framerate", fps, "-video_size", os.environ.get("QA_SCREEN", "1920x1080"), "-i", os.environ["DISPLAY"]]
     else:
         return None
-    command = [ffmpeg, "-y", "-loglevel", "error"] + source + ["-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "ultrafast",
-                                                              "-crf", "30", "-pix_fmt", "yuv420p", path]
+    command = [ffmpeg, "-y", "-loglevel", "error"] + source + ["-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "veryfast",
+                                                              "-crf", "31", "-pix_fmt", "yuv420p", path]
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if system == "Windows" else 0
     return subprocess.Popen(command, stdin=subprocess.PIPE, creationflags=flags)
 
@@ -101,6 +102,19 @@ def stop_recording(process):
         process.communicate(b"q", timeout=30)
     except Exception:
         process.kill()
+
+
+def shrink_screenshots(out):
+    """PNG screenshots → 1280-wide JPEG (ffmpeg), so a results commit stays small."""
+    ffmpeg = shutil.which("ffmpeg")
+    for base, dirs, files in os.walk(out):
+        for name in files:
+            if not name.endswith(".png"):
+                continue
+            path = os.path.join(base, name)
+            if ffmpeg and subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", path, "-vf", "scale='min(1280,iw)':-2", "-q:v", "4",
+                                          path[:-4] + ".jpg"]).returncode == 0:
+                os.remove(path)
 
 
 def run_route(exe, route, args, out):
@@ -144,6 +158,7 @@ def main():
     parser.add_argument("--routes", default="full,restart,live")
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--timeout", type=int, default=5400)
+    parser.add_argument("--jpeg", action="store_true", help="convert screenshots to JPEG at the end")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
     clean = args.clean or os.path.join(os.path.dirname(os.path.abspath(args.out)), "clean-folder")
@@ -159,6 +174,8 @@ def main():
             results.append(run_route(exe, route, args, args.out))
         finally:
             stop_recording(recording)
+    if args.jpeg:
+        shrink_screenshots(args.out)
     summary = {"system": platform.platform(), "machine": platform.machine(), "zip": os.path.basename(args.zip), "results": results}
     json.dump(summary, open(os.path.join(args.out, "summary.json"), "w"), indent=2)
     print(json.dumps(summary, indent=2)[:6000])

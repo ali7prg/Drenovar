@@ -1,5 +1,5 @@
 {
-  "revision": "0",
-  "publish": false,
-  "note": "Pipeline check 2: shader baking, ETC2/ASTC kept for the macOS universal export."
+  "revision": "1",
+  "publish": true,
+  "note": "PC builds of 1032, revision 1: candidate for the acceptance runs on Windows, macOS and Linux."
 }

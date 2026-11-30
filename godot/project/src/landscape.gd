@@ -633,8 +633,8 @@ func apply_pads_to_ground(force := false) -> void:
 			continue
 		levelled.set_meta(PAD_SOURCE_META, source)
 		tile.mesh = levelled
-	if townsfolk != null and "terrain_tiles" in townsfolk:
-		townsfolk.terrain_tiles.clear()
+	if townsfolk != null and townsfolk.has_method("ground_changed"):
+		townsfolk.ground_changed()
 
 func level_tile(source: Mesh, xform: Transform3D) -> ArrayMesh:
 	if source.get_surface_count() < 1:

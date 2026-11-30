@@ -707,6 +707,20 @@ func set_arrow(target: Vector3, caption: String) -> void:
 	arrow_label = caption
 	arrow.queue_redraw()
 
+## Screen rectangles of the HUD the world's name plates and the guide arrow's caption keep off:
+## the game's medallions, the task row and its hint, the battle header (grown by 4 px).
+var hud_rects: Array[Rect2] = []
+
+func collect_hud_rects() -> void:
+	hud_rects.clear()
+	var parts: Array = []
+	for key in game.main.nav_buttons:
+		parts.append(game.main.nav_buttons[key])
+	parts.append_array([bar, hint, battle_header])
+	for part: Variant in parts:
+		if part is Control and is_instance_valid(part) and (part as Control).is_visible_in_tree():
+			hud_rects.append((part as Control).get_global_rect().grow(4.0))
+
 func draw_tags(camera: Camera3D) -> void:
 	# Name plates over revealed places (site, Iskra, landmarks, boss) — readable from the top camera.
 	var font: Font = Style.TITLE_FONT
@@ -737,6 +751,8 @@ func draw_tags(camera: Camera3D) -> void:
 			var step := 27.0 * float(attempt / 2 + 1)
 			box.position.y = origin_y + (step if attempt % 2 == 0 else -step)
 		var blocked: bool = box.position.y > view.y - 118.0 or (game.mech.is_open() and box.position.x < 490.0)
+		for rect in hud_rects:
+			blocked = blocked or rect.intersects(box)
 		if blocked:
 			continue
 		placed.append(box)
@@ -753,6 +769,7 @@ func draw_arrow() -> void:
 	if not is_instance_valid(stage) or not game.client.unlocked() or not game.city_active():
 		return
 	var camera: Camera3D = stage.camera
+	collect_hud_rects()
 	if game.actors != null and not game.intro.presenting():
 		draw_tags(camera)
 	if arrow_target == Vector3.INF or not bar.visible:
@@ -761,7 +778,14 @@ func draw_arrow() -> void:
 		return
 	var at := camera.unproject_position(arrow_target)
 	var view := get_viewport_rect().size
-	var margin := Rect2(Vector2(70, 110), view - Vector2(140, 230))
+	# The tip stays above the bottom HUD (the medallions, the task row and its hint), with room for
+	# its caption, which is drawn 48 px back from the tip (QA 1032-pc3: «Пункт приёма у поселения»
+	# ran across «Строить», «Армия» and «Отчёты» while the people were led home).
+	var floor_y := view.y - 120.0
+	for rect in hud_rects:
+		if rect.position.y > view.y * 0.5:
+			floor_y = minf(floor_y, rect.position.y - 34.0)
+	var margin := Rect2(Vector2(70, 110), Vector2(view.x - 140.0, maxf(80.0, floor_y - 110.0)))
 	if margin.has_point(at):
 		return
 	var center := view * 0.5

@@ -79,7 +79,14 @@ var boot_ms: Array[int] = []
 var started_ms := 0
 ## What the run covered (printed as QA_FOREST_E2E_REPORT).
 var report := {"tasks": {}, "guardian_victories": [], "cages": [], "escorts": [], "boss_phases_shown": [],
-	"boss_phase_events": [], "reloads": []}
+	"boss_phase_events": [], "boss_phases_announced": [], "reloads": []}
+
+## The boss phases the forest layer announced (a banner each); a reload makes a new layer, whose
+## first state may announce a phase reached while the game was closed.
+func collect_announcements() -> void:
+	if forest != null and is_instance_valid(forest):
+		report.boss_phases_announced.append_array(forest.announced_phases)
+		forest.announced_phases.clear()
 
 func on_adventure_events(events: Array) -> void:
 	for event in events:
@@ -102,23 +109,36 @@ func boot() -> void:
 		check(false, "forest game layer loaded lazily after the launch (reload %d)" % reloads)
 		finish()
 		return
+	# Listen from the moment the layer exists: an event that arrives while the world layer is still
+	# attaching (a boss phase reached during a slow boot, QA 1032-pc3) used to come before the test
+	# listened, and read as a missing notification.
+	forest.client.events_arrived.connect(on_adventure_events)
 	check(not ForestFlags.eager(), "lazy forest path (no --forest-eager)")
 	# The world layer (terrain, forest, fog, landmarks) attaches itself after the city.
 	while not forest.world_ready() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	check(forest.world_ready(), "forest world layer attached by itself after the city (reload %d)" % reloads)
-	forest.client.events_arrived.connect(on_adventure_events)
 	await frames(3)
 	while not forest.entered_session and Time.get_ticks_msec() < deadline:
 		await process_frame
 	await frames(3)
 	boot_ms.append(Time.get_ticks_msec() - started)
 
-func reload(reason: String) -> void:
+func reload(reason: String, closed_until := -INF) -> void:
 	reloads += 1
 	var before: Dictionary = forest.client.adv.duplicate(true)
+	var clock_now := float(forest.client.adv.get("serverTime", 0))
+	var endpoint: String = game.endpoint
+	collect_announcements()
 	game.queue_free()
 	await frames(2)
+	if closed_until > clock_now:
+		# The game stays closed while the server's time passes (a fight goes on without the player).
+		var clock := HTTPRequest.new()
+		root.add_child(clock)
+		clock.request(endpoint + "/test/clock?time=%d" % int(ceil(closed_until)), [], HTTPClient.METHOD_POST)
+		await clock.request_completed
+		clock.queue_free()
 	await boot()
 	if finished:
 		return
@@ -339,10 +359,28 @@ func run() -> void:
 					await check_boss_phases(fight, -INF, mid)
 				if site_id == "lf_site_01" or boss_fight:
 					await advance_to(mid)
-					await reload("mid-battle " + action)
+					# The boss reaches its last stand while the game is closed: the restored fight announces
+					# that phase once (QA 1032-pc3: sometimes no notification of the last phase).
+					var closed_until := -INF
+					if boss_fight:
+						for event in fight.get("timeline", []):
+							if String(event.get("type", "")) == "phase" and String(event.get("phase", "")) == "last_stand":
+								closed_until = float(fight.startedAt) + float(event.t) * 1000.0 + 400.0
+					await reload("mid-battle " + action, closed_until)
 					for i in 3:
 						forest.actors.tick(0.05)
-					check(forest.hud.battle_header.visible, "battle header restored mid-battle")
+					# The fixture's server clock runs on in real time while the scene boots again: on a slow
+					# machine (boots of 22 s, QA 1032-pc3) a guardian fight half over before the reload had
+					# ended by the check. The header shows while the restored fight is still running and is
+					# gone once the server has settled it.
+					var restored: Dictionary = forest.client.battle()
+					var left := float(fight.endsAt) - float(forest.client.adv.get("serverTime", 0))
+					note("%s restored with %.1f s of %.1f s left (outcome %s)" % [action, left / 1000.0,
+						(float(fight.endsAt) - float(fight.startedAt)) / 1000.0, String(restored.get("outcome", "none"))])
+					if not restored.is_empty() and String(restored.get("outcome", "pending")) == "pending":
+						check(forest.hud.battle_header.visible, "battle header restored mid-battle")
+					else:
+						check(not forest.hud.battle_header.visible, "battle header gone: the fight ended during the reload")
 				if boss_fight:
 					await check_boss_phases(fight, mid, float(fight.endsAt))
 					# The final boss model, loaded in the background like every forest actor.
@@ -381,7 +419,11 @@ func run() -> void:
 	check(report.guardian_victories.size() == 12, "12 guardian battles won: %d" % report.guardian_victories.size())
 	check(report.cages.size() == 12 and report.escorts.size() == 12, "12 cages opened, 12 escorts home: %d / %d" % [report.cages.size(), report.escorts.size()])
 	check(report.boss_phases_shown == ["hunt", "fury", "last_stand"], "boss shown in its three phases: " + str(report.boss_phases_shown))
-	check(report.boss_phase_events.has("fury") and report.boss_phase_events.has("last_stand"), "boss phase changes announced to the client: " + str(report.boss_phase_events))
+	check(report.boss_phase_events.has("fury") or report.boss_phases_announced.has("fury"), "boss phase changes reach the client: " + str(report.boss_phase_events))
+	# One banner per phase, also across the mid-fight reload (a phase reached while the scene loaded is
+	# announced when the fight is back, one announced before is not repeated).
+	collect_announcements()
+	check(report.boss_phases_announced == ["hunt", "fury", "last_stand"], "boss phases announced once each, in order: " + str(report.boss_phases_announced))
 	await reload("completed")
 	# Rewards: earned = claimed + pending; claim through the panel (warehouse fills, rest kept).
 	forest.panels.open_rewards()

@@ -314,7 +314,12 @@ func hold_key(keycode: Key, duration: float, shift := false) -> void:
 	if shift:
 		key_event(KEY_SHIFT, true)
 	key_event(keycode, true, shift)
-	await seconds(duration)
+	# At least 8 frames: a machine drawing a frame a second still sees the key held over several.
+	var until_ms := Time.get_ticks_msec() + int(duration * 1000.0)
+	var held_frames := 0
+	while Time.get_ticks_msec() < until_ms or held_frames < 8:
+		await get_tree().process_frame
+		held_frames += 1
 	key_event(keycode, false, shift)
 	if shift:
 		key_event(KEY_SHIFT, false)

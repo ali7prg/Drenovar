@@ -508,6 +508,9 @@ func run() -> void:
 		"buttons":
 			await ButtonAudit.new(self).run()
 		"live", "tour":
+			# A new device on the production server opens on the account window, which holds the
+			# camera (keys and wheel act on the map only with no window open): read it, close it.
+			await close_windows()
 			await camera_checks()
 			await account_checks()
 	await finish()

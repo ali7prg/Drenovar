@@ -3395,21 +3395,35 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 				var musters: Dictionary = cache.get("muster", {})
 				cache.muster = musters
 				if server_ms < start:
-					if not musters.has(key):
+					# The muster place is kept clear of solids from the start (QA 1032-pc3): the rear rows of a
+					# column leaving a large building stand inside its footprint, and solid_free pushed each
+					# rider out to the nearest edge every frame. From the start the place blended towards the
+					# lane through the footprint and the nearest edge flipped (east, then north): a knight
+					# jumped 3.3 m in one frame (98.7 m/s).
+					if not musters.has(key) or (not bool(musters[key][2]) and solid_ready):
 						var formed: Array = column_point(cache, 0.0, open_side, rear, heading, false)
-						musters[key] = [formed[0], float(formed[1])]
+						musters[key] = [solid_free(formed[0], float(formed[1]), bool(slot.get("mounted", false))), float(formed[1]), solid_ready]
 					place = musters[key][0]
 					row[1] = musters[key][1]
 				elif musters.has(key):
 					var blend_m := MUSTER_BLEND_M * unit_k
-					if travel < blend_m:
+					# A row whose place in the lane is still inside a footprint (the rear of a column that
+					# leaves a large building) keeps its muster offset and walks straight on until that
+					# place is clear, then closes up: the blend no longer cuts through the building, where
+					# the nearest free edge flipped from one side to the other (QA 1032-pc3: a knight
+					# jumped 1-3 m in one frame).
+					var muster: Array = musters[key]
+					if muster.size() < 4 and solid_ready:
+						muster.append(lane_clear_from(cache, open_side, rear, heading, bool(slot.get("mounted", false))))
+					var hold: float = float(muster[3]) if muster.size() > 3 else 0.0
+					if travel < hold + blend_m:
 						var lane_side := open_side
 						if cache.has("lane"):
 							lane_side *= MarchLanes.squeeze(cache.lane, -rear, float(cache.lane_half), float(cache.lane_body))
 						var formed: Array = column_point(cache, 0.0, lane_side, rear, heading, false)
-						var off: Vector3 = (musters[key][0] as Vector3) - (formed[0] as Vector3)
+						var off: Vector3 = (muster[0] as Vector3) - (formed[0] as Vector3)
 						off.y = 0.0
-						var u := travel / blend_m
+						var u := clampf((travel - hold) / blend_m, 0.0, 1.0)
 						place += off * (1.0 - u * u * (3.0 - 2.0 * u))
 						# Its own ground speed while it closes up: the column's, plus the way across.
 						var along := Vector3(sin(float(row[1])), 0.0, cos(float(row[1])))
@@ -4395,6 +4409,25 @@ func route_heading(cache: Dictionary, travel: float, fallback: float, window := 
 # approach from this same point at the halt (it used the creature's facing
 # instead, so at the start of a charge rear soldiers jumped up to ~6 m).
 const COLUMN_TURN_M := 2.5
+## Metres of march after which a row's place in the lane stands clear of solids (0: from the start).
+## The rear rows of a column leaving a large building have their lane places inside its footprint
+## for the first metres.
+func lane_clear_from(cache: Dictionary, open_side: float, rear: float, heading: float, mounted: bool) -> float:
+	var step := 0.25 * unit_k
+	var limit := MUSTER_BLEND_M * 3.0 * unit_k
+	var t := 0.0
+	while t <= limit:
+		var side := open_side
+		if cache.has("lane"):
+			side *= MarchLanes.squeeze(cache.lane, t - rear, float(cache.lane_half), float(cache.lane_body))
+		var row: Array = column_point(cache, t, side, rear, heading, false)
+		var at: Vector3 = row[0]
+		var free := solid_free(at, float(row[1]), mounted)
+		if Vector2(at.x, at.z).distance_to(Vector2(free.x, free.z)) < 0.02:
+			return t
+		t += step
+	return 0.0
+
 ## Metres of march (at unit scale 1) over which a soldier walks from its muster place into the column.
 const MUSTER_BLEND_M := 6.0
 

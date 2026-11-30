@@ -103,6 +103,18 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), false)
 
+## The overlay stands above every window (layer 90), and its text grows downwards: with a window
+## open its buttons sat over the window's own (QA 1032-pc3: «◀ ▶ Отчёт –» at 34 x 26 took the click
+## meant for the Crafts medallion of «Строительство»). While a window is open it steps aside; the log
+## keeps running.
+func _process(_delta: float) -> void:
+	var host := get_parent()
+	if panel == null or host == null or not "modal" in host or not is_instance_valid(host.modal):
+		return
+	var shown: bool = not host.modal.visible
+	if panel.visible != shown:
+		panel.visible = shown
+
 func now_ms() -> int:
 	return int((Time.get_ticks_usec() - started_usec) / 1000)
 

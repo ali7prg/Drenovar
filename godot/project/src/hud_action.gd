@@ -17,6 +17,9 @@ var emblem: Texture2D
 ## Count on the enamel badge ("" hides it); green for something ready (free builders).
 var badge := ""
 var badge_good := false
+## Not open yet (the Map below Town Hall III): a dimmed emblem and a small bronze padlock.
+## It still presses, so the player is told what opens it.
+var locked := false
 ## Profile medallion: the name and the line under it.
 var title := ""
 var subtitle := ""
@@ -48,6 +51,12 @@ func set_badge(text: String, good := false) -> void:
 	badge_good = good
 	queue_redraw()
 
+func set_locked(value: bool) -> void:
+	if value == locked:
+		return
+	locked = value
+	queue_redraw()
+
 func set_profile(name_text: String, line: String) -> void:
 	if name_text == title and line == subtitle:
 		return
@@ -71,13 +80,19 @@ func _draw() -> void:
 		Color(0.8, 0.76, 0.72) if pressed_now else Color.WHITE)
 	if emblem != null:
 		var side := d * (0.6 if profile else 0.62)
-		draw_texture_rect(emblem, Rect2(center - Vector2(side, side) * 0.5, Vector2(side, side)), false,
-			Color(0.85, 0.82, 0.78) if pressed_now else Color.WHITE)
+		var tint := Color(0.85, 0.82, 0.78) if pressed_now else Color.WHITE
+		if locked:
+			tint = Color(0.55, 0.52, 0.5)
+		draw_texture_rect(emblem, Rect2(center - Vector2(side, side) * 0.5, Vector2(side, side)), false, tint)
 	elif glyph != null:
 		var half := d * 0.42
 		draw_texture_rect(glyph, Rect2(center - Vector2(half, half), Vector2(half, half) * 2.0), false)
 	if highlighted and not pressed_now:
 		draw_arc(center, d * 0.5 - 1.0, 0, TAU, 64, Color("#ffe2a0"), 1.8, true)
+	if locked:
+		var at := center + Vector2(d * 0.3, d * 0.28)
+		draw_circle(at, d * 0.2, Color(0, 0, 0, 0.45), true, -1.0, true)
+		UiKit.KitPaint.lock(self, at, d * 0.3)
 	if profile:
 		draw_profile_text(center, d)
 	else:

@@ -45,6 +45,10 @@ var RESOURCE_NAMES := {"food":Lang.t("Еда"),"wood":Lang.t("Дерево"),"st
 ## and its quote, the action ring, the construction strip, the commands and the legacy flows
 ## all read this one constant. Raise it when the level-VI models ship.
 const MAX_OPEN_BUILDING_LEVEL := 5
+## The world map opens with a finished Town Hall III, like the Forest of the Lost (QA 1032-pc3:
+## the Map medallion took a Town Hall I or II settlement to the world). Every way in (the HUD
+## medallion, the menu tile, a march to follow, a key) goes through show_scene, which checks it.
+const WORLD_MAP_HALL := 3
 var SOON_LINE := Lang.t("Новые уровни зданий скоро появятся")
 const SCENE_REUSE_SECONDS := 40.0
 const SCENE_REUSE_HARD_LIMIT := 60.0
@@ -1033,6 +1037,7 @@ func refresh_hud_badges() -> void:
 		var use: Array = v6_panels.build.builder_use()
 		free = maxi(0, int(use[1]) - int(use[0]))
 	nav_buttons.build.set_badge(str(free) if free > 0 else "", true)
+	refresh_world_lock()
 	var name_text := str(state.get("city", {}).get("name", ""))
 	if name_text.is_empty():
 		name_text = str(state.get("nickname", Lang.t("Профиль")))
@@ -2542,6 +2547,9 @@ func refresh_hud() -> void:
 func show_scene(scene_name: String) -> void:
 	if scene_loading:
 		return
+	if scene_name == "world" and not world_map_open():
+		explain_world_lock()
+		return
 	if is_instance_valid(stage) and scene_name == map_name:
 		close_modal()
 		return
@@ -2599,6 +2607,19 @@ func show_scene(scene_name: String) -> void:
 	message.text = ""
 	refresh_hud()
 
+func world_map_open() -> bool:
+	return not state.has("city") or hall_level() >= WORLD_MAP_HALL
+
+## A Town Hall I or II settlement asking for the map: what it needs, where it stands.
+func explain_world_lock() -> void:
+	var have := clampi(hall_level(), 1, 11)
+	message.text = Lang.t("Карта мира откроется с ратушей III · сейчас ратуша %s") % V6Panels.ROMAN[have - 1]
+	refresh_world_lock()
+
+func refresh_world_lock() -> void:
+	if nav_buttons.has("world"):
+		nav_buttons.world.set_locked(not world_map_open())
+
 func memory_in_use_mb() -> float:
 	return (Performance.get_monitor(Performance.MEMORY_STATIC) + Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1048576.0
 
@@ -2649,7 +2670,7 @@ func maybe_prewarm_other_scene() -> void:
 	if smoke or not prewarm_name.is_empty() or scene_loading or not is_instance_valid(stage) or Time.get_ticks_msec() < prewarm_paused_until:
 		return
 	var other := "world" if map_name == "city" else "city"
-	if scene_cache.has(other) or not two_scenes_fit():
+	if scene_cache.has(other) or not two_scenes_fit() or (other == "world" and not world_map_open()):
 		return
 	if Time.get_ticks_msec() - maxi(last_interaction_msec, scene_switch_msec) < PREWARM_IDLE_MSEC or not prewarm_may_continue():
 		return
@@ -4449,6 +4470,10 @@ func compose_march(kind: String, id: String, title: String) -> void:
 	roster.add_child(tools)
 	var selected := {}
 	var selection_batch := {"active": false}
+	# «Очистить», «Все доступные», «−» and «+» are on only where a press changes the party (QA
+	# 1032-pc3: Clear stayed on at an empty party, «+» and All available at a full one). Filled in
+	# below; lambdas capture locals by value, so the refresh lives in a shared dictionary.
+	var party_ui := {"refresh": Callable(), "rows": []}
 	var summary := Label.new()
 	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4540,6 +4565,8 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		send.set_meta("route_ready", false)
 		stage.clear_route()
 		route_map.set_path([])
+		if party_ui.refresh.is_valid():
+			party_ui.refresh.call()
 		if total == 0:
 			timer.stop()
 			quote.text = Lang.t("Выберите воинов")
@@ -4556,9 +4583,25 @@ func compose_march(kind: String, id: String, title: String) -> void:
 	var heading := UiKit.label(tools, Lang.t("Доступные войска"), 20, UiKit.INK, UiKit.LABEL_FONT)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	UiKit.style_button(button(tools, Lang.t("Все доступные"), set_party.bind(true)), "secondary", 18)
+	var fill_all := button(tools, Lang.t("Все доступные"), set_party.bind(true))
+	UiKit.style_button(fill_all, "secondary", 18)
 	var clear_party := button(modal_footer, Lang.t("Очистить"), set_party.bind(false))
 	UiKit.style_button(clear_party, "tertiary", 18)
+	party_ui.refresh = func() -> void:
+		var locked: bool = submit.sending
+		var used := 0
+		for input: SpinBox in selected.values():
+			used += int(input.value)
+		var free := march_limit() - used
+		var room := false
+		for entry: Dictionary in party_ui.rows:
+			var input: SpinBox = entry.amount
+			var can_add: bool = input.value < input.max_value and free > 0
+			room = room or can_add
+			entry.less.disabled = locked or input.value <= input.min_value
+			entry.more.disabled = locked or not can_add
+		fill_all.disabled = locked or not room
+		clear_party.disabled = locked or used == 0
 	# Load the models of every troop type on hand while the party is chosen.
 	if is_instance_valid(stage):
 		stage.prewarm_troops(state.get("healthy", {}).keys())
@@ -4617,12 +4660,12 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		more.custom_minimum_size = Vector2(46, 46)
 		more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		selected[unit.id] = amount
-		# «−» at none and «+» at all available are greyed out (a click there would change nothing).
-		var limits := func(_value: float) -> void:
-			less.disabled = amount.value <= amount.min_value
-			more.disabled = amount.value >= amount.max_value
-		amount.value_changed.connect(limits)
-		limits.call(amount.value)
+		# «−» at none and «+» at all available, or with no free place left in the party, are greyed
+		# out (a click there would change nothing).
+		party_ui.rows.append({"amount": amount, "less": less, "more": more})
+		amount.value_changed.connect(func(_value: float) -> void:
+			if not selection_batch.active:
+				party_ui.refresh.call())
 		if true:
 			var slider := HSlider.new()
 			slider.max_value = amount.max_value
@@ -4653,6 +4696,8 @@ func compose_march(kind: String, id: String, title: String) -> void:
 			for control in slots.find_children("*", "Button", true, false): control.disabled = locked
 		for control in roster.find_children("*", "SpinBox", true, false): control.editable = not locked
 		for control in roster.find_children("*", "HSlider", true, false): control.editable = not locked
+		if not locked:
+			party_ui.refresh.call()
 	timer.timeout.connect(func():
 		if preview.units.is_empty() or generation != modal_generation or submit.sending:
 			return
@@ -4989,11 +5034,20 @@ func march_wall() -> Dictionary:
 		gates.append([int(walls.gates[k]), int(walls.gate_half(k))])
 	return {"cx": snappedf(walls.center.x, 0.01), "cz": snappedf(walls.center.y, 0.01), "radii": radii, "gates": gates}
 
+## «Все доступные» tops the party up to the march limit, keeping what is already chosen (from
+## an empty party: every troop type in order); «Очистить» sets every row to none.
 func fill_party(selected: Dictionary, all_available: bool) -> void:
-	var remaining := march_limit() if all_available else 0
+	if not all_available:
+		for input: SpinBox in selected.values():
+			input.value = 0
+		return
+	var remaining := march_limit()
 	for input: SpinBox in selected.values():
-		input.value = minf(input.max_value, remaining)
 		remaining -= int(input.value)
+	for input: SpinBox in selected.values():
+		var add := minf(input.max_value - input.value, maxf(0.0, remaining))
+		input.value += add
+		remaining -= int(add)
 
 func show_account() -> void:
 	if is_instance_valid(v6_panels):

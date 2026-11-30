@@ -756,8 +756,22 @@ func archive() -> void:
 		return
 	economy_view.archive()
 
+## One press, one code (QA 1032-pc3): an answer slower than 3.5 s used to bring in the network
+## pool's second try of the same request; the server made a second code for it and dropped the
+## first, which was the one shown (HTTP 409 on the other device). A timeout above the pool's 15 s
+## limit for second tries sends it once; the server's answer to a repeated Idempotency-Key is the
+## same code (pairing-replay-v1). A press while the code is on its way does not ask again.
+var pairing_in_flight := false
+
 func pairing_code() -> void:
-	var response: Dictionary = await ui.send_request("pair/create", {})
+	if pairing_in_flight:
+		return
+	pairing_in_flight = true
+	ui.message.text = Lang.t("Получаем код подключения…")
+	var response: Dictionary = await ui.send_request("pair/create", {}, true, 20.0)
+	pairing_in_flight = false
+	if ui.message.text == Lang.t("Получаем код подключения…"):
+		ui.message.text = ""
 	if response.has("error"):
 		ui.show_error(response)
 		return

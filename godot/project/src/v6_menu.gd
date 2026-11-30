@@ -184,7 +184,9 @@ func open() -> void:
 	map.name = "MenuMap"
 	if city:
 		tile(map, Lang.t("Центрировать город"), "kit_emb_aim", close_then(ui.center_city))
-		tile(map, Lang.t("Карта мира"), "kit_emb_map", close_then(ui.show_scene.bind("world")))
+		# Below Town Hall III the tile says when the map opens; pressing it explains (show_scene).
+		tile(map, Lang.t("Карта мира"), "kit_emb_map", close_then(ui.show_scene.bind("world")),
+			"" if ui.world_map_open() else Lang.t("с ратушей III"))
 	else:
 		tile(map, Lang.t("Показать весь мир"), "kit_emb_map", ui.show_world_overview)
 		tile(map, Lang.t("Общий мир"), "kit_emb_globe", ui.show_world_directory)
@@ -573,7 +575,10 @@ func pairing(response: Dictionary) -> void:
 	plate.code = code
 	plate.accessibility_name = Lang.t("Код подключения: ") + code
 	ui.modal_body.add_child(plate)
-	var ends := float(response.get("expiresAt", 0.0))
+	# The server's own deadline (`expires_at`, server clock ms) against the server clock: the window
+	# read `expiresAt`, never sent, and counted ten fresh minutes from the moment the answer arrived
+	# (QA 1032-pc3: 10:01 shown with 595.8 s left on the server).
+	var ends := float(response.get("expires_at", response.get("expiresAt", 0.0)))
 	if ends <= 0.0:
 		ends = float(ui.timer_now()) + 600000.0
 	var left := Label.new()
@@ -583,7 +588,6 @@ func pairing(response: Dictionary) -> void:
 	left.add_theme_font_size_override("font_size", 17)
 	left.add_theme_color_override("font_color", UiKit.BRONZE)
 	ui.modal_body.add_child(left)
-	ui.bind_countdown(left, Lang.t("Действует ещё"), ends)
 	var tip: Label = UiKit.label(ui.modal_body, Lang.t("В веб-версии откройте «Аккаунт» и введите код. Показывайте код только своему устройству."), 16, UiKit.INK_MUTED)
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ui.modal_footer.show()
@@ -597,6 +601,27 @@ func pairing(response: Dictionary) -> void:
 	copy.icon = UiKit.tex("kit_emb_copy")
 	copy.expand_icon = true
 	copy.add_theme_constant_override("icon_max_width", 26)
+	var renew: Button = styled(ui.button(ui.modal_footer, Lang.t("Получить новый код"), panels.pairing_code), "secondary", 18, 50)
+	renew.name = "RenewCode"
+	renew.custom_minimum_size.x = 240
+	renew.hide()
+	# At zero the code is shown as spent and the window offers a new one in place of «Скопировать».
+	var show_left := func() -> void:
+		var remaining := ends - float(ui.timer_now())
+		if remaining > 0.0:
+			left.text = "%s · %s" % [Lang.t("Действует ещё"), ui.clock_text(ceili(remaining / 1000.0))]
+			return
+		left.text = Lang.t("Код истёк · получите новый код")
+		left.add_theme_color_override("font_color", UiKit.INK)
+		plate.modulate = Color(1, 1, 1, 0.4)
+		copy.hide()
+		renew.show()
+	var clock := Timer.new()
+	clock.wait_time = 1.0
+	clock.autostart = true
+	left.add_child(clock)
+	clock.timeout.connect(show_left)
+	show_left.call()
 
 ## A question before an action: a medallion, the question, «Отмена» and the action.
 ## «Отмена» returns to the account (as the window it replaces did).

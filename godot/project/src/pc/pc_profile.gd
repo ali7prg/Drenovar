@@ -93,15 +93,26 @@ func apply_window_mode() -> void:
 		window.mode = Window.MODE_FULLSCREEN
 	else:
 		window.mode = Window.MODE_WINDOWED
-		var screen := window.current_screen
-		var usable := DisplayServer.screen_get_usable_rect(screen)
+		# The saved place may be on a second monitor (its coordinates can be negative): the screen
+		# that holds the window's top-left corner keeps it; a screen no longer connected, or a place
+		# off every screen, centres the window on the current one.
+		var at := windowed_position
+		var usable := DisplayServer.screen_get_usable_rect(window.current_screen)
+		var found := false
+		if at != Vector2i(-1, -1):
+			for screen in DisplayServer.get_screen_count():
+				var rect := DisplayServer.screen_get_usable_rect(screen)
+				if rect.grow(-40).has_point(at + Vector2i(40, 40)):
+					usable = rect
+					found = true
+					break
 		var size := Vector2i(mini(windowed_size.x, usable.size.x), mini(windowed_size.y, usable.size.y))
 		window.size = size
-		var at := windowed_position
-		if at.x < 0 or not Rect2i(usable).grow(-40).has_point(at + Vector2i(40, 40)):
+		if not found:
 			at = usable.position + (usable.size - size) / 2
 		window.position = at
 	applying_mode = false
+	placed_at = get_window().position
 	if ui.has_method("refresh_safe_area"):
 		ui.refresh_safe_area.call_deferred()
 
@@ -122,7 +133,41 @@ func remember_window() -> void:
 	if window.mode == Window.MODE_WINDOWED:
 		windowed_size = window.size
 		windowed_position = window.position
+		placed_at = window.position
 		save_settings.call_deferred()
+
+## A window moved without a resize (dragging its title bar) used to be forgotten: only the size
+## signal saved it (QA 1032-pc3: moved to (142, 81), reopened at (45, 50)). The move notification
+## saves it after the drag settles; a once-a-second look catches a system that sends none; closing
+## the game saves the last place at once.
+const MOVE_SETTLE := 0.4
+var placed_at := Vector2i(-1, -1)
+var move_settle := -1.0
+var move_poll := 0.0
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_POSITION_CHANGED:
+		move_settle = MOVE_SETTLE
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:
+		if is_inside_tree() and get_window().mode == Window.MODE_WINDOWED and not applying_mode:
+			windowed_size = get_window().size
+			windowed_position = get_window().position
+			save_settings()
+
+func watch_window_place(delta: float) -> void:
+	var window := get_window()
+	if window.mode != Window.MODE_WINDOWED or applying_mode:
+		move_settle = -1.0
+		return
+	move_poll += delta
+	if move_poll >= 1.0:
+		move_poll = 0.0
+		if window.position != placed_at:
+			move_settle = maxf(move_settle, 0.0)
+	if move_settle >= 0.0:
+		move_settle -= delta
+		if move_settle < 0.0 and window.position != placed_at:
+			remember_window()
 
 # ------------------------------------------------------------------ buttons under the mouse
 
@@ -193,11 +238,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		match event.keycode:
 			KEY_HOME:
-				if ui.map_name == "city":
-					ui.center_city()
-				else:
-					ui.show_world_overview()
+				# «Home — back to the settlement» (the README and the controls window): from the world map
+				# the town opens and its Town Hall is centred, as in the town itself (QA 1032-pc3: it showed
+				# the whole world instead).
 				get_viewport().set_input_as_handled()
+				home_to_settlement()
 		return
 	# Right or middle button: drag the map (the left button drags it too, in main.gd).
 	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
@@ -219,6 +264,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		drag_last = event.position
 		get_viewport().set_input_as_handled()
 
+func home_to_settlement() -> void:
+	if ui.map_name != "city":
+		await ui.show_scene("city")
+		if ui.map_name != "city":
+			return
+	ui.center_city()
+
 func held(keys: Array) -> bool:
 	for key: int in keys:
 		if Input.is_physical_key_pressed(key):
@@ -226,6 +278,8 @@ func held(keys: Array) -> bool:
 	return false
 
 func _process(delta: float) -> void:
+	if DisplayServer.get_name() != "headless":
+		watch_window_place(delta)
 	if not steering() or not get_window().has_focus():
 		return
 	var stage: Node = ui.stage

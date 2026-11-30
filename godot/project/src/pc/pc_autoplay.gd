@@ -594,7 +594,17 @@ func camera_pass() -> void:
 	end_segment()
 	await tap_key(KEY_HOME)
 	await seconds(1.5)
+	check(ui.map_name == "city", "Home keeps the settlement in view")
 	await shot("camera-home")
+	# Home on the world map: back to the settlement, its Town Hall centred (QA 1032-pc3).
+	if ui.world_map_open():
+		await ui.show_scene("world")
+		await seconds(0.5)
+		await tap_key(KEY_HOME)
+		var home_deadline := Time.get_ticks_msec() + 20000
+		while (ui.map_name != "city" or ui.scene_loading) and Time.get_ticks_msec() < home_deadline:
+			await get_tree().process_frame
+		check(ui.map_name == "city", "Home on the world map returns to the settlement")
 
 ## Window modes: F11 to a window, a resize (as a drag of the window's corner), Alt+Enter back to
 ## full screen. The canvas keeps 1366 units of width and grows in height; the HUD stays inside.

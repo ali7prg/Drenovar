@@ -1,0 +1,28 @@
+name: Windows desktop input and window persistence
+on:
+  push:
+    branches: [codex/windows-qa-1032-pc3-20261201]
+    paths: [.github/workflows/windows-pc3-input.yml]
+permissions:
+  contents: read
+jobs:
+  mouse-and-window:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: qa/windows-pc3
+          persist-credentials: false
+      - name: Send Windows mouse and keyboard input to the running EXE
+        run: python qa/windows-pc3/run_probe.py
+        env:
+          PYTHONIOENCODING: utf-8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-input-and-window
+          path: |
+            ${{ runner.temp }}/win-probe/*.json
+            ${{ runner.temp }}/win-probe/*.log
+          retention-days: 3

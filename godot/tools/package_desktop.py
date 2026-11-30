@@ -94,37 +94,43 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--build", required=True)
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--only", default="", help="pack one platform only: windows, linux or macos")
     args = parser.parse_args()
     os.makedirs(args.dist, exist_ok=True)
     made = []
 
-    windows = os.path.join(args.dist, "DRENOVAR-Windows-x64.zip")
-    with zipfile.ZipFile(windows, "w") as z:
-        add_file(z, os.path.join(args.export, "windows", "DRENOVAR.exe"), "DRENOVAR/DRENOVAR.exe", stat.S_IFREG | 0o755)
-        add_file(z, os.path.join(args.export, "windows", "DRENOVAR.pck"), "DRENOVAR/DRENOVAR.pck")
-        for extra in sorted(os.listdir(os.path.join(args.export, "windows"))):
-            if extra.lower().endswith(".dll"):
-                add_file(z, os.path.join(args.export, "windows", extra), "DRENOVAR/" + extra)
-        z.writestr(info("DRENOVAR/README.txt", stat.S_IFREG | 0o644), readme("Windows 10/11 (64-bit)", args).replace(b"\n", b"\r\n"))
-    made.append(windows)
+    wanted = lambda name: not args.only or args.only == name
 
-    linux = os.path.join(args.dist, "DRENOVAR-Linux-x64.zip")
-    with zipfile.ZipFile(linux, "w") as z:
-        add_file(z, os.path.join(args.export, "linux", "DRENOVAR.x86_64"), "DRENOVAR/DRENOVAR.x86_64", stat.S_IFREG | 0o755)
-        add_file(z, os.path.join(args.export, "linux", "DRENOVAR.pck"), "DRENOVAR/DRENOVAR.pck")
-        z.writestr(info("DRENOVAR/README.txt", stat.S_IFREG | 0o644), readme("Linux x86_64", args))
-    made.append(linux)
+    if wanted("windows"):
+        windows = os.path.join(args.dist, "DRENOVAR-Windows-x64.zip")
+        with zipfile.ZipFile(windows, "w") as z:
+            add_file(z, os.path.join(args.export, "windows", "DRENOVAR.exe"), "DRENOVAR/DRENOVAR.exe", stat.S_IFREG | 0o755)
+            add_file(z, os.path.join(args.export, "windows", "DRENOVAR.pck"), "DRENOVAR/DRENOVAR.pck")
+            for extra in sorted(os.listdir(os.path.join(args.export, "windows"))):
+                if extra.lower().endswith(".dll"):
+                    add_file(z, os.path.join(args.export, "windows", extra), "DRENOVAR/" + extra)
+            z.writestr(info("DRENOVAR/README.txt", stat.S_IFREG | 0o644), readme("Windows 10/11 (64-bit)", args).replace(b"\n", b"\r\n"))
+        made.append(windows)
 
-    mac = os.path.join(args.dist, "DRENOVAR-macOS-Universal.zip")
-    with zipfile.ZipFile(os.path.join(args.export, "macos", "DRENOVAR.zip")) as source, zipfile.ZipFile(mac, "w") as z:
-        names = source.namelist()
-        if not any(n.startswith("DRENOVAR.app/Contents/MacOS/") for n in names):
-            raise SystemExit("macOS export has no DRENOVAR.app/Contents/MacOS: " + ", ".join(names[:10]))
-        for entry in source.infolist():
-            z.writestr(entry, source.read(entry.filename))   # same name, mode, symlink flag and bytes
-        z.writestr(info("README.txt", stat.S_IFREG | 0o644),
-                   readme("macOS 11 or later (Apple Silicon and Intel)", args, "\n  Cmd+Ctrl+F         full screen on a Mac"))
-    made.append(mac)
+    if wanted("linux"):
+        linux = os.path.join(args.dist, "DRENOVAR-Linux-x64.zip")
+        with zipfile.ZipFile(linux, "w") as z:
+            add_file(z, os.path.join(args.export, "linux", "DRENOVAR.x86_64"), "DRENOVAR/DRENOVAR.x86_64", stat.S_IFREG | 0o755)
+            add_file(z, os.path.join(args.export, "linux", "DRENOVAR.pck"), "DRENOVAR/DRENOVAR.pck")
+            z.writestr(info("DRENOVAR/README.txt", stat.S_IFREG | 0o644), readme("Linux x86_64", args))
+        made.append(linux)
+
+    if wanted("macos"):
+        mac = os.path.join(args.dist, "DRENOVAR-macOS-Universal.zip")
+        with zipfile.ZipFile(os.path.join(args.export, "macos", "DRENOVAR.zip")) as source, zipfile.ZipFile(mac, "w") as z:
+            names = source.namelist()
+            if not any(n.startswith("DRENOVAR.app/Contents/MacOS/") for n in names):
+                raise SystemExit("macOS export has no DRENOVAR.app/Contents/MacOS: " + ", ".join(names[:10]))
+            for entry in source.infolist():
+                z.writestr(entry, source.read(entry.filename))   # same name, mode, symlink flag and bytes
+            z.writestr(info("README.txt", stat.S_IFREG | 0o644),
+                       readme("macOS 11 or later (Apple Silicon and Intel)", args, "\n  Cmd+Ctrl+F         full screen on a Mac"))
+        made.append(mac)
 
     with open(os.path.join(args.dist, "SHA256.txt"), "w") as out:
         for path in made:

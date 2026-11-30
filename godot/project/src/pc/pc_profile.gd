@@ -58,6 +58,11 @@ func _ready() -> void:
 	window.size_changed.connect(remember_window)
 	graphics = PcGraphics.new(ui)
 	add_child(graphics)
+	# Buttons: the pointing hand over them and the press-in under the mouse (the phone shows it under
+	# the finger, touch_scroll.gd); every button the game creates later gets the same.
+	get_tree().node_added.connect(mouse_ready)
+	for node in get_tree().root.find_children("*", "BaseButton", true, false):
+		mouse_ready(node)
 
 # ------------------------------------------------------------------ window
 
@@ -118,6 +123,51 @@ func remember_window() -> void:
 		windowed_size = window.size
 		windowed_position = window.position
 		save_settings.call_deferred()
+
+# ------------------------------------------------------------------ buttons under the mouse
+
+## The press-in of a button (UiKit.press_in: 96.5 %), released with the mouse button; a control
+## that animates its own scale at that moment keeps its animation.
+const PRESS_SCALE := Vector2(0.965, 0.965)
+
+func mouse_ready(node: Node) -> void:
+	if node is LineEdit and not node.has_meta("pc_mouse"):
+		# Enter in a text field presses the window's next button (the code → «Connect», the names →
+		# «Save names»), as a form on a computer does.
+		node.set_meta("pc_mouse", true)
+		(node as LineEdit).text_submitted.connect(submit_from.bind(node))
+		return
+	if not node is BaseButton or node.has_meta("pc_mouse"):
+		return
+	var button := node as BaseButton
+	button.set_meta("pc_mouse", true)
+	if button.mouse_default_cursor_shape == Control.CURSOR_ARROW:
+		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.button_down.connect(press_in.bind(button))
+	button.button_up.connect(press_out.bind(button))
+
+func submit_from(_text: String, field: LineEdit) -> void:
+	if not is_instance_valid(field) or not ui.modal.visible or not ui.modal.is_ancestor_of(field):
+		return
+	var after := false
+	for node in ui.modal.find_children("*", "Control", true, false):
+		if node == field:
+			after = true
+		elif after and node is BaseButton and (node as BaseButton).is_visible_in_tree() and not (node as BaseButton).disabled:
+			(node as BaseButton).pressed.emit()
+			return
+
+func press_in(button: BaseButton) -> void:
+	if is_instance_valid(button) and button.scale == Vector2.ONE and not button.disabled:
+		button.pivot_offset = button.size * 0.5
+		button.scale = PRESS_SCALE
+		button.set_meta("pc_pressed_in", true)
+
+func press_out(button: BaseButton) -> void:
+	if is_instance_valid(button) and button.has_meta("pc_pressed_in"):
+		button.remove_meta("pc_pressed_in")
+		if button.scale == PRESS_SCALE:
+			button.scale = Vector2.ONE
 
 # ------------------------------------------------------------------ keyboard and mouse
 

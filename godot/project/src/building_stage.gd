@@ -100,6 +100,26 @@ static func card_art(type: String) -> Texture2D:
 	arts[type] = texture
 	return texture
 
+## The card art when it is decoded already; otherwise its decoding starts on a worker thread (once)
+## and this returns null: the construction strip shows the card at once and its picture when ready
+## (v6_build.gd fill_art), instead of decoding every missing picture on the frame of the tap.
+static func card_art_if_ready(type: String) -> Texture2D:
+	if arts.has(type):
+		return arts[type]
+	var path := ART_DIR + type + ".webp"
+	if not ResourceLoader.exists(path):
+		return card_art(type)
+	match ResourceLoader.load_threaded_get_status(path):
+		ResourceLoader.THREAD_LOAD_LOADED:
+			return card_art(type)
+		ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return null
+	if ResourceLoader.has_cached(path):
+		return card_art(type)
+	if ResourceLoader.load_threaded_request(path, "Texture2D") != OK:
+		return card_art(type)
+	return null
+
 ## Decodes the card art on worker threads (after launch).
 static func warm_art(types: Array) -> void:
 	for type: String in types + ["tile"]:

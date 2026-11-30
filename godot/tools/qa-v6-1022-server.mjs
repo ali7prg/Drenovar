@@ -13,7 +13,7 @@
 // fixed synthetic device session to requests without one, so V6 device auth applies.
 //
 // QA controls (POST, JSON):
-//   /qa/requests            log of API requests (no secrets; receipts are hashed)
+//   /qa/requests            log of API requests (no secrets; receipts are hashed; handler ms, answer bytes)
 //   /qa/fault  {kind,count,mode}  next <count> commands of <kind> ('*' = any): mode 'drop'
 //                           (committed, then the connection is cut: a lost answer), '503'
 //                           (HTML 503 before the server sees it) or 'timeout' (no answer for 15 s)
@@ -115,11 +115,15 @@ createServer(async(req, res) => {
    if (early === 'drop') { req.socket.destroy(); return; }
    setTimeout(() => req.socket.destroy(), 15000); return;
   }
+  const handlerStarted = performance.now();
   const response = await handleV6Request(new Request(url, {
    method: req.method, headers,
    ...(!['GET','HEAD'].includes(req.method) ? {body} : {})
   }), db, {clock: () => Date.now() + offset, adventure, conditional});
   const data = Buffer.from(await response.arrayBuffer());
+  // Server-side time of the production handler (in memory SQLite instead of D1) and answer size.
+  record.ms = Math.round((performance.now() - handlerStarted) * 10) / 10;
+  record.bytes = data.length;
   if (response.ok && url.pathname.endsWith('/session/new') && response.status === 201) {
    const hall = Number(process.env.DRENOVAR_QA_HALL ?? 3);
    await mutatePlayer(p => {

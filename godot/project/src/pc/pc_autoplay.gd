@@ -11,12 +11,16 @@ extends Node
 ##   restart  the same realm after a restart: the settlement and the forest progress come back
 ##   live     the production server without an account: launch, account screen, camera, windows
 ##   tour     no server: launch, demo settlement, camera and windows only
+##   buttons  test realm: every window from the HUD, the buildings and the world map, every button
+##            in it clicked with the mouse (reach, press, answer time, server time, layout); see
+##            src/pc/pc_button_audit.gd
 ## Options: --autoplay-out=<dir> (report and screenshots; default user://autoplay),
 ##          --autoplay-fast (test realm only: the realm clock skips walking time, /test/clock),
 ##          --autoplay-quit (quit when done; exit code 0 = every check passed, 3 = failures).
 ## Report: <out>/autoplay-<route>.json (checks, steps, frame-time segments, hitches over 50 ms).
 
 const Lang = preload("res://src/i18n/loc.gd")
+const ButtonAudit = preload("res://src/pc/pc_button_audit.gd")
 
 var ui: Node
 var route := "full"
@@ -497,6 +501,8 @@ func run() -> void:
 			await restart_checks()
 		"compare":
 			await compare_shots()
+		"buttons":
+			await ButtonAudit.new(self).run()
 		"live", "tour":
 			await camera_checks()
 			await account_checks()

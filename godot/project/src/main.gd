@@ -2900,8 +2900,10 @@ func show_environment_catalog(category_index := 0) -> void:
 		item.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		item.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		item.expand_icon = true
+		# Two lines for a long name («Old massive tree») instead of «Old massiv…».
+		item.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		item.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		item.custom_minimum_size = Vector2(118, 94)
+		item.custom_minimum_size = Vector2(118, 112)
 		item.tooltip_text = entry.name
 	if generation == modal_generation:
 		button(modal_body, Lang.t("К общему миру"), show_world_directory)

@@ -313,7 +313,9 @@ func make_card(info: Dictionary) -> BuildCard:
 	card.type = type
 	card.title = str(info.row.get("name_ru", type))
 	card.blurb = Lang.t(BLURBS.get(type, ""))
-	card.art = BuildingStage.card_art(type)
+	card.art = BuildingStage.card_art_if_ready(type)
+	if card.art == null:
+		fill_art(card, type)
 	card.state = info.state
 	card.note = info.note
 	card.cost = info.cost
@@ -340,6 +342,15 @@ func make_card(info: Dictionary) -> BuildCard:
 	card.pressed.connect(card_tapped.bind(type))
 	card.refresh()
 	return card
+
+## A card whose picture was still decoding when it was made gets it as soon as it is ready.
+func fill_art(card: BuildCard, type: String) -> void:
+	var path := BuildingStage.ART_DIR + type + ".webp"
+	while is_instance_valid(card) and ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await ui.get_tree().process_frame
+	if is_instance_valid(card):
+		card.art = BuildingStage.card_art(type)
+		card.queue_redraw()
 
 func card_tapped(type: String) -> void:
 	if strip == null or not strip.tap_allowed():

@@ -96,6 +96,10 @@ func creature_portrait(encounter: Dictionary) -> Texture2D:
 
 # ------------------------------------------------------------------ creature
 
+static func species_of(encounter: Dictionary) -> String:
+	var spec: Variant = encounter.get("spec")
+	return str(encounter.get("species", spec.get("id", "") if spec is Dictionary else ""))
+
 func encounter(encounter: Dictionary) -> void:
 	var started := Time.get_ticks_usec()
 	var city_hunt: bool = ui.map_name == "city"
@@ -144,9 +148,12 @@ func encounter(encounter: Dictionary) -> void:
 	# One button per level: this creature for its own level, the nearest lair for the others. Since
 	# the world creatures (kornelom-world-v1: 12 oaks, 12 Velkors) a row of every lair (I II III I …)
 	# grew wider than the screen and pushed the docked window, «Gather a squad» with it, off its edge.
+	# World creatures carry their kind in spec.id (city creatures in "species"): a Velkor window
+	# lists Velkors, a Rootbreaker window Rootbreakers.
 	var by_level := {int(encounter.level): encounter}
+	var kind := species_of(encounter)
 	for other: Dictionary in encounters:
-		if other.get("species") == encounter.get("species") and not by_level.has(int(other.level)):
+		if species_of(other) == kind and not by_level.has(int(other.level)):
 			by_level[int(other.level)] = other
 	var levels := by_level.keys()
 	levels.sort()

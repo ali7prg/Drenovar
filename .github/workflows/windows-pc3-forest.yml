@@ -1,0 +1,85 @@
+name: Windows pc3 forest campaign and local-world controls
+on:
+  push:
+    branches: [codex/windows-qa-1032-pc3-20261201]
+    paths: [.github/workflows/windows-pc3-forest.yml]
+permissions:
+  contents: read
+jobs:
+  play:
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [campaign, buttons]
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      QA_ROUTE: ${{ matrix.route }}
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /forest_rescue/server/
+            /godot/project/qa_forest_e2e.gd
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Play against the public local forest realm
+        shell: python
+        run: |
+          import hashlib, json, os, pathlib, subprocess, time, urllib.request, zipfile
+          base=pathlib.Path(os.environ["RUNNER_TEMP"])/"pc3forest"
+          base.mkdir()
+          out=base/"evidence"
+          out.mkdir()
+          archive=base/"pc3.zip"
+          subprocess.run(["curl.exe","-fsSL","--retry","3","https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1032-pc3/DRENOVAR-Windows-x64.zip","-o",str(archive)],check=True)
+          with archive.open("rb") as f:
+              assert hashlib.file_digest(f,"sha256").hexdigest()=="7bb22821fb5ff043a443c84eabcf29224290f9b94a48a6fc607fab52fa2c7ab4"
+          with zipfile.ZipFile(archive) as z: z.extractall(base)
+          route=os.environ["QA_ROUTE"]
+          server_env={**os.environ,"DRENOVAR_FR_PORT":"8841","DRENOVAR_FR_DB":str(base/"realm.json")}
+          srv=subprocess.Popen(["node","forest_rescue/server/local-realm/server.mjs"],env=server_env,stdout=(out/"realm.log").open("w"),stderr=subprocess.STDOUT)
+          address="http://127.0.0.1:8841"
+          def post(path, body):
+              return json.loads(urllib.request.urlopen(urllib.request.Request(address+path,data=json.dumps(body).encode(),headers={"Content-Type":"application/json"}),timeout=5).read())
+          try:
+              for i in range(100):
+                  try:
+                      urllib.request.urlopen(address+"/health",timeout=2).close()
+                      break
+                  except OSError: time.sleep(.3)
+              if srv.poll() is not None: raise RuntimeError((out/"realm.log").read_text())
+              exe=base/"DRENOVAR/DRENOVAR.exe"
+              log=out/"godot.log"
+              cmd=[str(exe),"--headless","--resolution","1920x1080","--log-file",str(log)]
+              if route=="campaign":
+                  cmd+=["-s",str(pathlib.Path("godot/project/qa_forest_e2e.gd").resolve()),"--","--server="+address]
+              else:
+                  post("/api/session/new",{})
+                  post("/test/hall?level=3",{})
+                  post("/test/army",{"units":{"ENG-02":200,"ENG-03":200}})
+                  cmd+=["--","--autoplay=buttons","--server="+address,"--autoplay-out="+str(out),"--autoplay-fast","--autoplay-quit"]
+              result=subprocess.run(cmd,cwd=exe.parent,env={**os.environ,"DRENOVAR_LANGUAGE":"ru" if route=="campaign" else "en"},timeout=2050)
+              raw=log.read_text("utf-8",errors="replace")
+              print("WINDOWS_EXIT",result.returncode)
+              for line in raw.splitlines():
+                  if line.startswith(("QA_FOREST_E2E", "  FAIL", "AUTOPLAY_RESULT", "AUTOPLAY_CHECK FAIL","AUTOPLAY_LAYOUT")):
+                      print(line[:6400],flush=True)
+              if route=="buttons" and (out/"autoplay-buttons.json").exists():
+                  report=json.loads((out/"autoplay-buttons.json").read_text("utf-8"))
+                  print("BUTTON_SUMMARY",json.dumps(report.get("buttons_summary",{})))
+                  print("BUTTON_ISSUES",json.dumps([x for x in report.get("buttons",[]) if x.get("result") not in ("ok","skipped","disabled")])[:14000])
+              raise SystemExit(result.returncode)
+          finally:
+              srv.terminate()
+              srv.wait(timeout=10)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-forest-${{ matrix.route }}
+          path: ${{ runner.temp }}/pc3forest/evidence
+          retention-days: 3

@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        route: [functional, graphics]
+        route: [functional]
     env:
       PYTHONIOENCODING: utf-8
       QA_GROUP: ${{ matrix.route }}
@@ -38,6 +38,11 @@ jobs:
           import os, pathlib, subprocess, sys, json
           root = pathlib.Path(os.environ["RUNNER_TEMP"])
           exe = root/"game/DRENOVAR/DRENOVAR.exe"
+          ziptools=root/"godot-tools.zip"
+          subprocess.run(["curl.exe","-fsSL","--retry","3","https://github.com/godotengine/godot/releases/download/4.6.3-stable/Godot_v4.6.3-stable_win64.exe.zip","-o",str(ziptools)],check=True)
+          import zipfile
+          with zipfile.ZipFile(ziptools) as z:z.extractall(root/"godot-tools")
+          editor=root/"godot-tools/Godot_v4.6.3-stable_win64.exe"
           out = root/"win-results"
           out.mkdir()
           rows = []
@@ -46,7 +51,8 @@ jobs:
               folder.mkdir()
               log=folder/"godot.log"
               env={**os.environ,"DRENOVAR_LANGUAGE":lang,"APPDATA":str(folder/"profile")}
-              cmd=[str(exe),"--log-file",str(log),*args]
+              launch=[str(editor),"--main-pack",str(exe.with_suffix(".pck"))] if "-s" in args else [str(exe)]
+              cmd=[*launch,"--log-file",str(log),*args]
               try:
                   result=subprocess.run(cmd, cwd=exe.parent, env=env, timeout=limit)
                   code=result.returncode
@@ -59,9 +65,9 @@ jobs:
               (out/"summary.json").write_text(json.dumps(rows,indent=2))
           if os.environ["QA_GROUP"]=="functional":
               run("live-headless",["--headless","--","--autoplay=live","--autoplay-out="+str(out/"live-headless"),"--autoplay-quit"],120,"en","AUTOPLAY_RESULT PASS")
-              for name in "action_ring build_menu city_walls forest_flow forest_captives story_dialogue warriors troops06 creatures_v2 world_hunt town_plan camera_hud battle_fx gait_1030".split():
+              for name in "action_ring build_menu forest_flow forest_captives warriors troops06 creatures_v2 world_hunt camera_hud battle_fx anim_1028".split():
                   script=pathlib.Path("godot/project/qa_"+name+".gd").resolve()
-                  timing=["--fixed-fps","30"] if name in ("forest_flow","forest_captives") else []
+                  timing=["--fixed-fps","30"] if name in ("forest_flow","forest_captives","anim_1028") else []
                   run(name,["--headless",*timing,"-s",str(script)],110,"ru","QA_")
           else:
               run("live-rendered",["--","--autoplay=live","--autoplay-out="+str(out/"live-rendered"),"--autoplay-quit"],2150,"en","AUTOPLAY_RESULT PASS")

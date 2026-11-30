@@ -142,8 +142,10 @@ def run_route(exe, route, args, out):
             shutil.copy(os.path.join(logs, name), os.path.join(route_out, name))
     report_path = os.path.join(route_out, "autoplay-%s.json" % route)
     report = json.load(open(report_path)) if os.path.exists(report_path) else {}
-    print("ROUTE %s exit=%s seconds=%s checks=%d failures=%d" % (route, code, seconds, len(report.get("checks", [])),
-                                                                 len(report.get("failures", []))), flush=True)
+    print("ROUTE %s exit=%s seconds=%s checks=%d failures=%d finished=%s" % (route, code, seconds, len(report.get("checks", [])),
+                                                                 len(report.get("failures", [])), report.get("finished", True)), flush=True)
+    if not report.get("finished", True):
+        print("  (stopped before its end; the checks above are the ones it reached)", flush=True)
     for failure in report.get("failures", []):
         print("  FAIL", failure, flush=True)
     if report.get("buttons_summary"):
@@ -165,6 +167,7 @@ def run_route(exe, route, args, out):
     if platform_info:
         print("  PLATFORM", {k: platform_info.get(k) for k in ("os", "os_version", "cpu", "cpu_threads", "memory_mb", "gpu", "gpu_vendor", "renderer", "driver", "window", "screen")}, flush=True)
     return {"route": route, "exit": code, "seconds": seconds, "passed": code == 0 and report.get("passed", False),
+            "finished": report.get("finished", True), "checks": len(report.get("checks", [])),
             "failures": report.get("failures", []), "segments": report.get("segments", {}), "platform": report.get("platform", {})}
 
 

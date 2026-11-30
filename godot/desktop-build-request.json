@@ -1,5 +1,5 @@
 {
-  "revision": "2",
+  "revision": "3",
   "publish": true,
-  "note": "PC builds of 1032, revision 2: macOS export with baked Metal shaders (macOS job), autopilot fixes."
+  "note": "PC builds of 1032, revision 3: every window and button checked with the mouse (crawler), fixes it found, city rebuild after a building moves spread over frames, street plan on a worker thread."
 }

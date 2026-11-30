@@ -648,25 +648,28 @@ func audit_layout(win: Dictionary, label := "") -> void:
 			elif not frame.encloses(rect):
 				problem(title, c, "outside the window %s, window %s" % [str(rect), str(frame)])
 		if textual:
-			texts.append(c)
+			texts.append([c, rect.intersection(clip) if clip.size != Vector2.ZERO else rect])
 			var size: int = c.get_theme_font_size("font_size")
 			smallest = mini(smallest, size)
 			if size < SMALL_FONT:
 				problem(title, c, "small text (%d)" % size)
 			if cut_short(c, text):
 				problem(title, c, "caption cut short")
+	# Overlaps of what is visible: a row half scrolled out of its list is cut at the list's edge.
 	for i in texts.size():
 		for j in range(i + 1, texts.size()):
-			var a: Control = texts[i]
-			var b: Control = texts[j]
+			var a: Control = texts[i][0]
+			var b: Control = texts[j][0]
+			var ra: Rect2 = texts[i][1]
+			var rb: Rect2 = texts[j][1]
 			if a.is_ancestor_of(b) or b.is_ancestor_of(a):
 				continue
-			var overlap := a.get_global_rect().intersection(b.get_global_rect())
-			var smaller := minf(a.get_global_rect().get_area(), b.get_global_rect().get_area())
+			var overlap := ra.intersection(rb)
+			var smaller := minf(ra.get_area(), rb.get_area())
 			# A caption beside a button: the button's rect also holds its picture and padding, so only
 			# a caption mostly inside it counts.
 			if (a is Label) != (b is Label):
-				smaller = (a if a is Label else b).get_global_rect().get_area() * 1.4
+				smaller = (ra if a is Label else rb).get_area() * 1.4
 			if smaller > 0.0 and overlap.get_area() > 0.35 * smaller:
 				problem(title, a, "overlaps «%s»" % label_text(b))
 	if not ap.headless():

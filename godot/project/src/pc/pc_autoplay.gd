@@ -195,6 +195,9 @@ func check(ok: bool, text: String) -> bool:
 	print("AUTOPLAY_CHECK %s %s" % ["PASS" if ok else "FAIL", text])
 	if not ok:
 		report.failures.append(text)
+	# The report is on disk after every check: a run stopped by its time limit (a slow software
+	# renderer) still tells how far it got.
+	save_report()
 	return ok
 
 func headless() -> bool:
@@ -215,7 +218,8 @@ func shot(label: String) -> void:
 func save_report() -> void:
 	report["all_frames"] = frame_stats(all_frames)
 	report["seconds"] = snappedf((Time.get_ticks_usec() - started_usec) / 1e6, 0.01)
-	report["passed"] = report.failures.is_empty()
+	report["passed"] = report.failures.is_empty() and finished
+	report["finished"] = finished
 	var file := FileAccess.open(out_dir.path_join("autoplay-%s.json" % route), FileAccess.WRITE)
 	if file != null:
 		file.store_string(JSON.stringify(report, "  "))
@@ -511,6 +515,7 @@ func run() -> void:
 func finish() -> void:
 	if not segment.is_empty():
 		end_segment()
+	finished = true
 	save_report()
 	note("done: %d checks, %d failures" % [report.checks.size(), report.failures.size()])
 	print("AUTOPLAY_RESULT %s %d/%d" % ["PASS" if report.failures.is_empty() else "FAIL", report.checks.size() - report.failures.size(), report.checks.size()])

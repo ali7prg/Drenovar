@@ -140,10 +140,18 @@ func encounter(encounter: Dictionary) -> void:
 	details.add_child(tiers)
 	var tier_caption: Label = UiKit.label(tiers, Lang.t("Уровень"), 16, UiKit.INK_MUTED, UiKit.LABEL_FONT, false)
 	tier_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var encounters: Array = ui.state.get("encounters", []) if city_hunt else ui.state.world.encounters
+	var encounters: Array = ui.state.get("encounters", []) if city_hunt else nearest_first(ui.state.world.encounters)
+	# One button per level: this creature for its own level, the nearest lair for the others. Since
+	# the world creatures (kornelom-world-v1: 12 oaks, 12 Velkors) a row of every lair (I II III I …)
+	# grew wider than the screen and pushed the docked window, «Gather a squad» with it, off its edge.
+	var by_level := {int(encounter.level): encounter}
 	for other: Dictionary in encounters:
-		if other.get("species") != encounter.get("species"):
-			continue
+		if other.get("species") == encounter.get("species") and not by_level.has(int(other.level)):
+			by_level[int(other.level)] = other
+	var levels := by_level.keys()
+	levels.sort()
+	for level_key: int in levels:
+		var other: Dictionary = by_level[level_key]
 		var tier: Button = ui.button(tiers, roman(int(other.level)), ui.inspect_current_encounter.bind(other.id))
 		tier.accessibility_name = ui.encounter_title(other)
 		styled(tier, "primary" if other.id == encounter.id else "tertiary", 44)

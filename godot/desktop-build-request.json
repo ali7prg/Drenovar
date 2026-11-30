@@ -1,5 +1,5 @@
 {
   "revision": "0",
   "publish": false,
-  "note": "Pipeline check of the PC builds (no release)."
+  "note": "Pipeline check 2: shader baking, ETC2/ASTC kept for the macOS universal export."
 }

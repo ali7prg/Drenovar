@@ -7,9 +7,9 @@ export pipeline (.github/workflows/desktop-builds.yml) runs this script on its o
 before the import, so the committed files and the iOS pack stay as they are:
 
   * every VRAM-compressed 3D texture (compress/mode=2, the directories of texture_import_policy.py)
-    gets compress/high_quality=true: BPTC (BC7, 8 bits per texel) instead of DXT (4-8 bits), at the
-    original resolution, mipmaps kept;
-  * the project imports only the desktop formats (import_etc2_astc=false), which halves the import.
+    gets compress/high_quality=true: BPTC (BC7, 8 bits per texel) on Windows, Linux and Intel Macs
+    instead of DXT (4-8 bits), ASTC 4x4 on Apple Silicon, at the original resolution, mipmaps kept.
+    (The macOS universal export needs the ETC2/ASTC import too, so both formats are imported.)
 
 Usage: python3 desktop_texture_policy.py <godot/project> [--check]
 """
@@ -38,11 +38,6 @@ def apply(project, check=False):
             changed += 1
             if not check:
                 open(path, "w").write(new)
-    settings = os.path.join(project, "project.godot")
-    text = open(settings).read()
-    new = text.replace("textures/vram_compression/import_etc2_astc=true", "textures/vram_compression/import_etc2_astc=false")
-    if not check and new != text:
-        open(settings, "w").write(new)
     print("DESKTOP_TEXTURES bc7=%d%s" % (changed, " (check only)" if check else ""))
     return 0
 

@@ -69,20 +69,37 @@ jobs:
           ls -la "$templates"
       - name: Generate the V6 native buildings and siege model
         run: DRENOVAR_GODOT_BIN="$GODOT_BIN" python3 godot/art/buildings-v6/build_all.py --native-only --package-dir "$RUNNER_TEMP/v6-art"
-      - name: Desktop texture policy (BC7 for 3D textures, desktop formats only)
+      - name: Desktop texture policy (BC7 / ASTC 4x4 for 3D textures)
         run: |
           python3 godot/tools/texture_import_policy.py godot/project --check
           python3 godot/tools/desktop_texture_policy.py godot/project
       - name: Import
         working-directory: godot/project
         run: timeout 7000 "$GODOT_BIN" --headless --path . --editor --import 2>&1 | grep -vE '^\[ *[0-9]+% \]' | tail -40
+      - name: Display and Vulkan for the shader baker (Mesa lavapipe)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb mesa-vulkan-drivers libvulkan1
       - name: Export Windows, macOS and Linux
         working-directory: godot/project
         run: |
           out="$RUNNER_TEMP/out"
           mkdir -p "$out/windows" "$out/linux" "$out/macos"
-          "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" "$out/windows/DRENOVAR.exe" 2>&1 | tail -20
-          "$GODOT_BIN" --headless --path . --export-release "Linux" "$out/linux/DRENOVAR.x86_64" 2>&1 | tail -20
+          # Windows and Linux: shaders baked into the pack (SPIR-V for Vulkan), so a material's first
+          # appearance (a creature, a hit effect) compiles nothing at run time. The baker needs the
+          # editor running Forward+ on a Vulkan device: Xvfb + lavapipe. Unbaked export as fallback.
+          bake() {
+            if timeout 3000 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT_BIN" --path . --rendering-method forward_plus --rendering-driver vulkan \
+                --export-release "$1" "$2" > "$RUNNER_TEMP/export-$3.log" 2>&1 && test -s "$2" && grep -aq "DONE.*baking_shaders" "$RUNNER_TEMP/export-$3.log"; then
+              echo "$1: shaders baked"
+              return 0
+            fi
+            echo "::warning::$1: the shader-baking export failed; exporting without baked shaders"
+            tail -30 "$RUNNER_TEMP/export-$3.log"
+            return 1
+          }
+          bake "Windows Desktop" "$out/windows/DRENOVAR.exe" windows || "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" "$out/windows/DRENOVAR.exe" 2>&1 | tail -5
+          bake "Linux" "$out/linux/DRENOVAR.x86_64" linux || "$GODOT_BIN" --headless --path . --export-release "Linux" "$out/linux/DRENOVAR.x86_64" 2>&1 | tail -5
           "$GODOT_BIN" --headless --path . --export-release "macOS" "$out/macos/DRENOVAR.zip" 2>&1 | tail -20
           test -s "$out/windows/DRENOVAR.exe" && test -s "$out/windows/DRENOVAR.pck"
           test -s "$out/linux/DRENOVAR.x86_64" && test -s "$out/linux/DRENOVAR.pck"

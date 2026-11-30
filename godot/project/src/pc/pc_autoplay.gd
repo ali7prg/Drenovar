@@ -353,9 +353,22 @@ func click_control(control: Control) -> bool:
 				break
 			var down := rect.get_center().y > view.get_center().y or rect.get_center().x > view.get_center().x
 			await wheel(view.get_center(), not down, 1)
-	# Windows settle (scale/fade) before a click.
+	# Windows settle (scale, fade, slide-in) before a click: the button must stand still on screen.
 	if ui.modal != null and ui.modal.visible:
 		await until(func(): return ui.modal.scale.is_equal_approx(Vector2.ONE), 2.0)
+	var view := get_viewport().get_visible_rect()
+	var last := Vector2.INF
+	var still := 0
+	var settle_deadline := Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < settle_deadline and is_instance_valid(control):
+		var now_at := control.get_global_transform_with_canvas() * (control.size * 0.5)
+		still = still + 1 if now_at.distance_to(last) < 0.5 and view.has_point(now_at) else 0
+		last = now_at
+		if still >= 3:
+			break
+		await frames(1)
+	if not is_instance_valid(control):
+		return false
 	var at := control.get_global_transform_with_canvas() * (control.size * 0.5)
 	await move_to(at)
 	var under: Control = get_viewport().gui_get_hovered_control()
@@ -418,7 +431,10 @@ func realm_post(path: String, body: Variant = null) -> Dictionary:
 func skip_to(server_ms: float) -> void:
 	if not fast or not ui.loopback:
 		return
+	# Never beside a command of the game: wait for its own requests first (as qa_forest_e2e does).
+	await until(func(): return not ui.busy and (forest() == null or (not forest().acting and not forest().client.in_flight)), 60.0)
 	await realm_post("/test/clock?time=%d" % int(ceil(server_ms)))
+	await until(func(): return not ui.busy, 60.0)
 	var response: Dictionary = await ui.request("state")
 	if response.has("city"):
 		ui.accept(response)
@@ -564,6 +580,17 @@ func window_checks() -> void:
 	await seconds(2.5)
 	check(window.mode == Window.MODE_FULLSCREEN, "Alt+Enter returns to full screen")
 	await shot("fullscreen-again")
+
+## Reads and closes whatever window is open (a battle report, a reward), with Esc like a player.
+func close_windows() -> void:
+	for i in 4:
+		if not ui.modal.visible and not ui.dimmer.visible:
+			return
+		note("window «%s» open — read and closed (Esc)" % ui.modal_title.text)
+		await seconds(1.0)
+		await shot("window-%s" % ui.modal_title.text.validate_filename().left(24))
+		await tap_key(KEY_ESCAPE)
+		await until(func(): return not ui.modal.visible, 4.0)
 
 func marker_of(kinds: Array, types: Array) -> Dictionary:
 	for marker in ui.stage.place_markers:
@@ -713,6 +740,13 @@ func forest_route() -> void:
 	while guard < 60:
 		guard += 1
 		await until(func(): return not game.acting and not game.client.in_flight, 30.0)
+		# A window over the forest (the battle report, a reward) is read and closed first.
+		if ui.modal.visible:
+			note("forest: window «%s» — read and closed (Esc)" % ui.modal_title.text)
+			await seconds(1.5)
+			await shot("forest-window")
+			await tap_key(KEY_ESCAPE)
+			await until(func(): return not ui.modal.visible, 5.0)
 		var step: Dictionary = game.guide()
 		var signature := JSON.stringify([step.get("action", ""), step.get("fields", {}), step.get("panel", ""), game.client.revision()])
 		stuck = stuck + 1 if signature == last_signature else 0
@@ -739,7 +773,7 @@ func forest_route() -> void:
 			continue
 		var panel := String(step.get("panel", ""))
 		if panel == "squad":
-			await click_named("ContinueButton")
+			await click_control(forest().hud.continue_button)
 			if await until(func(): return named("SquadAll") != null, 10.0):
 				await form_squad()
 			else:
@@ -759,8 +793,15 @@ func forest_route() -> void:
 		else:
 			note("forest: %s %s" % [action, str(step.get("fields", {}))])
 		var revision: int = game.client.revision()
-		await click_named("ContinueButton")
+		var sent_before: int = game.client.sent_log.size()
+		await click_control(forest().hud.continue_button)
 		await until(func(): return game.client.revision() != revision or game.client.squad().get("move") is Dictionary, 30.0)
+		if game.client.sent_log.size() == sent_before:
+			note("forest: «Continue» sent nothing (acting %s, in_flight %s, main busy %s, enabled %s, button disabled %s, battle %s)" % [
+				game.acting, game.client.in_flight, ui.busy, step.get("enabled", false), game.hud.continue_button.disabled,
+				str(game.client.battle().get("outcome", "-"))])
+			var same: Array = get_tree().root.find_children("ContinueButton", "Control", true, false)
+			note("forest: %d nodes named ContinueButton (%s); the HUD's is %s" % [same.size(), ", ".join(same.map(func(n): return str(n.get_path()) + ("" if n.is_visible_in_tree() else " (hidden)"))), game.hud.continue_button.get_path()])
 		if action == "move":
 			check(game.client.squad().get("move") is Dictionary or String(game.client.squad().get("node", "")) == String(step.fields.get("targetId", "")), "the squad takes the move order")
 		if action == "attempt_task" and task_id == "escort_home":
@@ -770,6 +811,9 @@ func forest_route() -> void:
 		if action == "engage_guardian":
 			var started := await until(func(): return not game.client.battle().is_empty(), 30.0)
 			check(started, "the attack starts a battle")
+			if started:
+				await forest_fight(game.client.battle())
+				battles += 1
 	report["forest_battles"] = battles
 
 func forest_fight(fight: Dictionary) -> void:
@@ -789,7 +833,7 @@ func forest_fight(fight: Dictionary) -> void:
 	await shot("forest-battle-%s-hits" % species)
 	if ends > 0.0:
 		await skip_to(ends - 2000.0)
-	var done := await until(func(): return String(game.client.battle().get("outcome", "pending")) != "pending" or game.client.battle().is_empty(), 900.0)
+	var done := await until(func(): return String(game.client.battle().get("outcome", "pending")) != "pending" or game.client.battle().is_empty() or ui.modal.visible, 900.0)
 	end_segment()
 	check(done, "the fight with %s ends" % species)
 	report["forest_fight"] = {"species": species, "outcome": String(game.client.battle().get("outcome", "done"))}
@@ -799,7 +843,7 @@ func forest_fight(fight: Dictionary) -> void:
 func forest_mechanism(site_id: String) -> void:
 	var game := forest()
 	note("forest: the seal of %s" % site_id)
-	await click_named("ContinueButton")
+	await click_control(forest().hud.continue_button)
 	if not await until(func(): return named("MechanismPanel") != null, 15.0):
 		check(false, "mechanism window opens for " + site_id)
 		return
@@ -916,6 +960,7 @@ func world_route() -> void:
 	await shot("world-after-battle")
 	# Back home: the army returns; the HUD's map button goes back to the settlement.
 	note("world: back to the settlement")
+	await close_windows()
 	await click_control(ui.nav_buttons.city)
 	await until(func(): return ui.map_name == "city" and not ui.scene_loading, 600.0)
 	check(ui.map_name == "city", "back to the settlement from the map")

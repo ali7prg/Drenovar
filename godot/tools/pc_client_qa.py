@@ -9,7 +9,7 @@ files), and lets its autopilot (src/pc/pc_autoplay.gd) play the routes:
   live     the production server without an account: launch, account window, camera
   buttons  test realm: every window and every button clicked with the mouse  (needs --server)
 Each run writes autoplay-<route>.json and screenshots; the game's own log (godot.log) is copied.
-Optionally records the screen with ffmpeg (Windows: gdigrab, Linux: x11grab).
+Optionally records the screen with ffmpeg (Windows: gdigrab, Linux: x11grab, macOS: avfoundation).
 
 Usage:
   python3 pc_client_qa.py --zip DRENOVAR-Windows-x64.zip --out qa-out [--server http://127.0.0.1:8801]
@@ -88,6 +88,9 @@ def start_recording(path):
         source = ["-f", "gdigrab", "-framerate", fps, "-i", "desktop"]
     elif system == "Linux" and os.environ.get("DISPLAY"):
         source = ["-f", "x11grab", "-framerate", fps, "-video_size", os.environ.get("QA_SCREEN", "1920x1080"), "-i", os.environ["DISPLAY"]]
+    elif system == "Darwin":
+        # The main display through AVFoundation (a CI Mac's session allows screen capture).
+        source = ["-f", "avfoundation", "-capture_cursor", "1", "-framerate", fps, "-i", os.environ.get("QA_MAC_SCREEN", "Capture screen 0:none")]
     else:
         return None
     command = [ffmpeg, "-y", "-loglevel", "error"] + source + ["-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "veryfast",

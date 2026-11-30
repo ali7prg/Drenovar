@@ -63,6 +63,10 @@ lights_and_shadows/directional_shadow/soft_shadow_filter_quality.drenovar_pc=4
 lights_and_shadows/positional_shadow/soft_shadow_filter_quality.drenovar_pc=3
 mesh_lod/lod_change/threshold_pixels.drenovar_pc=0.5
 
+[threading]
+
+worker_pool/max_threads.drenovar_pc=8
+
 [shader_globals]
 
 battle_focus={

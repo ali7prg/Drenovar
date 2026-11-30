@@ -2087,7 +2087,7 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 		if corpse:
 			fight_positions[id] = p
 			fight_cores[id] = float(plan.get("clear", 0.0))
-		if not close_enough or (map_name == "world" and camera_zoom > 132.0):
+		if not close_enough or (map_name == "world" and camera_zoom > troop_zoom_limit()):
 			continue
 		# World map: a creature is about as tall as the trees there (WORLD_CREATURE_SCALE),
 		# so the crowns around it fade like those beside a marching column; it stays in
@@ -3222,7 +3222,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			var goal := float(plan.stop) if hunt and not returning else total
 			update_march_line(id, cache, travel, goal)
 			lines[id] = true
-		if map_name == "world" and camera_zoom > 132.0:
+		if map_name == "world" and camera_zoom > troop_zoom_limit():
 			cache.in_view = false
 			continue
 		# Whole formation (and a hunt's battle places), not the anchor point alone.
@@ -4522,6 +4522,11 @@ func present_training(state: Dictionary, server_ms: float) -> void:
 	for actor in training.get_children():
 		if not retained.has(String(actor.name)):
 			actor.queue_free()
+
+## World map: armies and creatures are drawn up to this camera distance (132 on the phone; a PC
+## keeps them in sight further out, PcGraphics.detail_reach).
+static func troop_zoom_limit() -> float:
+	return 132.0 * (1.0 + (PcGraphics.detail_reach - 1.0) * 0.6)
 
 func update_camera(delta: float, snap := false) -> void:
 	if not snap and camera_target == target and camera_zoom == zoom and camera_yaw == world_yaw:

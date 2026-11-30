@@ -1,0 +1,146 @@
+name: Windows pc3 operating system input
+on:
+  push:
+    branches: [codex/windows-qa-1032-pc3-20261201]
+    paths: [.github/workflows/windows-pc3-win32-events.yml]
+permissions:
+  contents: read
+jobs:
+  win32:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - name: Exercise OS input in the original game scene without drawing frames
+        shell: pwsh
+        run: |
+          @'
+          extends SceneTree
+          var ui: Node
+          var dir := ""
+          func _initialize() -> void:
+              root.disable_3d = true
+              RenderingServer.render_loop_enabled = false
+              dir = OS.get_environment("QA_PROBE")
+              run.call_deferred()
+          
+          func run() -> void:
+              ui = load("res://main.tscn").instantiate()
+              ui.endpoint = "http://127.0.0.1:9"
+              root.add_child(ui)
+              var deadline := Time.get_ticks_msec()+90000
+              while (not ui.launch_done or not is_instance_valid(ui.stage) or ui.scene_loading) and Time.get_ticks_msec()<deadline:
+                  await process_frame
+              ui.close_modal()
+              if OS.get_environment("QA_PHASE") == "restore":
+                  print("PROBE_RESTORED ",root.position," size=",root.size," mode=",root.mode)
+                  quit()
+                  return
+              ui.pc_profile.set_fullscreen(false)
+              for i in 5: await process_frame
+              root.size=Vector2i(1024,600)
+              for i in 8: await process_frame
+              report("ready")
+              var prev := ""
+              while true:
+                  await process_frame
+                  var cmd := FileAccess.get_file_as_string(dir+"/cmd").strip_edges() if FileAccess.file_exists(dir+"/cmd") else ""
+                  if cmd == prev: continue
+                  prev=cmd
+                  if cmd=="world":
+                      ui.show_scene("world")
+                      while ui.scene_loading: await process_frame
+                      ui.close_modal()
+                      ui.stage.zoom=76.0
+                  for i in 5: await process_frame
+                  report(cmd)
+          
+          func report(id: String) -> void:
+              var cfg:=ConfigFile.new()
+              cfg.load("user://pc_display.cfg")
+              var d={"point":id,"map":ui.map_name,"zoom":ui.stage.zoom,"target_x":ui.stage.target.x,"target_z":ui.stage.target.z,"modal":ui.modal.visible,"window":str(root.position),"size":str(root.size),"saved":str(cfg.get_value("window","position",Vector2i(-1,-1))),"focus":root.has_focus()}
+              var f:=FileAccess.open(dir+"/"+id+".json",FileAccess.WRITE)
+              f.store_string(JSON.stringify(d))
+              print("PROBE ",JSON.stringify(d))
+          
+          '@ | Set-Content fast.gd -Encoding utf8NoBOM
+          @'
+          import ctypes as ct
+          from ctypes import wintypes as wt
+          import hashlib, json, os, pathlib, subprocess, time, zipfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'win-probe'
+          root.mkdir()
+          archive=root/'windows.zip'
+          subprocess.run(['curl.exe','-fsSL','--retry','3','https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1032-pc3/DRENOVAR-Windows-x64.zip','-o',str(archive)],check=True)
+          with archive.open('rb') as f: assert hashlib.file_digest(f,'sha256').hexdigest()=='7bb22821fb5ff043a443c84eabcf29224290f9b94a48a6fc607fab52fa2c7ab4'
+          with zipfile.ZipFile(archive) as z: z.extractall(root)
+          u=ct.windll.user32
+          u.SetProcessDPIAware()
+          editor=root/'editor.zip'
+          subprocess.run(['curl.exe','-fsSL','--retry','3','https://github.com/godotengine/godot/releases/download/4.6.3-stable/Godot_v4.6.3-stable_win64.exe.zip','-o',str(editor)],check=True)
+          with zipfile.ZipFile(editor) as z: z.extractall(root)
+          exe=root/'Godot_v4.6.3-stable_win64.exe'
+          script=pathlib.Path('fast.gd').resolve()
+          env={**os.environ,'DRENOVAR_PC':'1','QA_PROBE':str(root),'APPDATA':str(root/'profile')}
+          (root/'profile').mkdir()
+          def start(phase):
+              return subprocess.Popen([str(exe),'--main-pack',str(root/'DRENOVAR/DRENOVAR.pck'),'--audio-driver','Dummy','--log-file',str(root/(phase+'.log')),'-s',str(script)],env={**env,'QA_PHASE':phase},cwd=exe.parent)
+          def state(tag):
+              if tag!='ready': (root/'cmd').write_text(tag)
+              f=root/(tag+'.json')
+              end=time.monotonic()+105
+              while time.monotonic()<end:
+                  if f.is_file() and f.stat().st_size:
+                      d=json.loads(f.read_text('utf8'))
+                      print('PROBE_STATE',json.dumps(d),flush=True)
+                      return d
+                  time.sleep(.15)
+              raise TimeoutError(tag)
+          p=start('input')
+          try:
+              state('ready')
+              handles=[]
+              @ct.WINFUNCTYPE(wt.BOOL,wt.HWND,wt.LPARAM)
+              def collect(h,_):
+                  pid=wt.DWORD()
+                  u.GetWindowThreadProcessId(h,ct.byref(pid))
+                  if pid.value==p.pid and u.IsWindowVisible(h): handles.append(h)
+                  return True
+              u.EnumWindows(collect,0)
+              h=handles[0];u.SetForegroundWindow(h)
+              rect=wt.RECT();u.GetClientRect(h,ct.byref(rect))
+              pt=wt.POINT(rect.right//2,rect.bottom//2);u.ClientToScreen(h,ct.byref(pt))
+              u.SetCursorPos(pt.x,pt.y); time.sleep(.4)
+              before=state('before')
+              for i in range(3):
+                  u.mouse_event(0x0800,0,0,120,0);time.sleep(.18)
+              wheel=state('wheel')
+              u.mouse_event(0x8,0,0,0,0)
+              for i in range(1,13):
+                  u.SetCursorPos(pt.x-i*7,pt.y+i*2);time.sleep(.09)
+              u.mouse_event(0x10,0,0,0,0)
+              state('drag')
+              world=state('world')
+              u.keybd_event(0x24,0,0,0);time.sleep(.12);u.keybd_event(0x24,0,2,0)
+              state('home')
+              r=wt.RECT();u.GetWindowRect(h,ct.byref(r));u.SetWindowPos(h,0,r.left+46,r.top+23,0,0,0x0001|0x0004)
+              time.sleep(.5)
+              state('moved')
+              u.PostMessageW(h,0x10,0,0);p.wait(timeout=40)
+          finally:
+              if p.poll() is None: p.kill()
+          q=start('restore')
+          try:q.wait(timeout=100)
+          finally:
+              if q.poll() is None:q.kill()
+          print((root/'restore.log').read_text('utf8',errors='replace')[-3000:])
+          
+          '@ | Set-Content input_test.py -Encoding utf8NoBOM
+          python -X utf8 input_test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: operating-system-input
+          path: |
+            ${{ runner.temp }}/win-probe/*.json
+            ${{ runner.temp }}/win-probe/*.log
+          retention-days: 3

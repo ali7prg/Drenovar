@@ -893,14 +893,18 @@ func forest_fight(fight: Dictionary) -> void:
 	note("forest: battle with %s" % species)
 	begin_segment("forest_battle" if not report.segments.has("forest_battle") else "forest_battle_2")
 	var ends := float(fight.get("endsAt", fight.get("battleEndsAt", 0)))
-	await seconds(3.0)
+	# The fight lasts seconds of server time: shots from its first frames on (a slow machine draws
+	# only a few frames of it).
+	await frames(1)
 	await shot("forest-battle-%s" % species)
+	await seconds(1.5)
+	await shot("forest-battle-%s-b" % species)
 	var visible_units := 0
 	var actors_root: Node = game.actors_root()
 	if actors_root != null:
 		visible_units = actors_root.find_children("*", "Node3D", true, false).filter(func(n): return n.is_visible_in_tree()).size()
 	check(visible_units > 0, "squad and creature models stay in the scene during the fight (%d nodes)" % visible_units)
-	await seconds(6.0)
+	await seconds(2.5)
 	await shot("forest-battle-%s-hits" % species)
 	if ends > 0.0:
 		await skip_to(ends - 2000.0)
@@ -1037,11 +1041,13 @@ func world_route() -> void:
 	await until(func(): return ui.server_time() >= float(army.get("arrivesAt", 0)), 900.0)
 	end_segment()
 	begin_segment("world_battle")
-	await seconds(3.0)
+	await frames(1)
 	await shot("world-battle-%s" % species)
 	var fresh: Array = ui.state.world.armies.filter(func(a): return a.get("target") == target.id)
 	var ends := float(fresh[0].get("battleEndsAt", 0)) if not fresh.is_empty() else 0.0
-	await seconds(6.0)
+	await seconds(2.5)
+	await shot("world-battle-%s-b" % species)
+	await seconds(2.5)
 	await shot("world-battle-%s-hits" % species)
 	if ends > 0.0:
 		var left: float = (ends - float(ui.server_time())) / 1000.0
@@ -1159,6 +1165,9 @@ func ui_scan(label: String, step := 40.0) -> int:
 		return 0
 	var view := get_viewport()
 	var was_transparent := view.transparent_bg
+	var overlays := world_overlays()
+	for c: Control in overlays:
+		c.visible = false
 	view.transparent_bg = true
 	view.disable_3d = true
 	await frames(2)
@@ -1166,6 +1175,9 @@ func ui_scan(label: String, step := 40.0) -> int:
 	var image := view.get_texture().get_image()
 	view.disable_3d = false
 	view.transparent_bg = was_transparent
+	for c: Control in overlays:
+		if is_instance_valid(c):
+			c.visible = true
 	if image == null:
 		return 0
 	var scale := Vector2(image.get_size()) / view.get_visible_rect().size
@@ -1179,7 +1191,7 @@ func ui_scan(label: String, step := 40.0) -> int:
 			if image.get_pixelv(pixel.clamp(Vector2i.ZERO, image.get_size() - Vector2i.ONE)).a > 0.6:
 				tested += 1
 				hover_now(Vector2(x, y))
-				if reaches_world(Vector2(x, y)) and not world_overlay_at(Vector2(x, y)):
+				if reaches_world(Vector2(x, y)):
 					leaks.append([int(x), int(y), describe_at(Vector2(x, y))])
 			x += step
 		y += step
@@ -1197,17 +1209,20 @@ func hover_now(canvas: Vector2) -> void:
 	mouse = at
 	get_viewport().push_input(event, false)
 
-## Overlays anchored to the world (the building name plates): a click on them is meant to reach
-## the building under them, so they are not counted as interface.
+## Overlays anchored to the world (the building name plates, the forest's name tags of places and
+## the target arrow): a click on them is meant to reach the building or place under them. They are
+## hidden while the interface pixels are captured, so they never count as interface.
 const WORLD_OVERLAYS := ["res://src/building_plates.gd"]
+const WORLD_OVERLAY_NAMES := ["TargetArrow"]
 
-func world_overlay_at(at: Vector2) -> bool:
+func world_overlays() -> Array:
+	var found: Array = []
 	for node in get_tree().root.find_children("*", "Control", true, false):
 		var c := node as Control
 		var script: Script = c.get_script()
-		if script != null and script.resource_path in WORLD_OVERLAYS and c.is_visible_in_tree() and c.get_global_rect().has_point(at):
-			return true
-	return false
+		if c.visible and ((script != null and script.resource_path in WORLD_OVERLAYS) or String(c.name) in WORLD_OVERLAY_NAMES):
+			found.append(c)
+	return found
 
 ## Would a press at `at` reach main.gd's _unhandled_input and act on the map?
 func reaches_world(at: Vector2) -> bool:

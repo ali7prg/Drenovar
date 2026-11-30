@@ -1,0 +1,39 @@
+name: Windows pc3 rendered paw contacts
+on:
+  push:
+    branches: [codex/windows-qa-1032-pc3-20261201]
+    paths: [.github/workflows/windows-pc3-mesh-evidence.yml]
+permissions:
+  contents: read
+jobs:
+  gait:
+    runs-on: windows-2022
+    timeout-minutes: 16
+    steps:
+      - name: Test released meshes and record the game models
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          mkdir "$env:RUNNER_TEMP/evidence"
+          cd "$env:RUNNER_TEMP"
+          curl.exe -fsSL --retry 3 https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1032-pc3/DRENOVAR-Windows-x64.zip -o game.zip
+          if ((Get-FileHash game.zip -Algorithm SHA256).Hash -ne '7bb22821fb5ff043a443c84eabcf29224290f9b94a48a6fc607fab52fa2c7ab4') { throw 'Archive hash mismatch' }
+          tar -xf game.zip
+          curl.exe -fsSL --retry 3 https://github.com/godotengine/godot/releases/download/4.6.3-stable/Godot_v4.6.3-stable_win64.exe.zip -o engine.zip
+          tar -xf engine.zip
+          curl.exe -fsSL --retry 3 https://raw.githubusercontent.com/ali7prg/Drenovar/8193db22873e42d2230c6acddba45713619ed38f/godot/project/qa_gait_1030.gd -o measure.gd
+          $s=Get-Content measure.gd -Raw
+          $anchor=[char]9+[char]9+[char]9+[char]9+'for mi in meshes.size():'
+          $s=$s.Replace($anchor,("`t`t`t`tif i == 3:`n`t`t`t`t`troot.get_texture().get_image().save_png(OS.get_environment(`"QA_SHOTS`").path_join(sp + `"-`" + variant + `".png`"))`n"+$anchor))
+          Set-Content measure.gd $s -Encoding utf8NoBOM
+          $env:QA_SHOTS="$env:RUNNER_TEMP/evidence"
+          $proc=Start-Process .\Godot_v4.6.3-stable_win64.exe -ArgumentList @('--resolution','640x360','--audio-driver','Dummy','--main-pack',"$env:RUNNER_TEMP/DRENOVAR/DRENOVAR.pck",'-s',"$env:RUNNER_TEMP/measure.gd",'--log-file',"$env:RUNNER_TEMP/evidence/godot.log",'--','--only=mesh') -PassThru
+          if (-not $proc.WaitForExit(650000)) { $proc.Kill(); throw 'Rendered test timed out' }
+          Select-String -Path "$env:RUNNER_TEMP/evidence/godot.log" -Pattern 'FAIL|checks=|Using Device'
+          if ($proc.ExitCode -notin 0,1) { throw "Runner error $($proc.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-rendered-contact-evidence
+          path: ${{ runner.temp }}/evidence
+          retention-days: 3

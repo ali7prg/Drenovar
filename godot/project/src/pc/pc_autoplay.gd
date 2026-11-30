@@ -104,8 +104,31 @@ func _process(_delta: float) -> void:
 			segment_render_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(rid))
 			if ms >= 50.0:
 				report.hitches.append({"t": snappedf((now - started_usec) / 1e6, 0.01), "segment": segment, "ms": snappedf(ms, 0.1),
-					"after": last_note, "objects": Performance.get_monitor(Performance.OBJECT_COUNT)})
+					"after": last_note, "objects": Performance.get_monitor(Performance.OBJECT_COUNT), "context": context()})
+				print("AUTOPLAY_HITCH %.2f %.1f ms %s | %s" % [(now - started_usec) / 1e6, ms, segment, report.hitches[-1].context])
 	last_frame_usec = now
+
+## What the game was doing on a long frame: loading stages and the probes main.gd recorded.
+func context() -> String:
+	var parts: Array = []
+	if ui.scene_loading:
+		parts.append("scene loading")
+	if ui.forest_game_loading:
+		parts.append("forest game layer loading")
+	if is_instance_valid(ui.stage):
+		var attach := str(ui.stage.get("forest_attach_state"))
+		var world: Variant = ui.stage.get("forest_world")
+		if world is Node and is_instance_valid(world):
+			parts.append("forest %s/%s" % [attach, str(world.get("setup_stage"))])
+		elif not attach.is_empty():
+			parts.append("forest " + attach)
+	if ui.modal.visible:
+		parts.append("window " + ui.modal_title.text)
+	var probes: Dictionary = ui.get("probe_last_frame") if ui.get("probe_last_frame") is Dictionary else {}
+	for label: String in probes:
+		if float(probes[label]) >= 3.0:
+			parts.append("%s %.1f ms" % [label, float(probes[label])])
+	return ", ".join(parts)
 
 func begin_segment(label: String) -> void:
 	if not segment.is_empty():

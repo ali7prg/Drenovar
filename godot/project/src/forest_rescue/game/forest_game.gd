@@ -438,8 +438,10 @@ func locked_reason() -> String:
 
 # ------------------------------------------------------------------ frame loop
 func _process(delta: float) -> void:
+	var probe_t := Time.get_ticks_usec()
 	track_stage()
 	maybe_attach_world()
+	main.probe_add("forest_attach_step", probe_t)
 	var active := city_active()
 	hud.visible = active and not story_presenting()
 	mech.visible = active and mech.is_open()
@@ -449,7 +451,9 @@ func _process(delta: float) -> void:
 	update_locked_dwell()
 	update_visibility()
 	if world_ready():
+		probe_t = Time.get_ticks_usec()
 		actors.tick(delta)
+		main.probe_add("forest_actors", probe_t)
 	hud.tick(delta)
 	intro.tick(delta)
 	mech.tick(delta)

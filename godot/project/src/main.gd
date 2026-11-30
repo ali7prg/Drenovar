@@ -317,6 +317,16 @@ var pc_profile: Node = null
 # PC: when the keyboard, the wheel or the right/middle button last moved the camera (msec).
 var pc_camera_input_msec := -100000
 
+# PC acceptance runs (--autoplay): main-thread milliseconds of the named steps of the last frame,
+# read by the autopilot's hitch log (src/pc/pc_autoplay.gd); empty and unused otherwise.
+var probe_frame: Dictionary = {}
+var probe_last_frame: Dictionary = {}
+var probing := not PcAutoplay.requested().is_empty()
+
+func probe_add(label: String, started_usec: int) -> void:
+	if probing:
+		probe_frame[label] = float(probe_frame.get(label, 0.0)) + (Time.get_ticks_usec() - started_usec) / 1000.0
+
 ## The player is moving the camera right now (a finger, a drag, or on a PC the keys or the
 ## wheel within the last 0.25 s): scripted camera moves (the forest intro) yield to it.
 func user_moved_camera() -> bool:
@@ -433,11 +443,19 @@ func _ready() -> void:
 	launch.finish()
 	launch_done = true
 	apply_frame_pacing()
+	var probe_t := Time.get_ticks_usec()
 	warm_panel_textures()
+	probe_add("warm_panel_textures", probe_t)
+	probe_t = Time.get_ticks_usec()
 	# Unit portraits (cards, queues, army) decode on worker threads now, not on first use.
 	UnitStage.warm_portraits(data.get("unitModels", {}).keys() + ["SIEGE-RAM-01"])
+	probe_add("warm_portraits", probe_t)
+	probe_t = Time.get_ticks_usec()
 	warm_windows()
+	probe_add("warm_windows", probe_t)
+	probe_t = Time.get_ticks_usec()
 	maybe_start_forest_game() # FOREST_RESCUE hook: only after the city is interactive
+	probe_add("start_forest_game", probe_t)
 	if restoring_session and not showing_cached_state:
 		message.text = Lang.t("Подключаемся к поселению…")
 	if endpoint == LIVE_SERVER and (not v6_panels.enabled() or not login_proof.is_empty()) and not smoke:
@@ -5531,12 +5549,18 @@ func ensure_forest_game() -> Node:
 	if ForestFlags.enabled():
 		ForestFlags.prefetch(ForestFlags.WORLD_LAYER, get_tree())
 	await ForestFlags.load_staged(ForestFlags.GAME_LAYER, get_tree(), Callable(), "game")
+	var probe_t := Time.get_ticks_usec()
 	var layer: Node = load(ForestFlags.GAME_LAYER_SCRIPT).new()
 	add_child(layer)
+	probe_add("forest_layer_new", probe_t)
+	probe_t = Time.get_ticks_usec()
 	layer.setup(self)
+	probe_add("forest_layer_setup", probe_t)
 	forest_game = layer
 	forest_game_loading = false
+	probe_t = Time.get_ticks_usec()
 	layer.on_state(state)
+	probe_add("forest_layer_first_state", probe_t)
 	forest_game_ready.emit()
 	return forest_game
 
@@ -5922,6 +5946,11 @@ func add_reward_chip(parent: Container, name: String, amount: int, icon := "") -
 	value.add_theme_font_override("font", UiKit.LABEL_FONT)
 
 func accept(response: Dictionary) -> void:
+	var probe_t := Time.get_ticks_usec()
+	_accept(response)
+	probe_add("accept_state", probe_t)
+
+func _accept(response: Dictionary) -> void:
 	if not loopback and response.has("city") and response.get("economy_version", "") != "DRENOVAR-V6-C1.0":
 		show_error({"error":Lang.t("Сервер не поддерживает эту тестовую версию V6. Прогресс не изменён.")})
 		return
@@ -6967,6 +6996,9 @@ func apply_not_modified(response: Dictionary, sent_tag: String, tag_serial: int)
 	accept(advanced_state(server_time))
 
 func _process(delta: float) -> void:
+	if probing:
+		probe_last_frame = probe_frame
+		probe_frame = {}
 	discount_stall()
 	advance_server_clock(delta)
 	update_forest_progress(delta)
@@ -6996,7 +7028,9 @@ func _process(delta: float) -> void:
 			var center := get_viewport().get_visible_rect().size * 0.5
 			stage.drag_between(center, center + push * 420.0 * delta)
 			drag_placement(fingers.get(placement_finger, center))
+	var camera_t := Time.get_ticks_usec()
 	stage.update_camera(delta)
+	probe_add("camera+culling", camera_t)
 	update_placement_bar()
 	if relocation_pins.visible and camera_moving:
 		relocation_pins.queue_redraw()
@@ -7029,6 +7063,7 @@ func _process(delta: float) -> void:
 	var combat_frame: Dictionary = stage.combat_view.frame(state, now, map_name)
 	stage.present_armies(combat_frame.state, combat_frame.time)
 	var combat_usec := Time.get_ticks_usec() - combat_started
+	probe_add("armies", combat_started)
 	if not followed_army.is_empty():
 		var found := false
 		for marker in stage.army_markers:
@@ -7041,6 +7076,7 @@ func _process(delta: float) -> void:
 	var creatures_started := Time.get_ticks_usec()
 	stage.present_creatures(combat_frame.state, combat_frame.time, delta)
 	combat_usec += Time.get_ticks_usec() - creatures_started
+	probe_add("creatures", creatures_started)
 	if combat_diagnostics != null:
 		combat_diagnostics.frame(self, combat_usec)
 	if map_name == "world":
@@ -7053,8 +7089,10 @@ func _process(delta: float) -> void:
 			next_minimap_draw = now_ms + 50
 		ask_server_at_zero([])
 	else:
+		var city_t := Time.get_ticks_usec()
 		stage.present_parade()
 		stage.present_workers(now / 1000.0)
+		probe_add("parade+workers", city_t)
 		var timer := timer_now()
 		var works := current_works(timer)
 		shown_jobs = works[0]

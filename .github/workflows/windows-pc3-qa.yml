@@ -1,0 +1,69 @@
+name: Windows acceptance of published DRENOVAR pc3
+on:
+  push:
+    branches: [codex/windows-qa-1032-pc3-20261201]
+    paths: [.github/workflows/windows-pc3-qa.yml]
+permissions:
+  contents: read
+jobs:
+  published-exe:
+    runs-on: windows-2022
+    timeout-minutes: 38
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: |
+            /godot/project/qa_*.gd
+      - name: Verify and unpack published Windows ZIP
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'windows.zip'
+          curl.exe --fail --location --retry 3 https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1032-pc3/DRENOVAR-Windows-x64.zip -o $zip
+          if ((Get-FileHash $zip).Hash -ne '7bb22821fb5ff043a443c84eabcf29224290f9b94a48a6fc607fab52fa2c7ab4') { throw 'Unexpected SHA256' }
+          Expand-Archive $zip "$env:RUNNER_TEMP/game"
+          Get-CimInstance Win32_VideoController | Select Name,DriverVersion
+      - name: Exercise the released EXE
+        shell: python
+        run: |
+          import os, pathlib, subprocess, sys, json
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          exe = root/"game/DRENOVAR/DRENOVAR.exe"
+          out = root/"win-results"
+          out.mkdir()
+          rows = []
+          def run(name, args, limit, lang, required):
+              folder=out/name
+              folder.mkdir()
+              log=folder/"godot.log"
+              env={**os.environ,"DRENOVAR_LANGUAGE":lang,"APPDATA":str(folder/"profile")}
+              cmd=[str(exe),"--log-file",str(log),*args]
+              try:
+                  result=subprocess.run(cmd, cwd=exe.parent, env=env, timeout=limit)
+                  code=result.returncode
+              except subprocess.TimeoutExpired:
+                  code="timeout"
+              raw=log.read_text("utf-8",errors="replace") if log.exists() else ""
+              markers=[line[:800] for line in raw.splitlines() if any(k in line for k in ("QA_", "AUTOPLAY_CHECK", "AUTOPLAY_RESULT", "SCRIPT ERROR", "Using Device #"))]
+              print(name, code, markers[-8:], flush=True)
+              rows.append({"route":name,"exit":code,"verified":code==0 and required.lower() in raw.lower()})
+              (out/"summary.json").write_text(json.dumps(rows,indent=2))
+          run("live-headless",["--headless","--","--autoplay=live","--autoplay-out="+str(out/"live-headless"),"--autoplay-quit"],120,"en","AUTOPLAY_RESULT PASS")
+          for name in "action_ring build_menu city_walls forest_flow story_dialogue warriors creatures_v2 gait_1030 lang_1032".split():
+              script=pathlib.Path("godot/project/qa_"+name+".gd").resolve()
+              run(name,["--headless","-s",str(script)],120,"en" if name=="lang_1032" else "ru","QA_")
+          run("live-rendered",["--","--autoplay=live","--autoplay-out="+str(out/"live-rendered"),"--autoplay-quit"],720,"en","AUTOPLAY_RESULT PASS")
+          print("WINDOWS_QA_SUMMARY",json.dumps(rows),flush=True)
+          sys.exit(int(any(not row["verified"] for row in rows)))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-pc3-qa
+          path: |
+            ${{ runner.temp }}/win-results/summary.json
+            ${{ runner.temp }}/win-results/*/godot.log
+            ${{ runner.temp }}/win-results/*/autoplay-*.json
+            ${{ runner.temp }}/win-results/*/*.png
+          retention-days: 3

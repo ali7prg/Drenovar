@@ -14,7 +14,7 @@ jobs:
         with:
           sparse-checkout: qa/windows-pc3
           persist-credentials: false
-      - name: Send Windows mouse and keyboard input to the running EXE
+      - name: Measure OS input and window restoration using the packaged game on Windows
         run: python qa/windows-pc3/run_probe.py
         env:
           PYTHONIOENCODING: utf-8
@@ -26,3 +26,4 @@ jobs:
             ${{ runner.temp }}/win-probe/*.json
             ${{ runner.temp }}/win-probe/*.log
           retention-days: 3
+          if-no-files-found: error

@@ -1,0 +1,326 @@
+{
+  "all_frames": {
+    "avg_ms": 64.31,
+    "fps_avg": 15.6,
+    "frames": 1242,
+    "max_ms": 15809.29,
+    "over_100": 23,
+    "over_16_7": 611,
+    "over_33": 45,
+    "over_50": 31,
+    "p50_ms": 16.68,
+    "p95_ms": 22.54,
+    "p99_ms": 704.93
+  },
+  "build": "1032",
+  "checks": [
+    {
+      "check": "the settlement opens after launch (41.0 s)",
+      "ok": true
+    },
+    {
+      "check": "no click-through on the settlement HUD",
+      "ok": true
+    },
+    {
+      "check": "D moves the camera (15.3 m)",
+      "ok": true
+    },
+    {
+      "check": "D moves the view to the right",
+      "ok": true
+    },
+    {
+      "check": "wheel up zooms in (70.0 → 47.8)",
+      "ok": true
+    },
+    {
+      "check": "wheel down zooms out (47.8 → 100.0)",
+      "ok": true
+    },
+    {
+      "check": "right-button drag moves the map",
+      "ok": true
+    },
+    {
+      "check": "left-button drag moves the map",
+      "ok": true
+    },
+    {
+      "check": "the account window opens",
+      "ok": true
+    },
+    {
+      "check": "the production server's sign-in choices are shown (https://drenovar-game.ali069587.workers.dev)",
+      "ok": true
+    }
+  ],
+  "failures": [],
+  "finished": true,
+  "hitches": [
+    {
+      "after": "final transform [X: (0.749634, 0.0), Y: (0.0, 0.75), O: (0.0, 0.0)], canvas (1366.0, 1024.0), window (1024, 768)",
+      "context": "window Account",
+      "ms": 15809.3,
+      "objects": 3950.0,
+      "segment": "settlement_first_seconds",
+      "t": 41.33
+    },
+    {
+      "after": "final transform [X: (0.749634, 0.0), Y: (0.0, 0.75), O: (0.0, 0.0)], canvas (1366.0, 1024.0), window (1024, 768)",
+      "context": "window Account, armies 928.5 ms, creatures 3034.4 ms, parade+workers 3273.8 ms",
+      "ms": 3590.1,
+      "objects": 4044.0,
+      "segment": "settlement_first_seconds",
+      "t": 44.92
+    },
+    {
+      "after": "final transform [X: (0.749634, 0.0), Y: (0.0, 0.75), O: (0.0, 0.0)], canvas (1366.0, 1024.0), window (1024, 768)",
+      "context": "window Account, parade+workers 3519.1 ms",
+      "ms": 995.9,
+      "objects": 4070.0,
+      "segment": "settlement_first_seconds",
+      "t": 45.92
+    },
+    {
+      "after": "final transform [X: (0.749634, 0.0), Y: (0.0, 0.75), O: (0.0, 0.0)], canvas (1366.0, 1024.0), window (1024, 768)",
+      "context": "window Account",
+      "ms": 68.6,
+      "objects": 4083.0,
+      "segment": "settlement_first_seconds",
+      "t": 45.99
+    },
+    {
+      "after": "final transform [X: (0.749634, 0.0), Y: (0.0, 0.75), O: (0.0, 0.0)], canvas (1366.0, 1024.0), window (1024, 768)",
+      "context": "window Account",
+      "ms": 110.6,
+      "objects": 4068.0,
+      "segment": "settlement_first_seconds",
+      "t": 46.1
+    },
+    {
+      "after": "final transform [X: (0.749634, 0.0), Y: (0.0, 0.75), O: (0.0, 0.0)], canvas (1366.0, 1024.0), window (1024, 768)",
+      "context": "window Account",
+      "ms": 51.3,
+      "objects": 4089.0,
+      "segment": "settlement_first_seconds",
+      "t": 46.18
+    },
+    {
+      "after": "camera: keyboard",
+      "context": "",
+      "ms": 53.7,
+      "objects": 4463.0,
+      "segment": "camera_keys",
+      "t": 49.37
+    },
+    {
+      "after": "camera: keyboard",
+      "context": "",
+      "ms": 1331.6,
+      "objects": 4481.0,
+      "segment": "camera_keys",
+      "t": 50.74
+    },
+    {
+      "after": "camera: keyboard",
+      "context": "camera+culling 82.4 ms",
+      "ms": 1661.6,
+      "objects": 4501.0,
+      "segment": "camera_keys",
+      "t": 52.4
+    },
+    {
+      "after": "camera: keyboard",
+      "context": "",
+      "ms": 178.6,
+      "objects": 4524.0,
+      "segment": "camera_keys",
+      "t": 52.58
+    },
+    {
+      "after": "camera: keyboard",
+      "context": "",
+      "ms": 61.7,
+      "objects": 4572.0,
+      "segment": "camera_keys",
+      "t": 55.25
+    },
+    {
+      "after": "camera: keyboard",
+      "context": "",
+      "ms": 78.7,
+      "objects": 4572.0,
+      "segment": "camera_keys",
+      "t": 55.33
+    }
+  ],
+  "launch_seconds": 41.02,
+  "passed": true,
+  "platform": {
+    "canvas": "(1366.0, 1024.0)",
+    "cpu": "Apple M1 (Virtual)",
+    "cpu_threads": 3,
+    "distribution": "macOS",
+    "driver": "metal",
+    "executable": "/Users/runner/work/_temp/qa/clean-folder/DRENOVAR.app/Contents/MacOS/DRENOVAR",
+    "gpu": "Apple Paravirtual device (Apple5)",
+    "gpu_api": "3.2",
+    "gpu_type": 1,
+    "gpu_vendor": "Apple",
+    "memory_mb": 7168,
+    "os": "macOS",
+    "os_version": "15.8.2",
+    "pack": "",
+    "renderer": "forward_plus",
+    "screen": "(1024, 768)",
+    "vsync": 1,
+    "window": "(1024, 768)",
+    "window_mode": 3
+  },
+  "route": "live",
+  "screenshots": [
+    "01-settlement.png",
+    "02-camera-home.png",
+    "03-account.png"
+  ],
+  "seconds": 80.04,
+  "segments": {
+    "camera_drag": {
+      "avg_ms": 17.39,
+      "cpu_process_ms_avg": 36.39,
+      "draw_calls": 323,
+      "fps_avg": 57.5,
+      "frames": 105,
+      "max_ms": 43.88,
+      "over_100": 0,
+      "over_16_7": 48,
+      "over_33": 1,
+      "over_50": 0,
+      "p50_ms": 16.61,
+      "p95_ms": 22.09,
+      "p99_ms": 24.95,
+      "primitives": 572918,
+      "render_cpu_ms_avg": 0.99,
+      "render_gpu_ms_avg": 0.0,
+      "seconds": 1.82,
+      "video_mb": 616.7
+    },
+    "camera_fast": {
+      "avg_ms": 16.82,
+      "cpu_process_ms_avg": 27.31,
+      "draw_calls": 329,
+      "fps_avg": 59.5,
+      "frames": 566,
+      "max_ms": 38.31,
+      "over_100": 0,
+      "over_16_7": 278,
+      "over_33": 2,
+      "over_50": 0,
+      "p50_ms": 16.68,
+      "p95_ms": 18.71,
+      "p99_ms": 22.4,
+      "primitives": 640652,
+      "render_cpu_ms_avg": 0.78,
+      "render_gpu_ms_avg": 0.0,
+      "seconds": 9.52,
+      "video_mb": 616.7
+    },
+    "camera_keys": {
+      "avg_ms": 33.11,
+      "cpu_process_ms_avg": 47.62,
+      "draw_calls": 338,
+      "fps_avg": 30.2,
+      "frames": 202,
+      "max_ms": 1661.61,
+      "over_100": 3,
+      "over_16_7": 97,
+      "over_33": 7,
+      "over_50": 6,
+      "p50_ms": 16.67,
+      "p95_ms": 23.13,
+      "p99_ms": 78.68,
+      "primitives": 593742,
+      "render_cpu_ms_avg": 3.96,
+      "render_gpu_ms_avg": 0.0,
+      "seconds": 6.65,
+      "video_mb": 616.8
+    },
+    "camera_wheel": {
+      "avg_ms": 16.68,
+      "cpu_process_ms_avg": 48.47,
+      "draw_calls": 318,
+      "fps_avg": 60.0,
+      "frames": 114,
+      "max_ms": 30.04,
+      "over_100": 0,
+      "over_16_7": 51,
+      "over_33": 0,
+      "over_50": 0,
+      "p50_ms": 16.56,
+      "p95_ms": 20.6,
+      "p99_ms": 22.03,
+      "primitives": 570434,
+      "render_cpu_ms_avg": 0.83,
+      "render_gpu_ms_avg": 0.0,
+      "seconds": 1.9,
+      "video_mb": 616.7
+    },
+    "settlement_first_seconds": {
+      "avg_ms": 994.03,
+      "cpu_process_ms_avg": 1730.03,
+      "draw_calls": 146,
+      "fps_avg": 1.0,
+      "frames": 21,
+      "max_ms": 15809.29,
+      "over_100": 4,
+      "over_16_7": 14,
+      "over_33": 6,
+      "over_50": 6,
+      "p50_ms": 18.1,
+      "p95_ms": 3590.13,
+      "p99_ms": 3590.13,
+      "primitives": 5389,
+      "render_cpu_ms_avg": 157.15,
+      "render_gpu_ms_avg": 0.0,
+      "seconds": 6.36,
+      "video_mb": 586.1
+    }
+  },
+  "steps": [
+    {
+      "step": "route live, out /Users/runner/work/_temp/qa/out/live, fast false",
+      "t": 0.14
+    },
+    {
+      "step": "final transform [X: (0.749634, 0.0), Y: (0.0, 0.75), O: (0.0, 0.0)], canvas (1366.0, 1024.0), window (1024, 768)",
+      "t": 41.02
+    },
+    {
+      "step": "camera: keyboard",
+      "t": 49.36
+    },
+    {
+      "step": "camera: wheel",
+      "t": 56.02
+    },
+    {
+      "step": "camera: right-button drag",
+      "t": 57.92
+    },
+    {
+      "step": "camera: fast sweep (Shift)",
+      "t": 59.74
+    },
+    {
+      "step": "account window",
+      "t": 71.59
+    }
+  ],
+  "ui_scan_settlement-hud": {
+    "examples": [],
+    "leaks": 0,
+    "tested": 28
+  },
+  "version": "0.6.0"
+}

@@ -647,6 +647,9 @@ func build_ui() -> void:
 	forest_progress = ForestProgress.new()
 	forest_progress.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	root.add_child(forest_progress)
+	if pc_profile != null:
+		# PC: the plate is a panel over the map; a click on it must not open what lies behind it.
+		forest_progress.mouse_filter = Control.MOUSE_FILTER_STOP
 	relocation_pins = Control.new()
 	relocation_pins.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(relocation_pins)

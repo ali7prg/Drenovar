@@ -485,6 +485,7 @@ func run() -> void:
 			await camera_checks()
 			await building_checks()
 			await click_through_checks()
+			await settings_checks()
 			await forest_route()
 			await world_route()
 		"restart":
@@ -687,13 +688,60 @@ func click_through_checks() -> void:
 				await click(spot)
 				await seconds(0.5)
 			check(not ui.action_ring.is_open() and ui.modal.visible, "clicks on the window's empty areas reach nothing behind it")
-			# The wheel over the window does not zoom the map behind it.
+			# The wheel over the window does not zoom the map behind it, and scrolls a long list.
 			var zoom: float = ui.stage.zoom
 			await wheel(rect.get_center(), false, 3)
 			check(is_equal_approx(zoom, ui.stage.zoom), "the wheel over a window leaves the map zoom alone")
+			for node in ui.modal.find_children("*", "ScrollContainer", true, false):
+				var list := node as ScrollContainer
+				var bar := list.get_v_scroll_bar()
+				if list.is_visible_in_tree() and bar.max_value - bar.page > 40.0:
+					list.scroll_vertical = 0
+					await frames(2)
+					await wheel(list.get_global_rect().get_center(), false, 4)
+					await seconds(0.5)
+					check(list.scroll_vertical > 0, "the wheel scrolls the list of the %s window (%d px)" % [control_name, list.scroll_vertical])
+					break
 			await tap_key(KEY_ESCAPE)
 			await until(func(): return not ui.modal.visible, 4.0)
 			check(generation <= ui.modal_generation, "window generation consistent")
+
+## Menu → «Smoothness on this device»: the PC switches (graphics level, full screen) work with the
+## mouse, and the long window scrolls with the wheel.
+func settings_checks() -> void:
+	if ui.pc_profile == null:
+		return
+	note("settings: menu → smoothness on this device")
+	await close_windows()
+	await click_control(ui.nav_buttons.menu)
+	if not await click_named("Tile_gauge", 15.0):
+		check(false, "the menu offers «Smoothness on this device»")
+		return
+	if not check(await until(func(): return named("GraphicsHighSwitch") != null, 15.0), "the smoothness window shows the PC settings"):
+		return
+	await seconds(1.0)
+	await shot("settings-pc")
+	var graphics: Node = ui.pc_profile.graphics
+	var before: String = graphics.level
+	await click_named("GraphicsHighSwitch")
+	await seconds(1.0)
+	check(graphics.level != before, "the graphics switch changes the level (%s → %s)" % [before, graphics.level])
+	await click_named("GraphicsHighSwitch")
+	await seconds(1.0)
+	check(graphics.level == before, "the graphics switch returns to %s" % before)
+	for node in ui.modal.find_children("*", "ScrollContainer", true, false):
+		var list := node as ScrollContainer
+		var bar := list.get_v_scroll_bar()
+		if list.is_visible_in_tree() and bar.max_value - bar.page > 40.0:
+			list.scroll_vertical = 0
+			await frames(2)
+			var zoom: float = ui.stage.zoom
+			await wheel(list.get_global_rect().get_center(), false, 4)
+			await seconds(0.5)
+			check(list.scroll_vertical > 0 and is_equal_approx(zoom, ui.stage.zoom), "the wheel scrolls the settings list (%d px), the map stays" % list.scroll_vertical)
+			break
+	await tap_key(KEY_ESCAPE)
+	await until(func(): return not ui.modal.visible, 4.0)
 
 # ------------------------------------------------------------------ forest
 
@@ -1131,7 +1179,7 @@ func ui_scan(label: String, step := 40.0) -> int:
 			if image.get_pixelv(pixel.clamp(Vector2i.ZERO, image.get_size() - Vector2i.ONE)).a > 0.6:
 				tested += 1
 				hover_now(Vector2(x, y))
-				if reaches_world(Vector2(x, y)):
+				if reaches_world(Vector2(x, y)) and not world_overlay_at(Vector2(x, y)):
 					leaks.append([int(x), int(y), describe_at(Vector2(x, y))])
 			x += step
 		y += step
@@ -1148,6 +1196,18 @@ func hover_now(canvas: Vector2) -> void:
 	event.global_position = at
 	mouse = at
 	get_viewport().push_input(event, false)
+
+## Overlays anchored to the world (the building name plates): a click on them is meant to reach
+## the building under them, so they are not counted as interface.
+const WORLD_OVERLAYS := ["res://src/building_plates.gd"]
+
+func world_overlay_at(at: Vector2) -> bool:
+	for node in get_tree().root.find_children("*", "Control", true, false):
+		var c := node as Control
+		var script: Script = c.get_script()
+		if script != null and script.resource_path in WORLD_OVERLAYS and c.is_visible_in_tree() and c.get_global_rect().has_point(at):
+			return true
+	return false
 
 ## Would a press at `at` reach main.gd's _unhandled_input and act on the map?
 func reaches_world(at: Vector2) -> bool:

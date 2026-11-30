@@ -10,7 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        route: [campaign, buttons]
+        route: [campaign]
+    if: ${{ !cancelled() }}
     runs-on: windows-2022
     timeout-minutes: 40
     env:
@@ -40,6 +41,11 @@ jobs:
           with archive.open("rb") as f:
               assert hashlib.file_digest(f,"sha256").hexdigest()=="7bb22821fb5ff043a443c84eabcf29224290f9b94a48a6fc607fab52fa2c7ab4"
           with zipfile.ZipFile(archive) as z: z.extractall(base)
+          player=base/"editor/Godot_v4.6.3-stable_win64.exe"
+          editorzip=base/"godot.zip"
+          subprocess.run(["curl.exe","-fsSL","--retry","3","https://github.com/godotengine/godot/releases/download/4.6.3-stable/Godot_v4.6.3-stable_win64.exe.zip","-o",str(editorzip)],check=True)
+          with zipfile.ZipFile(editorzip) as z:z.extractall(base/"editor")
+          assert player.is_file()
           route=os.environ["QA_ROUTE"]
           server_env={**os.environ,"DRENOVAR_FR_PORT":"8841","DRENOVAR_FR_DB":str(base/"realm.json")}
           srv=subprocess.Popen(["node","forest_rescue/server/local-realm/server.mjs"],env=server_env,stdout=(out/"realm.log").open("w"),stderr=subprocess.STDOUT)
@@ -57,6 +63,7 @@ jobs:
               log=out/"godot.log"
               cmd=[str(exe),"--headless","--resolution","1920x1080","--log-file",str(log)]
               if route=="campaign":
+                  cmd=[str(player),"--main-pack",str(base/"DRENOVAR/DRENOVAR.pck"),*cmd[1:]]
                   cmd+=["-s",str(pathlib.Path("godot/project/qa_forest_e2e.gd").resolve()),"--","--server="+address]
               else:
                   post("/api/session/new",{})

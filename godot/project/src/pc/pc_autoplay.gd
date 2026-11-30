@@ -950,9 +950,33 @@ func world_route() -> void:
 	var send := named("MarchSend") as BaseButton
 	await shot("world-troops")
 	var armies_before: int = ui.state.world.get("armies", []).size()
+	# Waiting for the server: the test realm holds the answer to this command for 15 s. Meanwhile
+	# the camera and the windows must stay responsive; the client's retry (same key) marches once.
+	var held: bool = ui.loopback and not (await realm_post("/qa/fault", {"kind": "*", "count": 1, "mode": "timeout"})).is_empty()
 	await click_control(send)
-	var marched := await until(func(): return ui.state.world.get("armies", []).any(func(a): return a.get("target") == target.id), 30.0)
+	if held:
+		note("server wait: the answer is held for 15 s; camera and windows meanwhile")
+		begin_segment("server_wait")
+		await seconds(0.5)
+		if ui.modal.visible:
+			await tap_key(KEY_ESCAPE)   # the march window (its button shows the sending state)
+			await until(func(): return not ui.modal.visible, 3.0)
+		var before_wait: Vector3 = ui.stage.target
+		await hold_key(KEY_D, 1.5)
+		await wheel(center(), false, 2)
+		check(ui.stage.target.distance_to(before_wait) > 1.0, "the camera moves while the server answer is pending")
+		if ui.modal.visible:
+			await tap_key(KEY_ESCAPE)
+		await click_control(named("ProfileButton"))
+		check(await until(func(): return ui.modal.visible, 10.0), "a window opens while the server answer is pending")
+		await seconds(1.0)
+		await tap_key(KEY_ESCAPE)
+		await seconds(2.0)
+		end_segment()
+	var marched := await until(func(): return ui.state.world.get("armies", []).any(func(a): return a.get("target") == target.id), 60.0)
 	check(marched, "the troops march on %s" % species)
+	if held:
+		check(ui.state.world.get("armies", []).filter(func(a): return a.get("target") == target.id).size() == 1, "the held command marched once (no double march after the retry)")
 	if not marched:
 		return
 	if ui.modal.visible:
@@ -1014,6 +1038,10 @@ func account_checks() -> void:
 		check(await until(func(): return ui.modal.visible, 30.0), "the account window opens")
 		await seconds(2.0)
 		await shot("account")
+		if route == "live":
+			# The production server answered: its sign-in choices are offered (nothing is pressed).
+			var offers := await until(func(): return button_with(Lang.t("Войти через ChatGPT")) != null or button_with(Lang.t("Подключить устройство")) != null, 30.0)
+			check(offers, "the production server's sign-in choices are shown (%s)" % ui.endpoint)
 		await tap_key(KEY_ESCAPE)
 
 # ------------------------------------------------------------------ same-scene comparison shots

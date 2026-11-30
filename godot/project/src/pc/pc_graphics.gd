@@ -109,9 +109,9 @@ static func _tune(env: Environment) -> void:
 	# Contact shadows where walls, troops and trees meet the ground (Forward+ only; the phone's
 	# Mobile renderer has no SSAO). Kept short and light so the painted look stays.
 	env.ssao_enabled = ambient_occlusion
-	env.ssao_radius = 1.4
-	env.ssao_intensity = 1.6
-	env.ssao_power = 1.5
+	env.ssao_radius = 1.1
+	env.ssao_intensity = 1.1
+	env.ssao_power = 1.3
 	env.ssao_detail = 0.5
 	env.ssao_horizon = 0.06
 	env.ssao_sharpness = 0.98

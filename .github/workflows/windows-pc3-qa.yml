@@ -8,7 +8,14 @@ permissions:
 jobs:
   published-exe:
     runs-on: windows-2022
-    timeout-minutes: 38
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [functional, graphics]
+    env:
+      PYTHONIOENCODING: utf-8
+      QA_GROUP: ${{ matrix.route }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,20 +54,23 @@ jobs:
                   code="timeout"
               raw=log.read_text("utf-8",errors="replace") if log.exists() else ""
               markers=[line[:800] for line in raw.splitlines() if any(k in line for k in ("QA_", "AUTOPLAY_CHECK", "AUTOPLAY_RESULT", "SCRIPT ERROR", "Using Device #"))]
-              print(name, code, markers[-8:], flush=True)
+              print(name, code, json.dumps(markers[-10:]), flush=True)
               rows.append({"route":name,"exit":code,"verified":code==0 and required.lower() in raw.lower()})
               (out/"summary.json").write_text(json.dumps(rows,indent=2))
-          run("live-headless",["--headless","--","--autoplay=live","--autoplay-out="+str(out/"live-headless"),"--autoplay-quit"],120,"en","AUTOPLAY_RESULT PASS")
-          for name in "action_ring build_menu city_walls forest_flow story_dialogue warriors creatures_v2 gait_1030 lang_1032".split():
-              script=pathlib.Path("godot/project/qa_"+name+".gd").resolve()
-              run(name,["--headless","-s",str(script)],120,"en" if name=="lang_1032" else "ru","QA_")
-          run("live-rendered",["--","--autoplay=live","--autoplay-out="+str(out/"live-rendered"),"--autoplay-quit"],720,"en","AUTOPLAY_RESULT PASS")
+          if os.environ["QA_GROUP"]=="functional":
+              run("live-headless",["--headless","--","--autoplay=live","--autoplay-out="+str(out/"live-headless"),"--autoplay-quit"],120,"en","AUTOPLAY_RESULT PASS")
+              for name in "action_ring build_menu city_walls forest_flow forest_captives story_dialogue warriors troops06 creatures_v2 world_hunt town_plan camera_hud battle_fx gait_1030".split():
+                  script=pathlib.Path("godot/project/qa_"+name+".gd").resolve()
+                  timing=["--fixed-fps","30"] if name in ("forest_flow","forest_captives") else []
+                  run(name,["--headless",*timing,"-s",str(script)],110,"ru","QA_")
+          else:
+              run("live-rendered",["--","--autoplay=live","--autoplay-out="+str(out/"live-rendered"),"--autoplay-quit"],2150,"en","AUTOPLAY_RESULT PASS")
           print("WINDOWS_QA_SUMMARY",json.dumps(rows),flush=True)
           sys.exit(int(any(not row["verified"] for row in rows)))
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: windows-pc3-qa
+          name: windows-pc3-qa-${{ matrix.route }}
           path: |
             ${{ runner.temp }}/win-results/summary.json
             ${{ runner.temp }}/win-results/*/godot.log

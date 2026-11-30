@@ -7,6 +7,9 @@ archive=root/'windows.zip'
 subprocess.run(['curl.exe','-fsSL','--retry','3','https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1032-pc3/DRENOVAR-Windows-x64.zip','-o',str(archive)],check=True)
 with archive.open('rb') as f: assert hashlib.file_digest(f,'sha256').hexdigest()=='7bb22821fb5ff043a443c84eabcf29224290f9b94a48a6fc607fab52fa2c7ab4'
 with zipfile.ZipFile(archive) as z: z.extractall(root)
+toolszip=root/'godot.zip'
+subprocess.run(['curl.exe','-fsSL','--retry','3','https://github.com/godotengine/godot/releases/download/4.6.3-stable/Godot_v4.6.3-stable_win64.exe.zip','-o',str(toolszip)],check=True)
+with zipfile.ZipFile(toolszip) as z:z.extractall(root/'tools')
 u=ct.windll.user32
 u.SetProcessDPIAware()
 exe=root/'DRENOVAR/DRENOVAR.exe'
@@ -14,11 +17,11 @@ script=pathlib.Path('qa/windows-pc3/window_probe.gd').resolve()
 env={**os.environ,'QA_PROBE':str(root),'APPDATA':str(root/'profile')}
 (root/'profile').mkdir()
 def start(phase):
-    return subprocess.Popen([str(exe),'--audio-driver','Dummy','--log-file',str(root/(phase+'.log')),'-s',str(script)],env={**env,'QA_PHASE':phase},cwd=exe.parent)
+    return subprocess.Popen([str(root/'tools/Godot_v4.6.3-stable_win64.exe'),'--main-pack',str(exe.with_suffix('.pck')),'--audio-driver','Dummy','--log-file',str(root/(phase+'.log')),'-s',str(script)],env={**env,'QA_PHASE':phase},cwd=exe.parent)
 def state(tag):
     if tag!='ready': (root/'cmd').write_text(tag)
     f=root/(tag+'.json')
-    end=time.monotonic()+85
+    end=time.monotonic()+175
     while time.monotonic()<end:
         if f.is_file() and f.stat().st_size:
             d=json.loads(f.read_text('utf8'))

@@ -145,6 +145,14 @@ def run_route(exe, route, args, out):
                                                                  len(report.get("failures", []))), flush=True)
     for failure in report.get("failures", []):
         print("  FAIL", failure, flush=True)
+    for name, seg in sorted(report.get("segments", {}).items()):
+        if seg.get("frames"):
+            print("  SEGMENT %-26s frames=%5d fps_avg=%6.1f p50=%7.1f p95=%7.1f p99=%8.1f max=%8.1f >33=%3d >50=%3d >100=%3d" % (
+                name, seg["frames"], seg.get("fps_avg", 0), seg.get("p50_ms", 0), seg.get("p95_ms", 0), seg.get("p99_ms", 0),
+                seg.get("max_ms", 0), seg.get("over_33", 0), seg.get("over_50", 0), seg.get("over_100", 0)), flush=True)
+    platform_info = report.get("platform", {})
+    if platform_info:
+        print("  PLATFORM", {k: platform_info.get(k) for k in ("os", "os_version", "cpu", "cpu_threads", "memory_mb", "gpu", "gpu_vendor", "renderer", "driver", "window", "screen")}, flush=True)
     return {"route": route, "exit": code, "seconds": seconds, "passed": code == 0 and report.get("passed", False),
             "failures": report.get("failures", []), "segments": report.get("segments", {}), "platform": report.get("platform", {})}
 

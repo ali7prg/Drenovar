@@ -38,6 +38,12 @@ jobs:
   export:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      build: ${{ steps.meta.outputs.build }}
+      revision: ${{ steps.meta.outputs.revision }}
+      publish: ${{ steps.meta.outputs.publish }}
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - name: Read version
@@ -112,30 +118,113 @@ jobs:
           XDG_DATA_HOME="$RUNNER_TEMP/empty-game-profile" timeout 600 "$GODOT_BIN" --headless --main-pack "$OUT/linux/DRENOVAR.pck" -s "$GITHUB_WORKSPACE/godot/tools/verify_playable_pack.gd" 2>&1 | tee "$RUNNER_TEMP/verify.log"
           ! grep -q 'SCRIPT ERROR\|ERROR:' "$RUNNER_TEMP/verify.log"
           grep -q '"failures":\[\]' "$RUNNER_TEMP/verify.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exports-linux-job
+          path: ${{ runner.temp }}/out
+          retention-days: 3
+
+  # macOS with baked Metal shaders: the shader baker compiles Metal libraries only on a Mac (Xcode's
+  # toolchain), so this job imports the project and exports the macOS preset on a macOS machine. The
+  # unbaked macOS export of the Linux job stays as the fallback.
+  export-macos:
+    runs-on: macos-15
+    timeout-minutes: 150
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot (macOS editor) and the macOS export template
+        run: |
+          curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.universal.zip" -o "$RUNNER_TEMP/godot.zip"
+          ditto -x -k "$RUNNER_TEMP/godot.zip" "$RUNNER_TEMP/godot"
+          echo "GODOT_BIN=$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+          curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+          templates="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$templates"
+          unzip -q -j "$RUNNER_TEMP/templates.tpz" 'templates/macos.zip' 'templates/version.txt' -d "$templates"
+          rm "$RUNNER_TEMP/templates.tpz"
+          ls -la "$templates"
+          xcrun --find metal || true
+      - name: Generate the V6 native buildings and siege model
+        run: DRENOVAR_GODOT_BIN="$GODOT_BIN" python3 godot/art/buildings-v6/build_all.py --native-only --package-dir "$RUNNER_TEMP/v6-art"
+      - name: Desktop texture policy (BC7 / ASTC 4x4 for 3D textures)
+        run: python3 godot/tools/desktop_texture_policy.py godot/project
+      - name: Import
+        working-directory: godot/project
+        run: timeout 7000 "$GODOT_BIN" --headless --path . --editor --import 2>&1 | grep -vE '^\[ *[0-9]+% \]' | tail -20
+      - name: Export macOS with baked Metal shaders
+        working-directory: godot/project
+        run: |
+          python3 - <<'PY'
+          p = "export_presets.cfg"
+          s = open(p).read()
+          i = s.index("[preset.3.options]")
+          s = s[:i] + s[i:].replace("shader_baker/enabled=false", "shader_baker/enabled=true", 1)
+          open(p, "w").write(s)
+          PY
+          mkdir -p "$RUNNER_TEMP/out-macos"
+          "$GODOT_BIN" --path . --rendering-method forward_plus --rendering-driver metal --export-release "macOS" "$RUNNER_TEMP/out-macos/DRENOVAR.zip" > "$RUNNER_TEMP/export-macos.log" 2>&1 || true
+          tail -20 "$RUNNER_TEMP/export-macos.log"
+          grep -aq "DONE.*baking_shaders" "$RUNNER_TEMP/export-macos.log" && test -s "$RUNNER_TEMP/out-macos/DRENOVAR.zip"
+          echo "macOS: Metal shaders baked"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exports-macos-baked
+          path: ${{ runner.temp }}/out-macos
+          retention-days: 3
+
+  package:
+    needs: [export, export-macos]
+    if: always() && needs.export.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            godot/tools/
+            godot/runtime-audit-*/
+            godot/desktop-build-request.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: exports-linux-job
+          path: ${{ runner.temp }}/out
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: exports-macos-baked
+          path: ${{ runner.temp }}/out-macos
       - name: Package the three archives
         run: |
-          python3 godot/tools/package_desktop.py "$OUT" "$RUNNER_TEMP/dist" --version "${{ steps.meta.outputs.version }}" --build "${{ steps.meta.outputs.build }}" --commit "$GITHUB_SHA"
+          if [ -s "$RUNNER_TEMP/out-macos/DRENOVAR.zip" ]; then
+            cp "$RUNNER_TEMP/out-macos/DRENOVAR.zip" "$RUNNER_TEMP/out/macos/DRENOVAR.zip"
+            echo "macOS: the export with baked Metal shaders"
+          else
+            echo "::warning::macOS: no baked export from the macOS job; the Linux job's export is packed"
+          fi
+          python3 godot/tools/package_desktop.py "$RUNNER_TEMP/out" "$RUNNER_TEMP/dist" --version "${{ needs.export.outputs.version }}" --build "${{ needs.export.outputs.build }}" --commit "$GITHUB_SHA"
           ls -la "$RUNNER_TEMP/dist"
           cat "$RUNNER_TEMP/dist/SHA256.txt"
       - uses: actions/upload-artifact@v4
         with:
-          name: drenovar-pc-${{ steps.meta.outputs.build }}-pc${{ steps.meta.outputs.revision }}
+          name: drenovar-pc-${{ needs.export.outputs.build }}-pc${{ needs.export.outputs.revision }}
           path: ${{ runner.temp }}/dist
           retention-days: 7
       - name: Publish as a pre-release (direct download links)
-        if: steps.meta.outputs.publish == 'true'
+        if: needs.export.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="${{ steps.meta.outputs.tag }}"
-          notes="godot/runtime-audit-${{ steps.meta.outputs.build }}/RELEASE-PC-RU.md"
+          tag="${{ needs.export.outputs.tag }}"
+          notes="godot/runtime-audit-${{ needs.export.outputs.build }}/RELEASE-PC-RU.md"
           test -s "$notes" || notes="$RUNNER_TEMP/dist/README-RU.txt"
-          if gh release view "$tag" >/dev/null 2>&1; then
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::$tag exists already; a published build is not replaced. Run again with the next revision."
             exit 1
           fi
-          gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "DRENOVAR для ПК — сборка ${{ steps.meta.outputs.build }} (pc${{ steps.meta.outputs.revision }})" --notes-file "$notes"
-          gh release upload "$tag" "$RUNNER_TEMP"/dist/DRENOVAR-*.zip "$RUNNER_TEMP/dist/SHA256.txt"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "DRENOVAR для ПК — сборка ${{ needs.export.outputs.build }} (pc${{ needs.export.outputs.revision }})" --notes-file "$notes"
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/dist/DRENOVAR-*.zip "$RUNNER_TEMP/dist/SHA256.txt"
           for f in DRENOVAR-Windows-x64.zip DRENOVAR-macOS-Universal.zip DRENOVAR-Linux-x64.zip; do
             echo "Download: https://github.com/${GITHUB_REPOSITORY}/releases/download/$tag/$f"
           done

@@ -1,5 +1,5 @@
 {
-  "revision": "1",
+  "revision": "2",
   "publish": true,
-  "note": "PC builds of 1032, revision 1 (rebuilt with the forest-plate click fix): candidate for the acceptance runs on Windows, macOS and Linux."
+  "note": "PC builds of 1032, revision 2: macOS export with baked Metal shaders (macOS job), autopilot fixes."
 }

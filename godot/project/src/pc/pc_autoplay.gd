@@ -602,7 +602,8 @@ func window_checks() -> void:
 			var b: Control = ui.nav_buttons[key]
 			if b.is_visible_in_tree() and not Rect2(Vector2.ZERO, canvas).grow(1.0).encloses(b.get_global_rect()):
 				inside = false
-		check(is_equal_approx(canvas.x, 1366.0) and canvas.y >= 600.0 and inside,
+		# «expand»: the canvas keeps at least 1366 x 630 units and grows along the window's longer side.
+		check(canvas.x >= 1365.0 and canvas.y >= 629.0 and inside,
 			"window %dx%d: canvas %dx%d, HUD inside" % [window.size.x, window.size.y, canvas.x, canvas.y])
 		await shot("window-%dx%d" % [window.size.x, window.size.y])
 	await tap_key(KEY_ENTER, true)

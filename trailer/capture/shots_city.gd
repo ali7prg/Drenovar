@@ -29,11 +29,17 @@ func rec(take: String, seconds: float, per_frame := Callable()) -> void:
 		await d.frames(1)
 	d.rec_off()
 
+## The settlement's markers use the city's own building types (Town Hall = ECO-05, Barracks = MIL-01),
+## the V6 panels the B-codes: either is accepted.
+const CITY_TYPE := {"B01": "ECO-05", "B11": "MIL-01"}
+
 func building_at(type: String) -> Vector3:
-	for m in game.stage.place_markers:
-		var item: Variant = m.get("item")
-		if item is Dictionary and str(item.get("type", "")) == type:
-			return m.position
+	for want in [type, CITY_TYPE.get(type, type)]:
+		for m in game.stage.place_markers:
+			var item: Variant = m.get("item")
+			if item is Dictionary and str(item.get("type", "")) == want:
+				return m.position
+	d.log_line("no marker for %s; types: %s" % [type, str(game.stage.place_markers.map(func(m): return str(m.get("item", {}).get("type", "")) if m.get("item") is Dictionary else "-"))])
 	return Vector3.INF
 
 func to_city() -> void:
@@ -54,13 +60,16 @@ func establish() -> void:
 	var hall := building_at("B01")
 	if hall == Vector3.INF:
 		hall = game.stage.target
-	var from := hall + Vector3(14, 0, 18)
-	d.cam_set(from, 92.0)
+	# In this isometric view a +x/+z offset of the target moves the subject up the frame: the push
+	# ends on the Town Hall itself, starting a little toward the gate (south-east) and wider.
+	var from := hall + Vector3(3, 0, 3)
+	var to := hall + Vector3(0.5, 0, 0.5)
+	d.cam_set(from, 84.0)
 	await d.frames(10)
 	await rec("a3_settlement", 4.2, func(k: float) -> void:
 		var e := k * k * (3.0 - 2.0 * k)
-		game.stage.target = from.lerp(hall + Vector3(4, 0, 6), e)
-		game.stage.zoom = lerpf(92.0, 70.0, e)
+		game.stage.target = from.lerp(to, e)
+		game.stage.zoom = lerpf(84.0, 62.0, e)
 		game.stage.update_camera(0.0, true))
 
 ## D: the parade ground by the barracks — soldiers drilling, close and low.

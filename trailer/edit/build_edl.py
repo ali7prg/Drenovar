@@ -14,75 +14,76 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # (start, end, take, in_s, opts)
 CUT = [
-    # A1 cold open — five blows, attacker and target in one frame
-    (0.000, 0.465, "c_fight_velkor", 6.20, {}),
-    (0.465, 0.930, "h_boss_b", 2.10, {}),
-    (0.930, 1.395, "c_fight_velkor", 9.10, {}),
-    (1.395, 2.093, "c_fight_tenerys_city", 5.40, {}),
-    (2.093, 2.558, "f_boss_a", 7.20, {}),
+    # A1 cold open — five blows, attacker and target in one frame (punch-ins on 1920x1080 takes: crop)
+    (0.000, 0.465, "h_boss_b", 10.55, {"crop": [520, 150, 1100]}),           # the Forebear lunges at the banners
+    (0.465, 0.930, "c_fight_tenerys_city", 4.10, {"crop": [420, 260, 1200]}), # Tenerys strikes into the ring of spears
+    (0.930, 1.395, "f_boss_a", 4.15, {"crop": [600, 220, 1100]}),            # the lane charge
+    (1.395, 2.093, "c_fight_velkor", 6.20, {}),                               # knights hit Velkor
+    (2.093, 2.558, "f_boss_a", 5.70, {"crop": [600, 220, 1100]}),            # the squad's hits flash on the beast
     # A2 pause
     (2.558, 3.488, None, 0, {"black": True}),
     # A3 the DRENOVAR sign over the settlement
-    (3.488, 6.512, "a3_settlement", 0.20, {"fade_in": 0.35}),
+    (3.488, 6.512, "a3_settlement_2", 0.60, {"fade_in": 0.35}),
     # B1 the decision (jump cuts through the real windows)
-    (6.512, 7.140, "b1_order_velkor", 0.10, {}),
-    (7.140, 8.070, "b1_order_velkor", 1.05, {}),
-    (8.070, 9.000, "b1_order_velkor", 3.35, {}),
-    (9.000, 9.767, "b1_order_velkor", 4.00, {}),
+    (6.512, 7.140, "b1_order_velkor", 0.20, {}),       # the map: the pointer finds the Velkor
+    (7.140, 8.070, "b1_order_velkor", 1.00, {}),       # its hunt window
+    (8.070, 8.940, "b1_order_velkor", 2.55, {}),       # the squad window: «All available» fills it
+    (8.940, 9.767, "b1_order_velkor", 3.62, {}),       # 160/200, «Send the squad» — the cut lands on the press
     # B2 the squad sets out
-    (9.767, 12.093, "b2_city_march", 0.60, {}),
-    # T1 title over the dimmed approach
-    (12.093, 13.953, "c_fight_velkor", 0.20, {"dim": 1.0, "blur": 1.5}),
+    (9.767, 12.093, "b2_city_march", 0.20, {}),
+    # T1 title over the dimmed march
+    (12.093, 13.953, "b2_city_march", 2.55, {"dim": 1.0, "blur": 1.5}),
     # C the battle
-    (13.953, 15.116, "c_fight_velkor", 2.10, {}),
-    (15.116, 16.744, "c_fight_velkor", 4.60, {}),
-    (16.744, 19.070, "c_fight_tenerys_city", 1.20, {}),
-    (19.070, 20.930, "c_fight_velkor", 10.10, {}),
-    (20.930, 22.791, "c_fight_tenerys_city", 3.30, {}),
-    (22.791, 25.814, "c_fight_tenerys_city", 6.00, {}),
-    (25.814, 28.256, "e_guardian_tenerys", 1.00, {}),
-    (28.256, 30.349, "c_fight_velkor", 7.30, {}),
-    (30.349, 32.093, "f_boss_a", 1.00, {}),
+    (13.953, 15.116, "c_fight_tenerys_city", 0.60, {}),                       # wide: the squad lands and rings the beast
+    (15.116, 16.744, "c_fight_velkor", 3.00, {}),                             # Velkor's antler sweep
+    (16.744, 19.070, "c_fight_tenerys_city", 2.40, {}),                       # spears answer
+    (19.070, 20.930, "e_guardian_tenerys", 4.40, {}),                         # the guardian falls (outcome beat)
+    (20.930, 22.791, "c_fight_velkor", 7.00, {}),
+    (22.791, 25.814, "c_fight_tenerys_city", 5.40, {"crop": [300, 160, 1440]}),  # bows answer: volley and hits
+    (25.814, 28.256, "c_fight_kornelom", 3.00, {}),
+    (28.256, 30.349, "c_fight_velkor_drift", 2.30, {"crop": [0, 0, 1280]}),   # knights close on Velkor
+    (30.349, 32.093, "c_fight_velkor", 9.20, {}),
     # T3 title
-    (32.093, 33.953, "d_parade", 0.40, {"dim": 1.0, "blur": 1.5}),
+    (32.093, 33.953, "d_parade", 0.30, {"dim": 1.0, "blur": 1.5}),
     # D the army and the player's hand on it
-    (33.953, 35.814, "d_parade", 2.20, {}),
-    (35.814, 37.442, "d_recruit_spearman", 0.40, {}),
-    (37.442, 39.302, "d_recruit_swordsman", 0.50, {}),
-    (39.302, 40.698, "b2_city_march", 2.90, {}),
-    (40.698, 42.209, "d_army_window", 0.50, {}),
-    (42.209, 44.302, "b1_order_velkor", 3.20, {}),
-    (44.302, 46.163, "c_fight_velkor", 0.60, {}),
-    (46.163, 49.302, "c_fight_tenerys_city", 8.20, {}),
-    (49.302, 54.023, "t3_forest_reveal", 0.30, {}),
+    (33.953, 35.814, "d_parade", 2.10, {}),
+    (35.814, 37.442, "d_army_window", 0.20, {}),
+    (37.442, 38.442, "d_recruit_swordsman", 0.60, {}),
+    (38.442, 39.302, "d_recruit_spearman", 1.70, {}),
+    (39.302, 40.698, "b2_city_march", 1.60, {"crop": [200, 180, 1300]}),
+    (40.698, 42.209, "c_fight_tenerys_city", 6.60, {}),
+    (42.209, 44.302, "b1_order_velkor", 2.30, {}),                            # the composition: «All available»
+    (44.302, 46.163, "c_fight_velkor", 0.30, {}),                             # … and the squad meeting the beast
+    (46.163, 49.302, "c_fight_tenerys_city", 8.40, {}),
+    (49.302, 54.023, "t3_forest_reveal", 3.60, {}),
     # T4 title over the forest
-    (54.023, 55.930, "t3_forest_reveal", 5.00, {"dim": 1.0, "blur": 1.2}),
-    # E escalation
-    (55.930, 58.605, "e_guardian_tenerys", 2.40, {}),
-    (58.605, 61.465, "f_boss_a", 0.10, {}),
-    # T5 slot: the boss's roar, no title
-    (61.465, 63.791, "f_boss_a", 3.20, {}),
-    # F the biggest fight
-    (63.791, 64.721, "f_boss_a", 5.60, {}),
-    (64.721, 65.651, "f_boss_a", 9.00, {}),
-    (65.651, 66.581, "h_boss_b", 0.60, {}),
-    (66.581, 67.512, "f_boss_a", 11.20, {}),
-    (67.512, 68.558, "c_fight_velkor", 8.00, {}),
-    (68.558, 70.767, "h_boss_b", 3.40, {}),
+    (54.023, 55.930, "t3_forest_reveal", 7.05, {"dim": 1.0, "blur": 1.2}),
+    # E escalation: forest skirmish → the Forebear
+    (55.930, 58.605, "e_guardian_tenerys", 1.80, {"crop": [300, 100, 1440]}),
+    (58.605, 61.465, "f_boss_a", 0.05, {}),
+    # T5 slot: the beast's roar, no title
+    (61.465, 63.791, "f_boss_a", 6.10, {"crop": [480, 160, 1200]}),
+    # F the biggest fight — alternate scale and direction
+    (63.791, 64.721, "f_boss_a", 1.20, {}),
+    (64.721, 65.651, "h_boss_b", 3.40, {"crop": [500, 100, 1100]}),
+    (65.651, 66.581, "f_boss_a", 8.10, {"crop": [560, 180, 1100]}),
+    (66.581, 67.512, "c_fight_tenerys_city", 9.60, {}),
+    (67.512, 68.558, "f_boss_a", 9.20, {}),
+    (68.558, 70.767, "h_boss_b", 5.00, {}),
     # T6 last title
-    (70.767, 73.372, "h_boss_b", 5.20, {"dim": 1.0, "blur": 1.5}),
+    (70.767, 73.372, "f_boss_a", 10.30, {"dim": 1.0, "blur": 1.5}),
     # G pre-climax rush
-    (73.372, 74.070, "f_boss_a", 12.00, {}),
-    (74.070, 75.349, "c_fight_tenerys_city", 9.40, {}),
-    (75.349, 76.093, "h_boss_b", 6.40, {}),
-    (76.093, 77.023, "c_fight_velkor", 5.40, {}),
-    (77.023, 77.605, "e_guardian_tenerys", 4.20, {}),
-    (77.605, 78.535, "h_boss_b", 7.20, {}),
-    (78.535, 78.953, "f_boss_a", 12.60, {}),
+    (73.372, 74.070, "f_boss_a", 11.20, {"crop": [500, 120, 1200]}),
+    (74.070, 75.349, "c_fight_kornelom", 7.00, {}),
+    (75.349, 76.093, "h_boss_b", 8.40, {}),
+    (76.093, 77.023, "c_fight_velkor", 10.40, {}),
+    (77.023, 77.605, "e_guardian_tenerys", 5.00, {"crop": [300, 100, 1440]}),
+    (77.605, 78.535, "c_fight_tenerys_city", 10.80, {"crop": [420, 200, 1200]}),
+    (78.535, 78.953, "h_boss_b", 9.40, {"crop": [520, 150, 1100]}),
     (78.953, 79.419, None, 0, {"black": True}),
-    # H the climax — one held take
-    (79.419, 83.686, "h_boss_b", 9.80, {}),
-    # I end card (black under the card)
+    # H the climax — one held take: wind-up, the lunge at the squad, their answer, the fall
+    (79.419, 83.686, "h_boss_c", 1.80, {"crop": [240, 90, 1560]}),
+    # I end card (over black)
     (83.686, 86.660, None, 0, {"black": True}),
 ]
 
@@ -106,12 +107,17 @@ def main():
             c["take"] = take
             c["in"] = int(round(in_s * FPS))
         c.update(opts)
+        # game sound: quieter under the titles (the hit and the title read alone) and in the calm army section
+        if c.get("dim") and "sfx_db" not in c:
+            c["sfx_db"] = -8.0
+        elif 42.2 <= start < 54.0 and "sfx_db" not in c:
+            c["sfx_db"] = -6.0
         clips.append(c)
     # sanity: contiguous timeline
     for a, b in zip(CUT, CUT[1:]):
         assert abs(a[1] - b[0]) < 1e-6, (a, b)
     edl = {"fps": FPS, "length": 86.66, "clips": clips, "overlays": OVERLAYS,
-           "levels": {"music_db": 0.0, "sfx_db": -7.0, "vo_db": 1.0, "duck_db": 7.0}}
+           "levels": {"music_db": 0.0, "sfx_db": 4.0, "vo_db": 1.0, "duck_db": 8.0}}
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "edl.json")
     json.dump(edl, open(out, "w"), indent=1)
     print("clips", len(clips), "->", out)

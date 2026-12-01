@@ -79,7 +79,10 @@
     "F",
     "C"
    ],
-   "drums": "drive"
+   "drums": "drive",
+   "theme": true,
+   "theme_voice": "brass",
+   "theme_vel": 105
   },
   {
    "start": 32.093,
@@ -104,7 +107,11 @@
     "F",
     "C",
     "Bb"
-   ]
+   ],
+   "theme": true,
+   "theme_voice": "horns",
+   "theme_vel": 78,
+   "theme_strings": true
   },
   {
    "start": 54.023,
@@ -138,7 +145,11 @@
     "Gm",
     "A"
    ],
-   "drums": "drive"
+   "drums": "drive",
+   "theme": true,
+   "theme_voice": "brass",
+   "theme_vel": 118,
+   "theme_strings": true
   },
   {
    "start": 70.767,

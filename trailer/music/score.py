@@ -338,6 +338,27 @@ def compose(cues, out_dir):
         k = int((t - sec["start"]) // per) % len(prog)
         return prog[k]
 
+    # the DRENOVAR theme: a rising minor call and its answer (beats, note, length in beats)
+    THEME = [(0, "D4", 1.5), (1.5, "F4", 0.5), (2, "A4", 2), (4, "G4", 1), (5, "F4", 1), (6, "E4", 1.5), (7.5, "F4", 0.5),
+             (8, "D4", 3), (12, "A4", 1.5), (13.5, "Bb4", 0.5), (14, "A4", 1), (15, "G4", 1),
+             (16, "F4", 2), (18, "E4", 1), (19, "C#4", 1), (20, "D4", 4)]
+    for sec in cues["sections"]:
+        if not sec.get("theme"):
+            continue
+        start, end = float(sec["start"]), float(sec["end"])
+        shift = int(sec.get("theme_shift", 0))
+        loud = float(sec.get("theme_vel", 100))
+        voice = sec.get("theme_voice", "horns")
+        for b, n, ln in THEME:
+            t = start + b * beat
+            if t >= end - 0.05:
+                break
+            song.note(voice, t, midi(n) + shift, loud, min(ln * beat * 0.95, end - t))
+            if voice == "brass":
+                song.note("horns", t, midi(n) + shift - 12, loud * 0.85, min(ln * beat * 0.95, end - t))
+            if sec.get("theme_strings"):
+                song.note("trem", t, midi(n) + shift + 12, loud * 0.7, min(ln * beat * 0.95, end - t))
+
     for sec in cues["sections"]:
         start, end, kind = float(sec["start"]), float(sec["end"]), sec["kind"]
         energy = float(sec.get("energy", 1.0))

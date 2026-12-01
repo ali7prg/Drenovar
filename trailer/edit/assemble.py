@@ -129,6 +129,10 @@ def game_sound(edl, takes, length):
             seg = resample_poly(seg, SR, sr, axis=0)
         if seg.shape[1] == 1:
             seg = np.repeat(seg, 2, axis=1)
+        # every clip's game sound to a common level (the takes were mixed by the game for a player at
+        # different zooms): RMS to -24 dBFS, boost capped at +22 dB, then the clip's own trim
+        rms = np.sqrt(np.mean(seg ** 2)) + 1e-9
+        seg = seg * min(10 ** (22 / 20), 10 ** (-24 / 20) / rms)
         f = min(len(seg) // 2, int(0.006 * SR))
         if f > 0:
             ramp = np.linspace(0, 1, f)[:, None]
@@ -164,6 +168,7 @@ def mix(edl, takes, music_path, vo_path, out):
     duck = uniform_filter1d(duck, size=int(0.12 * SR))
     music *= (10 ** (-lv.get("duck_db", 6.0) * duck / 20))[:, None]
     sfx *= (10 ** (-4.0 * duck / 20))[:, None]
+    sfx = np.tanh(sfx / 0.5) * 0.5
     stems_dir = out + "_stems"
     os.makedirs(stems_dir, exist_ok=True)
     for name, s in (("music", music), ("game_sound", sfx), ("narrator", vo)):

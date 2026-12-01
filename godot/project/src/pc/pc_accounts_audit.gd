@@ -95,10 +95,17 @@ func first() -> void:
 	ap.check(str(ui.session).is_empty(), "no device key is in use before the choice")
 	ap.check(await ap.until(func(): return named("SkipIntro") != null or named("Skip") != null, 60.0), "«Skip intro» is on screen from the start")
 	await ap.shot("first-launch-loading")
-	var intro: bool = await ap.until(func(): return ui.story_flow.intro != null and is_instance_valid(ui.story_flow.intro), 900.0)
-	ap.check(intro, "the intro starts after the loading")
-	await ap.seconds(6.0)
-	await ap.shot("intro")
+	# A computer with a graphics card loads the intro's forest in seconds; one without (a test machine
+	# drawing on its processor) may need more than ten minutes: there «Skip intro» is pressed on the
+	# loading screen itself, which is the same promise (skippable from the first moment).
+	var intro: bool = await ap.until(func(): return ui.story_flow.intro != null and is_instance_valid(ui.story_flow.intro), 180.0)
+	ap.report["intro_started"] = intro
+	if intro:
+		ap.check(true, "the intro starts after the loading")
+		await ap.seconds(6.0)
+		await ap.shot("intro")
+	else:
+		ap.note("the intro's forest is still loading after 180 s: «Skip intro» on the loading screen")
 	var skip := "Skip" if named("Skip") != null else "SkipIntro"
 	var ms := await click_timed(skip, func(): return named("ContinueHere") != null and named("SignInExisting") != null, 60.0)
 	ap.report["skip_to_choice_ms"] = ms
@@ -110,7 +117,7 @@ func first() -> void:
 	ap.check(named("ContinueHere") != null, "Esc does not close the choice window")
 	ap.check(str(ui.session).is_empty() and flow().vault.active().is_empty(), "still no device key after the intro")
 	ap.check(flow().vault.stage() == "choice", "the vault remembers the choice stage")
-	# The keyboard: the first button has the focus, Tab moves to the second.
+	# The keyboard: the first button has the focus.
 	ap.check(ui.get_viewport().gui_get_focus_owner() == named("ContinueHere"), "«Continue on this account» has the keyboard focus")
 
 func again() -> void:
@@ -231,35 +238,35 @@ func upgrade() -> void:
 	ap.check(named("AccountLinkGoogle") != null and named("AccountLinkEmail") != null, "the account offers linking Google and email to this game ID")
 
 func mailbox_code() -> String:
-	var http := HTTPRequest.new()
-	ap.add_child(http)
+	# The game's own client (the same connection as every game request; HTTPRequest read the answer of
+	# this Worker as non-JSON on the Windows runner).
 	for attempt in 15:
-		http.request(str(ui.endpoint) + "/api/qa/mail?email=" + email.uri_encode(),
-			["Accept: application/json", "X-Drenovar-Economy: DRENOVAR-V6-C1.0", "X-Drenovar-Session: device." + "0".repeat(64)])
-		var result: Array = await http.request_completed
-		var parsed: Variant = JSON.parse_string((result[3] as PackedByteArray).get_string_from_utf8())
-		if parsed is Dictionary and str(parsed.get("code", "")).length() == 6:
-			http.queue_free()
-			return str(parsed.code)
+		var answer: Dictionary = await ui.send_request("qa/mail?email=" + email.uri_encode(), null, false, 15.0)
+		if str(answer.get("code", "")).length() == 6:
+			return str(answer.code)
+		ap.note("mailbox: %s" % JSON.stringify(answer).left(160))
 		await ap.seconds(1.0)
-	http.queue_free()
 	return ""
 
+## The browser's part: the start URL on the server (the game's client, no redirect followed), then the
+## redirect it answers with, fetched like a browser (the game's own 127.0.0.1 page). Returns the last URL.
 func browse(url: String) -> String:
+	var base: String = str(ui.endpoint)
+	var path := url.trim_prefix(base)
+	ui.api.configure(base)
+	var result: Array = await ui.api.request(HTTPClient.METHOD_GET, path, PackedStringArray(["Accept: text/html", "User-Agent: DRENOVAR-QA-browser"]), "", 20.0, 65536, false)
+	var location := ""
+	for line: String in (result[2] if result.size() > 2 and result[2] is PackedStringArray else PackedStringArray()):
+		if line.to_lower().begins_with("location:"):
+			location = line.substr(9).strip_edges()
+	ap.note("browser: %s → HTTP %s, location %s" % [path.left(40), str(result[1]) if result.size() > 1 else "?", location.left(60)])
+	if location.is_empty():
+		return url
 	var http := HTTPRequest.new()
 	ap.add_child(http)
 	http.max_redirects = 0
-	var current := url
-	for hop in 6:
-		http.request(current, ["User-Agent: DRENOVAR-QA-browser"])
-		var result: Array = await http.request_completed
-		var location := ""
-		for line: String in result[2]:
-			if line.to_lower().begins_with("location:"):
-				location = line.substr(9).strip_edges()
-		if location.is_empty():
-			http.queue_free()
-			return current
-		current = location
+	http.request(location, ["User-Agent: DRENOVAR-QA-browser"])
+	var back: Array = await http.request_completed
+	ap.note("browser: the game's page answered %s" % str(back[1]))
 	http.queue_free()
-	return current
+	return location

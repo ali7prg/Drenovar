@@ -1,4 +1,4 @@
-# DRENOVAR для Windows — сборка 1033 (pc2)
+# DRENOVAR для Windows — сборка 1033 (pc3)
 
 Тестовая сборка для Windows 10/11 (64-bit). Распакуйте архив, откройте папку DRENOVAR и запустите DRENOVAR.exe (рядом должен лежать DRENOVAR.pck).
 

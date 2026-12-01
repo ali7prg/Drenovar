@@ -1,7 +1,7 @@
 """Smoothness of a creature's legs: acceleration of the paw vertices in the world frame (numpy only).
 
 The 1031 measure of «лапы дёргаются»: every vertex of a leg's paw and lower leg (both LODs), carried at
-the clip's speed_mps, per frame; second differences at the clip's frame rate. Per leg: the largest
+the clip's speed_mps, per frame; second differences at the clip's frame rate. Per leg (and root of Kornelom): the largest
 acceleration and its 95th percentile over frames (m/s^2).
 
   python3 -I jerkcheck.py <species_runtime.gltf> <clip_manifest.json> clip [clip ...]
@@ -33,7 +33,7 @@ def main():
             frames.append(rig.skin(rig.sk.fk(T, R)))
         n = len(times) - 1   # loops: the last frame repeats the first
         for leg in sorted(rig.legs):
-            if not leg.startswith(("front", "hind")):
+            if not leg.startswith(("front", "hind", "root")):
                 continue
             per_frame = []
             for q in range(n):

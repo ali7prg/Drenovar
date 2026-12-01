@@ -369,7 +369,7 @@ static func attack_clip(member_key: String, strike: float) -> StringName:
 # Loops: started once (blended), then left running; `tempo` scales walk/run.
 # One-shots: `time_s` is derived from server time; the clip plays naturally and
 # is re-seeked only when it drifts, so blends survive and snapshots never restart it.
-static func drive(model: Node3D, clip: StringName, time_s := -1.0, tempo := 1.0, start_fraction := 0.0) -> void:
+static func drive(model: Node3D, clip: StringName, time_s := -1.0, tempo := 1.0, start_fraction := 0.0, exact := false) -> void:
 	var i := info(model)
 	var player: AnimationPlayer = i.get("player")
 	if not is_instance_valid(player):
@@ -377,6 +377,18 @@ static func drive(model: Node3D, clip: StringName, time_s := -1.0, tempo := 1.0,
 	var name := animation_name(i, clip)
 	var anim := player.get_animation(name)
 	if anim == null:
+		return
+	if exact and time_s >= 0.0:
+		# A pose that must match a motion driven by the same clock (the patrol's stepped turn: the body's
+		# yaw follows the clip's own yaw curve frame for frame). The player neither runs on its own clock
+		# (it drifted up to DRIFT_S, and its own update could add a frame) nor crossfades in: with the body
+		# already turning, a pose 1-2 frames off or blended moved the planted paws (QA 1032-pc3: 4.5 cm).
+		if player.assigned_animation != name:
+			player.play(name, 0.0)
+		player.speed_scale = 1.0
+		player.pause()
+		player.seek(clampf(time_s, 0.0, anim.length), true)
+		i.clip = clip
 		return
 	player.speed_scale = tempo if time_s < 0.0 else 1.0
 	# No blend for the very first clip after hand-over (nothing of ours to blend from).

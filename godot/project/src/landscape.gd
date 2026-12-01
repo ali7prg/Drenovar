@@ -2357,7 +2357,7 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				# (1030 QA: the 0.35 floor let a level III Tenerys' paws slide; the clips' planted paws travel
 				# exactly at speed_mps, so the tempo is that ratio within what still reads as walking)
 				tempo = clampf(ground_speed / maxf(0.05, CreatureVisuals.clip_speed(species, "Walk") * actor.scale.x), 0.2, 2.5)
-			CombatV010.drive(actor, v010_clip, v010_time, tempo)
+			CombatV010.drive(actor, v010_clip, v010_time, tempo, 0.0, turn_clip != &"" and v010_clip == turn_clip)
 			if v2:
 				# Runes, veins and seams go out over the death clip and stay out on the corpse.
 				var death_s := float(CreatureVisuals.clip_row(species, "death").get("length_s", 2.0))

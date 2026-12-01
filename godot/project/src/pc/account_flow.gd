@@ -82,8 +82,8 @@ func first_launch_state() -> Dictionary:
 
 ## main.gd _ready, after the launch screen: what the computer's accounts ask for.
 func after_launch() -> void:
-	ask_info()
 	if not vault.active().is_empty():
+		ask_info()
 		return
 	first_launch = true
 	if not str(vault.data.get("pending_guest", "")).is_empty():
@@ -282,6 +282,10 @@ func choice_button(parent: Container, title: String, line: String, kind: String,
 	return button
 
 func show_choice(status := "") -> void:
+	# Which ways in the server offers (no identity is sent): asked once the choice is on screen, so
+	# the launch and the intro send nothing at all.
+	if info.is_empty():
+		ask_info()
 	var menu = ui.v6_panels.menu_view
 	ui.open_modal(Lang.t("Добро пожаловать"), "full", Lang.t("DRENOVAR · АККАУНТ"))
 	lock_window()

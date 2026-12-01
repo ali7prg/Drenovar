@@ -7,14 +7,14 @@ written by `edit/build_edl.py`). Footage: the published Windows build `desktop-v
 ## Technical
 | Check | Result |
 |---|---|
-| Picture | H.264 High, 1920×1080, 30 fps constant, yuv420p, BT.709, 2600 frames = 86.667 s; full decode with no errors |
+| Picture | H.264 High (CRF 13), 1920×1080, 30 fps constant, yuv420p, BT.709, 2600 frames = 86.667 s; full decode with no errors; 401,131,604 bytes (under the 400 MiB attachment limit), SSIM 0.97 against the 4:4:4 edit |
 | Dropped/duplicated frames | none: every frame was rendered by the game's Movie Maker on a fixed 30 fps clock (no real-time capture). `freezedetect` (−60 dB, 0.6 s) finds only the planned holds: the two black pauses (02.57–03.53, 78.97–79.43) and the still UI windows (06.50 map, 08.93 «Send the squad», 35.80 Army window, 42.20/43.40 squad window), where only the pointer and buttons change |
 | Sound | AAC-LC 48 kHz stereo 320 kb/s; −14.0 LUFS integrated, −1.0 dBTP, LRA 4.3 LU (reference 5.6) |
 | A/V sync | game sound cross-correlated with the source takes in three clips (63.79 Forebear, 16.74 Tenerys in the town, 79.42 climax): offsets +9 / −11 / +14 ms, i.e. within half a frame — hits, bowstrings, footsteps and roars sit on their frames |
 | Phone speaker | mono, 300 Hz–7 kHz, limited + Whisper on the final mix: 9/9 narrator lines, 100 % word accuracy (the name heard as «Draenovar» with all syllables) |
 | Foreign windows / OS chrome | none: borderless 1920×1080 game window, no desktop, cursor only where the player clicks (B1, D) |
 | English | titles «CHOOSE YOUR HUNT», «COMMAND YOUR SQUAD», «ENTER THE / FOREST OF THE LOST», «FACE THE FOREBEAR», end card «LANDS OF THE SEVEN BANNERS»; game UI in English (Woodland Velkor, Assembling the squad, Send the squad, Army and siege, Infantry barracks, Swordsman, Spearman); narrator script in §4 — read at full resolution, no errors |
-| iPhone copy | `DRENOVAR_Trailer_iPhone.mp4`: HEVC (hvc1) two-pass from the master, same 86.667 s and full mix (AAC 160 kb/s), sized under 30,000,000 bytes |
+| iPhone copy | `DRENOVAR_Trailer_iPhone.mp4`: HEVC Main (hvc1) two-pass from the master, 1920×1080, 2600 frames, full mix (AAC 160 kb/s, −14.1 LUFS), 28,264,268 bytes (< 30,000,000); SSIM 0.93 against the edit |
 
 ## Against the reference (timecodes of the final)
 | Block | Final | Reference | Verdict |

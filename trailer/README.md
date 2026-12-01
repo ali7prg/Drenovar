@@ -25,12 +25,13 @@ edit/deliver.sh <out_prefix> <out_dir>
 ```
 
 ## Deliverables and sources
-The finished videos and the media of the edit are attached to the draft GitHub release
-«DRENOVAR trailer — PC build 1032 (pc4)» (not public):
-- `DRENOVAR_Trailer_master_1080p30.mp4`: master, 1920×1080, 30 fps, H.264 High CRF 12, AAC 320 kb/s, −14 LUFS.
+The finished videos and the media of the edit are too large for git; they were handed to the owner as files (not
+published), each under the 400 MiB attachment limit:
+- `DRENOVAR_Trailer_master_1080p30.mp4`: master, 1920×1080, 30 fps, H.264 High CRF 13, AAC 320 kb/s, −14 LUFS.
 - `DRENOVAR_Trailer_iPhone.mp4`: the whole trailer in HEVC (hvc1), under 30,000,000 bytes.
-- `DRENOVAR_Trailer_source_takes.tar`: every extracted take (`<take>.mkv` 4:4:4 CRF 8 at 30 fps, `<take>.wav` the take's
-  game sound, `<take>.json` its source session and frame range); the `takes_dir` for `assemble.py`.
+- `DRENOVAR_Trailer_takes_part1…4.tar`: all 17 extracted takes, used and rejected (`<take>.mkv` 4:4:4 CRF 8 at 30 fps,
+  `<take>.wav` the take's game sound, `<take>.json` its source session and frame range); unpack all four into one folder
+  to get the `takes_dir` for `assemble.py`.
 - `DRENOVAR_Trailer_edit_media.tar`: `edl.json` (same as `edit/build_edl.py` writes), rendered titles (`titles/`),
   score (`music/music.wav`, `score.mid`, orchestra and effects stems), narrator (`narrator/vo.wav`, per-line files, timing),
   final mix and its stems (`mix/final_mix.wav`, `music.wav`, `game_sound.wav`, `narrator.wav`).

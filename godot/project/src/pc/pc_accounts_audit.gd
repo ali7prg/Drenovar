@@ -11,6 +11,13 @@ extends RefCounted
 ##            consent) up to the game's own 127.0.0.1 page
 ##   switch   «Switch account» → «Sign in to another account» → a code by email (the test server's QA
 ##            mailbox, --autoplay-email=) → the other profile; then back to the guest from the list
+##   link-email    Menu → Account → «Link email» → the code from the email (a real inbox through the
+##                 forwarder when the server sends real email) → email is a sign-in method of this game ID
+##   signin-email  a fresh install on the choice window: «Sign in to an existing account» → «Sign in with a
+##                 code from email» → the code → the profile the email is linked to (ids.guest) opens
+##   google-start  a fresh install on the choice window: «Sign in to an existing account» → «Sign in with
+##                 Google»: the server's start link leads to Google's own sign-in page; «Cancel» goes back
+##                 (choosing a Google account is a person's step)
 ##   upgrade  an install of 1032 (its device key in the old session store): the base opens without a
 ##            choice, the key moves to the sealed vault (DPAPI on Windows) and the old copy is removed
 ## --autoplay-ids=<file>: game IDs seen by earlier steps (JSON), compared and extended.
@@ -68,6 +75,12 @@ func run() -> void:
 			await switch()
 		"upgrade":
 			await upgrade()
+		"link-email":
+			await link_email()
+		"signin-email":
+			await signin_email()
+		"google-start":
+			await google_start()
 	ap.report["vault"] = {"protection": flow().vault.protection, "stage": flow().vault.stage(), "profiles": flow().vault.profiles().size(),
 		"active_player": str(flow().vault.profile(flow().vault.active()).get("playerId", "")), "error": flow().vault.last_error}
 	save_ids()
@@ -225,6 +238,95 @@ func switch() -> void:
 	var back: bool = await ap.until(func(): return str(ui.player_id) == guest and not ui.modal.visible and not ui.restoring_session, 90.0)
 	ap.check(back, "back in the guest from the saved list (%s)" % ui.player_id)
 	await ap.shot("guest-again")
+
+## The email and code windows: the address, «Send code», the 6 digits from the email. True once the
+## code is typed (the game checks it by itself).
+func enter_email_code(what: String) -> bool:
+	if not ap.check(await wait_named("EmailField", 10.0), "the email field (%s)" % what):
+		return false
+	(named("EmailField") as LineEdit).text = email
+	await ap.shot(what + "-email")
+	var sent_at := Time.get_ticks_msec()
+	await ap.click_named("SendCode")
+	var sent: bool = await wait_named("CodeField", 60.0)
+	ap.report[what + "_send_ms"] = Time.get_ticks_msec() - sent_at
+	ap.check(sent, "the server sent the code (%d ms)" % ap.report[what + "_send_ms"])
+	if not sent:
+		return false
+	var code := await mailbox_code()
+	ap.report[what + "_mail_ms"] = Time.get_ticks_msec() - sent_at
+	if not ap.check(code.length() == 6, "the email with the code arrived (%d ms after «Send code»)" % ap.report[what + "_mail_ms"]):
+		return false
+	await ap.shot(what + "-code")
+	(named("CodeField") as LineEdit).text = code
+	(named("CodeField") as LineEdit).text_changed.emit(code)
+	return true
+
+func link_email() -> void:
+	await ap.until(func(): return not str(ui.player_id).is_empty() and not ui.restoring_session, 180.0)
+	var guest := str(ui.player_id)
+	ap.check(guest == str(ids.get("guest", guest)), "the guest opens (%s)" % guest)
+	await open_account()
+	await ap.shot("account-before-link")
+	ap.check(await ap.click_named("AccountLinkEmail"), "«Link email» in Menu → Account")
+	if not await enter_email_code("link"):
+		return
+	var linked := func() -> bool:
+		var now: Array = flow().vault.profile(str(ui.session)).get("methods", [])
+		return now.any(func(m): return m.get("kind", "") == "email")
+	ap.check(await ap.until(linked, 90.0), "email is a sign-in method of this game ID")
+	await ap.seconds(1.0)
+	await ap.shot("email-linked")
+	ap.check(str(ui.player_id) == guest, "the same game ID after linking (%s)" % ui.player_id)
+	ids["email_linked_to"] = guest
+
+func to_sign_in() -> bool:
+	if not ap.check(await wait_named("SignInExisting", 180.0), "the choice window"):
+		return false
+	ap.check(str(ui.session).is_empty() and flow().vault.active().is_empty(), "no game ID on this computer yet")
+	await ap.click_named("SignInExisting")
+	var both: bool = await ap.until(func(): return named("SignInGoogle") != null and named("SignInEmail") != null, 10.0)
+	ap.check(both, "«Sign in»: Google and a code from email")
+	await ap.shot("sign-in")
+	return both
+
+func signin_email() -> void:
+	if not await to_sign_in():
+		return
+	await ap.click_named("SignInEmail")
+	if not await enter_email_code("signin"):
+		return
+	var opened: bool = await ap.until(func(): return not str(ui.player_id).is_empty() and str(ui.player_id) != "first-launch" and not ui.restoring_session and not ui.modal.visible, 120.0)
+	ap.check(opened, "signed in: a settlement is open (%s)" % ui.player_id)
+	ap.check(str(ui.player_id) == str(ids.get("email_linked_to", "?")), "it is the profile the email is linked to (%s)" % ids.get("email_linked_to", "?"))
+	ap.check(flow().vault.profiles().size() == 1 and flow().vault.stage() == "done", "one saved profile on this computer, no choice window next time")
+	ids["signed_in"] = str(ui.player_id)
+	await ap.seconds(2.0)
+	await ap.shot("signed-in-settlement")
+
+func google_start() -> void:
+	if not await to_sign_in():
+		return
+	await ap.click_named("SignInGoogle")
+	ap.check(await wait_named("GoogleWaiting", 15.0), "the game waits for the browser")
+	await ap.shot("google-waiting")
+	var base: String = str(ui.endpoint)
+	var path := "/auth/google/start?n=%s&p=%d&l=%s" % [flow().google_nonce.sha256_text(), flow().browser.port, Lang.language]
+	ui.api.configure(base)
+	var result: Array = await ui.api.request(HTTPClient.METHOD_GET, path, PackedStringArray(["Accept: text/html", "User-Agent: DRENOVAR-QA-browser"]), "", 20.0, 65536, false)
+	var location := ""
+	for line: String in (result[2] if result.size() > 2 and result[2] is PackedStringArray else PackedStringArray()):
+		if line.to_lower().begins_with("location:"):
+			location = line.substr(9).strip_edges()
+	ap.report["google_location"] = location.get_slice("?", 0)
+	ap.check(location.begins_with("https://accounts.google.com/o/oauth2/v2/auth?"), "the server sends the browser to Google (%s)" % location.get_slice("?", 0))
+	ap.check(location.contains("redirect_uri=" + (str(ui.LIVE_SERVER) + "/auth/google/callback").uri_encode()) or not str(ui.auth_browser_base).is_empty(),
+		"Google returns to %s/auth/google/callback" % ui.LIVE_SERVER)
+	ap.check(location.contains("code_challenge_method=S256") and location.contains("scope=openid"), "PKCE and the openid scope")
+	await ap.seconds(7.0)   # two polls of the server: still pending, nothing created
+	await ap.click_named("GoogleCancel")
+	ap.check(await wait_named("SignInExisting", 15.0), "«Cancel» goes back to the choice window")
+	ap.check(str(ui.session).is_empty() and flow().vault.profiles().is_empty(), "nothing was created on this computer")
 
 func upgrade() -> void:
 	var opened: bool = await ap.until(func(): return not str(ui.player_id).is_empty() and ui.player_id != "first-launch" and not ui.restoring_session, 180.0)

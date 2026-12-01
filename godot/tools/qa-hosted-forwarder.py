@@ -25,8 +25,31 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 OPENER = urllib.request.build_opener(NoRedirect)
 
+# QA_MAILTM_INBOX=<inbox.json>: GET /api/qa/mail answers with the code of the newest real email in a
+# mail.tm inbox not answered before (the server itself has no QA mailbox when it sends real email).
+MAILTM = None
+SERVED = set()
+if os.environ.get('QA_MAILTM_INBOX'):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import qa_mailtm as MAILTM
+    SERVED = {m['id'] for m in MAILTM.messages()}
+
 class Forward(BaseHTTPRequestHandler):
+    def real_mail(self):
+        found = MAILTM.newest_after(SERVED, 12.0)
+        if found:
+            SERVED.add(found['id'])
+            sys.stderr.write('qa mail: %s from %s after the request\n' % (found['subject'].split(':')[0], found['from'].split('@')[-1]))
+        data = json.dumps({'code': found['code'], 'subject': 'real email', 'from': found['from'].split('@')[-1], 'createdAt': found['createdAt']}
+            if found else {'error': 'no new email yet'}).encode()
+        self.send_response(200 if found else 404)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
     def handle_one(self, method):
+        if MAILTM and method == 'GET' and self.path.startswith('/api/qa/mail'):
+            return self.real_mail()
         started = time.time()
         length = int(self.headers.get('content-length') or 0)
         body = self.rfile.read(length) if length else None

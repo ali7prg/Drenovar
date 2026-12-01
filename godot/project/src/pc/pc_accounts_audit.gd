@@ -1,0 +1,265 @@
+extends RefCounted
+## The accounts route of the PC autopilot (--autoplay=accounts --autoplay-step=<step>): the windows of
+## accounts-v1 played with the mouse in the game's own executable, one step per launch on the same user
+## folder (QA of build 1033; only created with those arguments).
+##   first    a clean install: the intro starts with «Skip intro»; skip → the choice window (both buttons);
+##            the game closes on the choice window
+##   again    the next launch returns to the choice window; «Continue on this account» clicked twice →
+##            one guest, the link offer, «Play without linking»
+##   restart  the next launch opens that guest by itself
+##   google   Menu → Account → «Link Google»; the browser part is played here (the test server's QA
+##            consent) up to the game's own 127.0.0.1 page
+##   switch   «Switch account» → «Sign in to another account» → a code by email (the test server's QA
+##            mailbox, --autoplay-email=) → the other profile; then back to the guest from the list
+##   upgrade  an install of 1032 (its device key in the old session store): the base opens without a
+##            choice, the key moves to the sealed vault (DPAPI on Windows) and the old copy is removed
+## --autoplay-ids=<file>: game IDs seen by earlier steps (JSON), compared and extended.
+
+const Lang = preload("res://src/i18n/loc.gd")
+const SessionStore = preload("res://src/session_store.gd")
+
+var ap: Node        # pc_autoplay.gd
+var ui: Node        # main.gd
+var step := "first"
+var email := ""
+var ids_path := ""
+var ids := {}
+
+func _init(autoplay: Node) -> void:
+	ap = autoplay
+	ui = autoplay.ui
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--autoplay-step="):
+			step = arg.trim_prefix("--autoplay-step=")
+		elif arg.begins_with("--autoplay-email="):
+			email = arg.trim_prefix("--autoplay-email=")
+		elif arg.begins_with("--autoplay-ids="):
+			ids_path = arg.trim_prefix("--autoplay-ids=")
+	if not ids_path.is_empty() and FileAccess.file_exists(ids_path):
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(ids_path))
+		if parsed is Dictionary:
+			ids = parsed
+
+func flow() -> Node:
+	return ui.account_flow
+
+func save_ids() -> void:
+	if ids_path.is_empty():
+		return
+	var file := FileAccess.open(ids_path, FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(ids, "  "))
+		file.close()
+
+func run() -> void:
+	ap.report["accounts_step"] = step
+	if not ap.check(flow() != null, "the PC account flow is on (%s)" % step):
+		return
+	match step:
+		"first":
+			await first()
+		"again":
+			await again()
+		"restart":
+			await restart()
+		"google":
+			await google()
+		"switch":
+			await switch()
+		"upgrade":
+			await upgrade()
+	ap.report["vault"] = {"protection": flow().vault.protection, "stage": flow().vault.stage(), "profiles": flow().vault.profiles().size(),
+		"active_player": str(flow().vault.profile(flow().vault.active()).get("playerId", "")), "error": flow().vault.last_error}
+	save_ids()
+
+func named(control_name: String) -> Control:
+	return ap.named(control_name)
+
+func wait_named(control_name: String, timeout: float) -> bool:
+	return await ap.until(func(): return named(control_name) != null, timeout)
+
+## A mouse click on a named button; returns milliseconds from the click to its first visible answer
+## (`answered`), or -1.
+func click_timed(control_name: String, answered: Callable, timeout := 10.0) -> float:
+	if not await wait_named(control_name, timeout):
+		ap.check(false, "«%s» is on screen" % control_name)
+		return -1.0
+	var started := Time.get_ticks_usec()
+	await ap.click_control(named(control_name))
+	if not await ap.until(answered, timeout):
+		return -1.0
+	return (Time.get_ticks_usec() - started) / 1000.0
+
+func first() -> void:
+	ap.check(flow().first_launch, "a clean install starts as a first launch")
+	ap.check(str(ui.session).is_empty(), "no device key is in use before the choice")
+	ap.check(await ap.until(func(): return named("SkipIntro") != null or named("Skip") != null, 60.0), "«Skip intro» is on screen from the start")
+	await ap.shot("first-launch-loading")
+	var intro: bool = await ap.until(func(): return ui.story_flow.intro != null and is_instance_valid(ui.story_flow.intro), 600.0)
+	ap.check(intro, "the intro starts after the loading")
+	await ap.seconds(6.0)
+	await ap.shot("intro")
+	var skip := "Skip" if named("Skip") != null else "SkipIntro"
+	var ms := await click_timed(skip, func(): return named("ContinueHere") != null and named("SignInExisting") != null, 60.0)
+	ap.report["skip_to_choice_ms"] = ms
+	ap.check(ms >= 0.0, "«Skip intro» opens the choice window (%.0f ms)" % ms)
+	await ap.seconds(1.0)
+	await ap.shot("choice")
+	ap.check(ui.modal_required, "the choice window stays until a choice is made")
+	await ap.tap_key(KEY_ESCAPE)
+	ap.check(named("ContinueHere") != null, "Esc does not close the choice window")
+	ap.check(str(ui.session).is_empty() and flow().vault.active().is_empty(), "still no device key after the intro")
+	ap.check(flow().vault.stage() == "choice", "the vault remembers the choice stage")
+	# The keyboard: the first button has the focus, Tab moves to the second.
+	ap.check(ui.get_viewport().gui_get_focus_owner() == named("ContinueHere"), "«Continue on this account» has the keyboard focus")
+
+func again() -> void:
+	ap.check(await wait_named("ContinueHere", 120.0), "the next launch returns to the choice window")
+	ap.check(ui.story_flow.intro == null or not is_instance_valid(ui.story_flow.intro), "no intro the second time")
+	await ap.shot("choice-again")
+	var button: Control = named("ContinueHere")
+	var at: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
+	await ap.move_to(at)
+	var started := Time.get_ticks_usec()
+	ap.button_event(MOUSE_BUTTON_LEFT, true)
+	await ap.frames(1)
+	ap.button_event(MOUSE_BUTTON_LEFT, false)
+	await ap.frames(1)
+	var reaction := (Time.get_ticks_usec() - started) / 1000.0
+	ap.button_event(MOUSE_BUTTON_LEFT, true, true)   # the second click of a double click
+	await ap.frames(1)
+	ap.button_event(MOUSE_BUTTON_LEFT, false)
+	ap.report["continue_reaction_ms"] = snappedf(reaction, 0.1)
+	ap.check((named("ContinueHere") as BaseButton).disabled, "«Continue» answers at once (%.0f ms) and takes no second click" % reaction)
+	await ap.shot("creating")
+	var offered: bool = await ap.until(func(): return named("LinkLater") != null, 120.0)
+	ap.report["continue_to_settlement_ms"] = snappedf((Time.get_ticks_usec() - started) / 1000.0, 0.1)
+	ap.check(offered, "the guest is created: the link offer appears (%.0f ms)" % ap.report.continue_to_settlement_ms)
+	ids["guest"] = str(ui.player_id)
+	ap.check(not str(ui.player_id).is_empty() and str(ui.player_id) != "first-launch", "a real game ID (%s)" % ui.player_id)
+	ap.check(named("LinkGoogle") != null and named("LinkEmail") != null, "«Link Google», «Link email», «Play without linking»")
+	await ap.shot("link-offer")
+	await ap.click_named("LinkLater")
+	await ap.seconds(1.5)
+	ap.check(not ui.modal.visible, "«Play without linking» opens the settlement")
+	ap.check(flow().vault.stage() == "done" and str(flow().vault.data.pending_guest).is_empty(), "the vault holds the guest, no creation pending")
+	await ap.shot("guest-settlement")
+
+func restart() -> void:
+	var ok: bool = await ap.until(func(): return not str(ui.player_id).is_empty() and ui.player_id != "first-launch" and not ui.restoring_session, 180.0)
+	ap.check(ok, "the restart opens the last profile by itself")
+	ap.check(str(ui.player_id) == str(ids.get("guest", "")), "the same game ID as before the restart (%s)" % ui.player_id)
+	ap.check(not flow().first_launch and named("ContinueHere") == null, "no choice window on a normal launch")
+	ap.check(flow().vault.protection == ("dpapi" if OS.get_name() == "Windows" else "file-key"), "the vault is sealed (%s)" % flow().vault.protection)
+	await ap.shot("restart")
+
+func open_account() -> void:
+	ui.close_modal()
+	await ap.click_control(ui.nav_buttons.menu)
+	await ap.until(func(): return named("Tile_key") != null, 10.0)
+	await ap.click_named("Tile_key")
+	await ap.until(func(): return named("SwitchAccount") != null, 20.0)
+	await ap.seconds(0.6)
+
+func google() -> void:
+	await ap.until(func(): return not str(ui.player_id).is_empty() and not ui.restoring_session, 180.0)
+	await open_account()
+	await ap.shot("account")
+	ap.check(await ap.click_named("AccountLinkGoogle"), "«Link Google» in Menu → Account")
+	ap.check(await wait_named("GoogleWaiting", 15.0), "the game waits for the browser")
+	await ap.shot("google-waiting")
+	var port: int = flow().browser.port
+	ap.check(port > 0, "the game listens on 127.0.0.1:%d for the way back" % port)
+	var base: String = str(ui.auth_browser_base) if not str(ui.auth_browser_base).is_empty() else str(ui.endpoint)
+	var url := "%s/auth/google/start?n=%s&p=%d&l=%s&qa_sub=autoplay-%d" % [base, flow().google_nonce.sha256_text(), port, Lang.language, Time.get_unix_time_from_system()]
+	var landed := await browse(url)
+	ap.check(landed.begins_with("http://127.0.0.1:%d/drenovar/auth?r=ok" % port), "the browser comes back to the game")
+	var done: bool = await ap.until(func(): return named("GoogleWaiting") == null, 30.0)
+	await ap.seconds(2.0)
+	await ap.shot("google-linked")
+	var methods: Array = flow().vault.profile(str(ui.session)).get("methods", [])
+	ap.check(done and methods.any(func(m): return m.get("kind", "") == "google"), "Google is linked to the guest's game ID")
+	ap.check(str(ui.player_id) == str(ids.get("guest", ui.player_id)), "the same game ID after linking")
+
+func switch() -> void:
+	await ap.until(func(): return not str(ui.player_id).is_empty() and not ui.restoring_session, 180.0)
+	var guest := str(ui.player_id)
+	await open_account()
+	await ap.click_named("SwitchAccount")
+	await ap.until(func(): return named("SignInAnother") != null, 10.0)
+	await ap.shot("switch-list")
+	await ap.click_named("SignInAnother")
+	if await wait_named("LinkLater", 4.0):
+		ap.check(true, "leaving an unlinked guest offers linking first")
+		await ap.click_named("LinkLater")
+	await ap.click_named("SignInEmail")
+	await wait_named("EmailField", 10.0)
+	(named("EmailField") as LineEdit).text = email
+	await ap.click_named("SendCode")
+	ap.check(await wait_named("CodeField", 40.0), "the code was sent")
+	var code := await mailbox_code()
+	ap.check(code.length() == 6, "the test server's mailbox has the code")
+	await ap.shot("code-entry")
+	(named("CodeField") as LineEdit).text = code
+	(named("CodeField") as LineEdit).text_changed.emit(code)
+	var switched: bool = await ap.until(func(): return not str(ui.player_id).is_empty() and str(ui.player_id) != guest and not ui.restoring_session and not ui.modal.visible, 90.0)
+	ap.check(switched, "signed in: the other profile is open (%s)" % ui.player_id)
+	ids["other"] = str(ui.player_id)
+	await ap.shot("profile-b")
+	await open_account()
+	await ap.click_named("SwitchAccount")
+	await ap.until(func(): return named("OpenProfile") != null, 10.0)
+	await ap.click_named("OpenProfile")
+	if await wait_named("LinkLater", 3.0):
+		await ap.click_named("LinkLater")
+	var back: bool = await ap.until(func(): return str(ui.player_id) == guest and not ui.modal.visible and not ui.restoring_session, 90.0)
+	ap.check(back, "back in the guest from the saved list (%s)" % ui.player_id)
+	await ap.shot("guest-again")
+
+func upgrade() -> void:
+	var opened: bool = await ap.until(func(): return not str(ui.player_id).is_empty() and ui.player_id != "first-launch" and not ui.restoring_session, 180.0)
+	ap.check(opened, "the 1032 key opens its base after the update (%s)" % ui.player_id)
+	ap.check(not flow().first_launch and named("ContinueHere") == null, "no intro and no choice for an updated install")
+	ap.check(flow().vault.migrated_from_1032, "the key came from the 1032 session store")
+	await ap.until(func(): return not FileAccess.file_exists(SessionStore.SESSION_PATH), 20.0)
+	ap.check(not FileAccess.file_exists(SessionStore.SESSION_PATH), "the old plain copy of the key is removed")
+	ap.check(flow().vault.protection == ("dpapi" if OS.get_name() == "Windows" else "file-key"), "the key is sealed (%s)" % flow().vault.protection)
+	ids["owner"] = str(ui.player_id)
+	await ap.shot("upgrade-base")
+	await open_account()
+	await ap.shot("upgrade-account")
+	ap.check(named("AccountLinkGoogle") != null and named("AccountLinkEmail") != null, "the account offers linking Google and email to this game ID")
+
+func mailbox_code() -> String:
+	var http := HTTPRequest.new()
+	ap.add_child(http)
+	for attempt in 15:
+		http.request(str(ui.endpoint) + "/api/qa/mail?email=" + email.uri_encode(),
+			["Accept: application/json", "X-Drenovar-Economy: DRENOVAR-V6-C1.0", "X-Drenovar-Session: device." + "0".repeat(64)])
+		var result: Array = await http.request_completed
+		var parsed: Variant = JSON.parse_string((result[3] as PackedByteArray).get_string_from_utf8())
+		if parsed is Dictionary and str(parsed.get("code", "")).length() == 6:
+			http.queue_free()
+			return str(parsed.code)
+		await ap.seconds(1.0)
+	http.queue_free()
+	return ""
+
+func browse(url: String) -> String:
+	var http := HTTPRequest.new()
+	ap.add_child(http)
+	http.max_redirects = 0
+	var current := url
+	for hop in 6:
+		http.request(current, ["User-Agent: DRENOVAR-QA-browser"])
+		var result: Array = await http.request_completed
+		var location := ""
+		for line: String in result[2]:
+			if line.to_lower().begins_with("location:"):
+				location = line.substr(9).strip_edges()
+		if location.is_empty():
+			http.queue_free()
+			return current
+		current = location
+	http.queue_free()
+	return current

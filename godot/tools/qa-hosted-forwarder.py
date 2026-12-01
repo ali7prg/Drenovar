@@ -7,7 +7,7 @@ server's same-origin check sees its own address. Nothing is logged but the statu
 
 usage: qa-hosted-forwarder.py TARGET_URL [PORT]
 """
-import sys, urllib.request, urllib.error
+import os, sys, time, json, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TARGET = sys.argv[1].rstrip('/')
@@ -27,6 +27,7 @@ OPENER = urllib.request.build_opener(NoRedirect)
 
 class Forward(BaseHTTPRequestHandler):
     def handle_one(self, method):
+        started = time.time()
         length = int(self.headers.get('content-length') or 0)
         body = self.rfile.read(length) if length else None
         headers = {k: v for k, v in self.headers.items() if k.lower() in PASS}
@@ -47,6 +48,13 @@ class Forward(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+        # QA_FORWARD_LOG=<file>: one line per request (time, method, path without query, status, ms,
+        # the server's own timing) to see the order and the duplicates of what a client asks.
+        if os.environ.get('QA_FORWARD_LOG'):
+            with open(os.environ['QA_FORWARD_LOG'], 'a') as log:
+                log.write(json.dumps({'t': round(started, 3), 'm': method, 'p': self.path.split('?')[0], 's': status,
+                    'ms': round((time.time() - started) * 1000), 'kind': (json.loads(body or b'{}').get('kind') if body and self.path.endswith('command') else None),
+                    'st': extra.get('server-timing')}) + '\n')
     def do_GET(self): self.handle_one('GET')
     def do_POST(self): self.handle_one('POST')
     def log_message(self, fmt, *args):

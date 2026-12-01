@@ -1,5 +1,5 @@
 {
-  "revision": "3",
+  "revision": "4",
   "publish": true,
-  "note": "PC builds of 1032, revision 3: every window and button checked with the mouse (crawler), fixes it found, city rebuild after a building moves spread over frames, street plan on a worker thread."
+  "note": "PC builds of 1032, revision 4: fixes from the Windows and Linux QA reports of pc3 (world map at Town Hall III, Home, squad buttons, window place, pairing code, paw and root sliding, townsfolk on the new streets, muster, boss phases after reload, light graphics level without a GPU)."
 }

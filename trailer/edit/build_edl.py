@@ -14,11 +14,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # (start, end, take, in_s, opts)
 CUT = [
-    # A1 cold open — five blows, attacker and target in one frame (punch-ins on 1920x1080 takes: crop)
+    # A1 cold open — five blows, attacker and target in one frame (punch-ins on 1920x1080 takes: crop [x, y, w])
     (0.000, 0.465, "h_boss_b", 10.55, {"crop": [520, 150, 1100]}),           # the Forebear lunges at the banners
-    (0.465, 0.930, "c_fight_tenerys_city", 4.10, {"crop": [420, 260, 1200]}), # Tenerys strikes into the ring of spears
+    (0.465, 0.930, "c_fight_tenerys_city", 11.10, {"crop": [420, 220, 1200]}),# Tenerys strikes into the ring of spears
     (0.930, 1.395, "f_boss_a", 4.15, {"crop": [600, 220, 1100]}),            # the lane charge
-    (1.395, 2.093, "c_fight_velkor", 6.20, {}),                               # knights hit Velkor
+    (1.395, 2.093, "c_fight_velkor", 0.00, {"crop": [540, 30, 960]}),        # knights and spears on Velkor
     (2.093, 2.558, "f_boss_a", 5.70, {"crop": [600, 220, 1100]}),            # the squad's hits flash on the beast
     # A2 pause
     (2.558, 3.488, None, 0, {"black": True}),
@@ -33,16 +33,16 @@ CUT = [
     (9.767, 12.093, "b2_city_march", 0.20, {}),
     # T1 title over the dimmed march
     (12.093, 13.953, "b2_city_march", 2.55, {"dim": 1.0, "blur": 1.5}),
-    # C the battle
+    # C the battle: wide clash, one beast's attack, the troops' answer, bows
     (13.953, 15.116, "c_fight_tenerys_city", 0.60, {}),                       # wide: the squad lands and rings the beast
-    (15.116, 16.744, "c_fight_velkor", 3.00, {}),                             # Velkor's antler sweep
+    (15.116, 16.744, "c_fight_velkor", 0.75, {"crop": [540, 30, 960]}),      # Velkor's antlers against the spears
     (16.744, 19.070, "c_fight_tenerys_city", 2.40, {}),                       # spears answer
-    (19.070, 20.930, "e_guardian_tenerys", 4.40, {}),                         # the guardian falls (outcome beat)
-    (20.930, 22.791, "c_fight_velkor", 7.00, {}),
+    (19.070, 20.930, "e_guardian_tenerys", 4.40, {}),                         # the forest guardian falls
+    (20.930, 22.791, "c_fight_velkor_drift", 0.20, {"crop": [0, 0, 1280]}),   # knights ride in on Velkor
     (22.791, 25.814, "c_fight_tenerys_city", 5.40, {"crop": [300, 160, 1440]}),  # bows answer: volley and hits
-    (25.814, 28.256, "c_fight_kornelom", 3.00, {}),
-    (28.256, 30.349, "c_fight_velkor_drift", 2.30, {"crop": [0, 0, 1280]}),   # knights close on Velkor
-    (30.349, 32.093, "c_fight_velkor", 9.20, {}),
+    (25.814, 28.256, "c_fight_tenerys_city", 8.50, {}),
+    (28.256, 30.349, "c_fight_velkor", 2.40, {"crop": [520, 0, 1000]}),
+    (30.349, 32.093, "f_boss_a", 1.00, {}),
     # T3 title
     (32.093, 33.953, "d_parade", 0.30, {"dim": 1.0, "blur": 1.5}),
     # D the army and the player's hand on it
@@ -53,13 +53,13 @@ CUT = [
     (39.302, 40.698, "b2_city_march", 1.60, {"crop": [200, 180, 1300]}),
     (40.698, 42.209, "c_fight_tenerys_city", 6.60, {}),
     (42.209, 44.302, "b1_order_velkor", 2.30, {}),                            # the composition: «All available»
-    (44.302, 46.163, "c_fight_velkor", 0.30, {}),                             # … and the squad meeting the beast
-    (46.163, 49.302, "c_fight_tenerys_city", 8.40, {}),
+    (44.302, 46.163, "c_fight_velkor_drift", 2.30, {"crop": [0, 0, 1280]}),   # … and the squad meeting the beast
+    (46.163, 49.302, "t3_forest_reveal", 0.00, {}),                           # home: the settlement, then the glide out
     (49.302, 54.023, "t3_forest_reveal", 3.60, {}),
     # T4 title over the forest
     (54.023, 55.930, "t3_forest_reveal", 7.05, {"dim": 1.0, "blur": 1.2}),
     # E escalation: forest skirmish → the Forebear
-    (55.930, 58.605, "e_guardian_tenerys", 1.80, {"crop": [300, 100, 1440]}),
+    (55.930, 58.605, "e_guardian_tenerys", 1.50, {"crop": [300, 100, 1440]}),
     (58.605, 61.465, "f_boss_a", 0.05, {}),
     # T5 slot: the beast's roar, no title
     (61.465, 63.791, "f_boss_a", 6.10, {"crop": [480, 160, 1200]}),
@@ -67,21 +67,21 @@ CUT = [
     (63.791, 64.721, "f_boss_a", 1.20, {}),
     (64.721, 65.651, "h_boss_b", 3.40, {"crop": [500, 100, 1100]}),
     (65.651, 66.581, "f_boss_a", 8.10, {"crop": [560, 180, 1100]}),
-    (66.581, 67.512, "c_fight_tenerys_city", 9.60, {}),
+    (66.581, 67.512, "h_boss_b", 0.20, {"crop": [600, 100, 1200]}),
     (67.512, 68.558, "f_boss_a", 9.20, {}),
     (68.558, 70.767, "h_boss_b", 5.00, {}),
     # T6 last title
     (70.767, 73.372, "f_boss_a", 10.30, {"dim": 1.0, "blur": 1.5}),
     # G pre-climax rush
-    (73.372, 74.070, "f_boss_a", 11.20, {"crop": [500, 120, 1200]}),
-    (74.070, 75.349, "c_fight_kornelom", 7.00, {}),
+    (73.372, 74.070, "h_boss_c", 0.00, {"crop": [400, 120, 1200]}),
+    (74.070, 75.349, "c_fight_tenerys_city", 9.60, {"crop": [420, 200, 1200]}),
     (75.349, 76.093, "h_boss_b", 8.40, {}),
-    (76.093, 77.023, "c_fight_velkor", 10.40, {}),
-    (77.023, 77.605, "e_guardian_tenerys", 5.00, {"crop": [300, 100, 1440]}),
-    (77.605, 78.535, "c_fight_tenerys_city", 10.80, {"crop": [420, 200, 1200]}),
+    (76.093, 77.023, "e_guardian_tenerys", 0.30, {"crop": [300, 100, 1440]}),
+    (77.023, 77.605, "f_boss_a", 12.20, {"crop": [500, 120, 1200]}),
+    (77.605, 78.535, "h_boss_b", 7.20, {"crop": [520, 150, 1100]}),
     (78.535, 78.953, "h_boss_b", 9.40, {"crop": [520, 150, 1100]}),
     (78.953, 79.419, None, 0, {"black": True}),
-    # H the climax — one held take: wind-up, the lunge at the squad, their answer, the fall
+    # H the climax — one held take: the blow, the squad's answer, the lunge, the fall
     (79.419, 83.686, "h_boss_c", 1.80, {"crop": [240, 90, 1560]}),
     # I end card (over black)
     (83.686, 86.660, None, 0, {"black": True}),

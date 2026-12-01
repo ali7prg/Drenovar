@@ -24,6 +24,19 @@ python3 edit/assemble.py edl.json <takes_dir> <titles_dir> <music_dir>/music.wav
 edit/deliver.sh <out_prefix> <out_dir>
 ```
 
+## Deliverables and sources
+The finished videos and the media of the edit are attached to the draft GitHub release
+«DRENOVAR trailer — PC build 1032 (pc4)» (not public):
+- `DRENOVAR_Trailer_master_1080p30.mp4`: master, 1920×1080, 30 fps, H.264 High CRF 12, AAC 320 kb/s, −14 LUFS.
+- `DRENOVAR_Trailer_iPhone.mp4`: the whole trailer in HEVC (hvc1), under 30,000,000 bytes.
+- `DRENOVAR_Trailer_source_takes.tar`: every extracted take (`<take>.mkv` 4:4:4 CRF 8 at 30 fps, `<take>.wav` the take's
+  game sound, `<take>.json` its source session and frame range); the `takes_dir` for `assemble.py`.
+- `DRENOVAR_Trailer_edit_media.tar`: `edl.json` (same as `edit/build_edl.py` writes), rendered titles (`titles/`),
+  score (`music/music.wav`, `score.mid`, orchestra and effects stems), narrator (`narrator/vo.wav`, per-line files, timing),
+  final mix and its stems (`mix/final_mix.wav`, `music.wav`, `game_sound.wav`, `narrator.wav`).
+
+`review/STAGE5-FINAL-REVIEW.md` holds the acceptance of the final export against the reference.
+
 ## Rights
 - Picture and game sound: DRENOVAR itself (the build's own models, effects, UI and sound effects; the game's music bus was
   muted during capture).

@@ -280,6 +280,17 @@
    "chord": "Dm"
   },
   {
+   "t": 81.62,
+   "kind": "whoosh",
+   "dur": 0.5,
+   "gain": 1.2
+  },
+  {
+   "t": 82.62,
+   "kind": "hit",
+   "gain": 1.2
+  },
+  {
    "t": 83.686,
    "kind": "final",
    "chord": "Dm"

@@ -313,7 +313,9 @@ func run() -> void:
 	ap.note("buttons: every window, every button")
 	# The forest's intro plays once the forest is ready and holds the map while it plays: the crawl
 	# starts after it, as a player's second minute would.
-	await ap.until(func(): return ap.forest_ready() or ap.intro_seen, 600.0)
+	# DRENOVAR_AUDIT_FOREST=0: a realm without the forest adventure (nothing to wait for).
+	if OS.get_environment("DRENOVAR_AUDIT_FOREST") != "0":
+		await ap.until(func(): return ap.forest_ready() or ap.intro_seen, 600.0)
 	await ap.seconds(2.0)
 	await ap.settle_intro()
 	# Every frame of the crawl is timed; a frame over 50 ms is kept with what the game was doing

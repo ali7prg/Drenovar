@@ -824,6 +824,12 @@ func forest_route() -> void:
 		await settle_intro()
 	await shot("forest")
 	await scan_check("forest-hud", "no click-through on the forest HUD")
+	# Headless runs too: the advice pill over the map (bottom left) keeps a click to itself.
+	var pill: Control = game.hud.hint if game.hud != null else null
+	if pill != null and pill.is_visible_in_tree():
+		var at := pill.get_global_rect().get_center()
+		hover_now(at)
+		check(not reaches_world(at), "a click on the forest's advice pill stays on it")
 	var battles := 0
 	var guard := 0
 	var last_signature := ""

@@ -104,8 +104,11 @@ func world_gate() -> void:
 				tile.pressed.emit()
 				await wait_frames(5)
 			check(ui.map_name == "city", "hall %d: the menu tile keeps the town" % hall)
-			await ui.show_scene("world")
-			check(ui.map_name == "city", "hall %d: a direct show_scene(\"world\") keeps the town" % hall)
+			await ui.open_world_map()
+			check(ui.map_name == "city", "hall %d: open_world_map() keeps the town" % hall)
+			ui.focus_army({"id": "qa", "worldKind": "velkor", "position": {"x": 0, "z": 0}})
+			await wait_frames(3)
+			check(ui.map_name == "city", "hall %d: following a world march keeps the town" % hall)
 		else:
 			check(ui.map_name == "world", "hall 3: a click on Map opens the world (map=%s)" % ui.map_name)
 

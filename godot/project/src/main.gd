@@ -46,8 +46,9 @@ var RESOURCE_NAMES := {"food":Lang.t("Еда"),"wood":Lang.t("Дерево"),"st
 ## all read this one constant. Raise it when the level-VI models ship.
 const MAX_OPEN_BUILDING_LEVEL := 5
 ## The world map opens with a finished Town Hall III, like the Forest of the Lost (QA 1032-pc3:
-## the Map medallion took a Town Hall I or II settlement to the world). Every way in (the HUD
-## medallion, the menu tile, a march to follow, a key) goes through show_scene, which checks it.
+## the Map medallion took a Town Hall I or II settlement to the world). Every way a player has
+## into it (the HUD medallion, the menu tile, a march to follow) goes through open_world_map(),
+## which checks it; show_scene() itself stays the plain scene switch (tools and QA).
 const WORLD_MAP_HALL := 3
 var SOON_LINE := Lang.t("Новые уровни зданий скоро появятся")
 const SCENE_REUSE_SECONDS := 40.0
@@ -575,7 +576,7 @@ func build_ui() -> void:
 	navigation.add_theme_constant_override("separation", 5)
 	navigation.alignment = BoxContainer.ALIGNMENT_END
 	nav_buttons.city = hud_action(navigation, Lang.t("Город"), "city", show_scene.bind("city"))
-	nav_buttons.world = hud_action(navigation, Lang.t("Карта"), "world", show_scene.bind("world"))
+	nav_buttons.world = hud_action(navigation, Lang.t("Карта"), "world", open_world_map)
 	nav_buttons.build = hud_action(navigation, Lang.t("Строить"), "build", show_build_menu)
 	nav_buttons.army = hud_action(navigation, Lang.t("Армия"), "army", show_armies)
 	nav_buttons.reports = hud_action(navigation, Lang.t("Отчёты"), "reports", show_reports)
@@ -2547,9 +2548,6 @@ func refresh_hud() -> void:
 func show_scene(scene_name: String) -> void:
 	if scene_loading:
 		return
-	if scene_name == "world" and not world_map_open():
-		explain_world_lock()
-		return
 	if is_instance_valid(stage) and scene_name == map_name:
 		close_modal()
 		return
@@ -2606,6 +2604,12 @@ func show_scene(scene_name: String) -> void:
 	last_scene_ms = Time.get_ticks_msec() - started_at
 	message.text = ""
 	refresh_hud()
+
+func open_world_map() -> void:
+	if not world_map_open():
+		explain_world_lock()
+		return
+	await show_scene("world")
 
 func world_map_open() -> bool:
 	return not state.has("city") or hall_level() >= WORLD_MAP_HALL
@@ -2955,6 +2959,9 @@ func focus_own_city() -> void:
 
 func focus_army(army: Dictionary) -> void:
 	var scene_name := "world" if army.has("worldKind") else "city"
+	if scene_name == "world" and not world_map_open():
+		explain_world_lock()
+		return
 	await show_scene(scene_name)
 	if map_name != scene_name:
 		return

@@ -184,8 +184,8 @@ func open() -> void:
 	map.name = "MenuMap"
 	if city:
 		tile(map, Lang.t("Центрировать город"), "kit_emb_aim", close_then(ui.center_city))
-		# Below Town Hall III the tile says when the map opens; pressing it explains (show_scene).
-		tile(map, Lang.t("Карта мира"), "kit_emb_map", close_then(ui.show_scene.bind("world")),
+		# Below Town Hall III the tile says when the map opens; pressing it explains (open_world_map).
+		tile(map, Lang.t("Карта мира"), "kit_emb_map", close_then(ui.open_world_map),
 			"" if ui.world_map_open() else Lang.t("с ратушей III"))
 	else:
 		tile(map, Lang.t("Показать весь мир"), "kit_emb_map", ui.show_world_overview)
@@ -269,6 +269,8 @@ func language_settings() -> void:
 		choice.text = ("✓  " if current else "") + str(Lang.NAMES[code])
 		choice.tooltip_text = Lang.t_for(code, LANGUAGE_HINTS[code])
 		choice.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		# The language in use is shown as chosen, not offered (QA 1032-pc3: a press on it changed nothing).
+		choice.disabled = current
 		choice.pressed.connect(func():
 			if code != Lang.language:
 				confirm_language(code))

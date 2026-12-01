@@ -941,6 +941,8 @@ func add_pc_settings(parent: Container) -> void:
 	quality.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	quality.toggled.connect(func(on: bool): pc_profile.graphics.set_level("high" if on else "balanced"))
 	parent.add_child(quality)
+	if pc_profile.graphics.level == "light":
+		row(parent, Lang.t("Видеокарта не используется (%s): включён лёгкий режим графики. Переключатель выше выбирает другой режим.") % RenderingServer.get_video_adapter_name())
 	for line: Array in PcProfile.control_lines():
 		row(parent, "%s: %s" % [line[0], line[1]])
 

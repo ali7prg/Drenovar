@@ -758,7 +758,11 @@ func settings_checks() -> void:
 	check(graphics.level != before, "the graphics switch changes the level (%s → %s)" % [before, graphics.level])
 	await click_named("GraphicsHighSwitch")
 	await seconds(1.0)
-	check(graphics.level == before, "the graphics switch returns to %s" % before)
+	# (a software rasterizer starts in «light»; the switch toggles «high» / «balanced»)
+	var back := before if before != "light" else "balanced"
+	check(graphics.level == back, "the graphics switch returns to %s" % back)
+	if before == "light":
+		graphics.set_level("light")
 	for node in ui.modal.find_children("*", "ScrollContainer", true, false):
 		var list := node as ScrollContainer
 		var bar := list.get_v_scroll_bar()

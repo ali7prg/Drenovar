@@ -5,6 +5,7 @@ const Lang = preload("res://src/i18n/loc.gd")
 ## out of the app icon onto transparency, so the launch scene shows through around it.
 const CREST = preload("res://assets/icons/drenovar_emblem.png")
 const TITLE_FONT = preload("res://assets/ui/NotoSerif-Regular.ttf")
+const PcGraphics = preload("res://src/pc/pc_graphics.gd")
 ## Emblem height in the 1366×630 layout (≈ half the screen height; the name is part of it).
 const CREST_HEIGHT := 318.0
 
@@ -95,6 +96,17 @@ func _ready() -> void:
 	progress.value = 12
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	footer.add_child(progress)
+	# QA 1032-pc3: with no graphics card in use (a software rasterizer) the first start takes minutes;
+	# the player learns why before the long wait, not after it.
+	if PcGraphics.software_rasterizer():
+		var note := centered_label(Lang.t("Игра рисуется без видеокарты (%s): первый запуск займёт несколько минут. Установите или обновите драйвер видеокарты.") % RenderingServer.get_video_adapter_name(), 15, Color("#f1cd90"))
+		note.name = "SoftwareNote"
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		note.custom_minimum_size.x = 520
+		footer.offset_left = -270
+		footer.offset_right = 270
+		footer.offset_top = -160
+		footer.add_child(note)
 
 func centered_label(value: String, pixels: int, color: Color, serif := false) -> Label:
 	var label := Label.new()

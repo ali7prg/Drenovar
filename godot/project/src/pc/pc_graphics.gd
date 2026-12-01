@@ -10,14 +10,20 @@ extends Node
 ##                     8192 shadow atlas with soft (PCF 13 taps) edges, finer mesh LOD,
 ##                     ambient occlusion, wider full-detail radii for trees, forest and creatures;
 ##   «balanced»        for integrated graphics: 2x MSAA, 8x anisotropy, 4096 soft-low shadows,
-##                     no ambient occlusion, detail radii between the phone's and «high».
+##                     no ambient occlusion, detail radii between the phone's and «high»;
+##   «light»           a computer drawing without a graphics card (a software rasterizer: Mesa
+##                     llvmpipe / lavapipe, Microsoft Basic Render Driver, SwiftShader), chosen by
+##                     itself when the player has not picked a level: no MSAA or SMAA, 4x anisotropy,
+##                     a 2048 atlas with hard shadow edges, coarser mesh LOD, the phone's detail radii.
+##                     QA 1032-pc3: on the Microsoft Basic Render Driver the settlement took 97 s to
+##                     open and frames 47 s each with «high»; the launch screen now says so first.
 ##
 ## Nothing here lowers the resolution, the texture size or the model detail of the phone build.
 ## Other scripts read the static fields (Landscape, ForestCanopy, CreatureVisuals); on the phone
 ## they keep their defaults (1.0) and nothing changes.
 
 const SETTINGS_PATH := "user://pc_display.cfg"
-const LEVELS := ["high", "balanced"]
+const LEVELS := ["high", "balanced", "light"]
 
 ## True once a PC build applied the profile (never on the phone).
 static var active := false
@@ -31,6 +37,20 @@ static var creature_lod_scale := 1.0
 ## Ambient occlusion and the environment's extra PC passes.
 static var ambient_occlusion := false
 static var tuned_environments: Array = []
+## The level was chosen for a software rasterizer (the player picked none).
+static var software := false
+
+## True when no graphics card draws the game: every frame is rasterized by the processor.
+static func software_rasterizer() -> bool:
+	if DisplayServer.get_name() == "headless":
+		return false
+	if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_CPU:
+		return true
+	var adapter := RenderingServer.get_video_adapter_name().to_lower()
+	for mark in ["llvmpipe", "lavapipe", "softpipe", "swiftshader", "microsoft basic render"]:
+		if adapter.contains(mark):
+			return true
+	return false
 
 var ui: Node
 
@@ -53,9 +73,12 @@ func _ready() -> void:
 		return
 	active = true
 	var saved := ConfigFile.new()
-	if saved.load(SETTINGS_PATH) == OK:
+	if saved.load(SETTINGS_PATH) == OK and saved.has_section_key("graphics", "level"):
 		var chosen := str(saved.get_value("graphics", "level", "high"))
 		level = chosen if chosen in LEVELS else "high"
+	elif software_rasterizer():
+		level = "light"
+		software = true
 	var forced := OS.get_environment("DRENOVAR_PC_GRAPHICS")
 	if forced in LEVELS:
 		level = forced
@@ -74,20 +97,21 @@ func set_level(value: String) -> void:
 
 func apply() -> void:
 	var high := level == "high"
+	var light := level == "light"
 	var root := get_viewport()
-	root.msaa_3d = Viewport.MSAA_4X if high else Viewport.MSAA_2X
+	root.msaa_3d = Viewport.MSAA_4X if high else (Viewport.MSAA_DISABLED if light else Viewport.MSAA_2X)
 	root.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if high else Viewport.SCREEN_SPACE_AA_DISABLED
-	root.anisotropic_filtering_level = Viewport.ANISOTROPY_16X if high else Viewport.ANISOTROPY_8X
-	root.mesh_lod_threshold = 0.5 if high else 0.8
-	root.use_debanding = true
-	RenderingServer.directional_shadow_atlas_set_size(8192 if high else 4096, true)
-	RenderingServer.directional_soft_shadow_filter_set_quality(
-		RenderingServer.SHADOW_QUALITY_SOFT_HIGH if high else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
-	RenderingServer.positional_soft_shadow_filter_set_quality(
-		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM if high else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
-	detail_reach = 2.0 if high else 1.4
-	forest_lod_bias = 0.6 if high else 0.8
-	creature_lod_scale = 1.8 if high else 1.3
+	root.anisotropic_filtering_level = anisotropy()
+	root.mesh_lod_threshold = lod_threshold()
+	root.use_debanding = not light
+	RenderingServer.directional_shadow_atlas_set_size(8192 if high else (2048 if light else 4096), true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH if high else
+		(RenderingServer.SHADOW_QUALITY_HARD if light else RenderingServer.SHADOW_QUALITY_SOFT_LOW))
+	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM if high else
+		(RenderingServer.SHADOW_QUALITY_HARD if light else RenderingServer.SHADOW_QUALITY_SOFT_LOW))
+	detail_reach = 2.0 if high else (1.0 if light else 1.4)
+	forest_lod_bias = 0.6 if high else (1.0 if light else 0.8)
+	creature_lod_scale = 1.8 if high else (1.0 if light else 1.3)
 	ambient_occlusion = high
 	for env: Environment in tuned_environments.duplicate():
 		if env == null:
@@ -96,6 +120,12 @@ func apply() -> void:
 			_tune(env)
 	if ui != null and is_instance_valid(ui.get("stage")):
 		ui.stage.camera_dirty = true
+
+static func anisotropy() -> Viewport.AnisotropicFiltering:
+	return Viewport.ANISOTROPY_16X if level == "high" else (Viewport.ANISOTROPY_4X if level == "light" else Viewport.ANISOTROPY_8X)
+
+static func lod_threshold() -> float:
+	return 0.5 if level == "high" else (1.5 if level == "light" else 0.8)
 
 ## Landscape.setup() hands every scene's Environment here (no-op on the phone).
 static func tune_environment(env: Environment) -> void:
@@ -122,5 +152,5 @@ static func _tune(env: Environment) -> void:
 func _on_node_added(node: Node) -> void:
 	if node is SubViewport:
 		var view := node as SubViewport
-		view.anisotropic_filtering_level = Viewport.ANISOTROPY_16X if level == "high" else Viewport.ANISOTROPY_8X
-		view.mesh_lod_threshold = 0.5 if level == "high" else 0.8
+		view.anisotropic_filtering_level = anisotropy()
+		view.mesh_lod_threshold = lod_threshold()

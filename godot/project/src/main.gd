@@ -920,7 +920,8 @@ func apply_frame_pacing() -> void:
 	else:
 		Engine.max_fps = 0
 	if is_inside_tree():
-		get_viewport().scaling_3d_scale = POWER_SAVING_3D_SCALE if power_saving else 1.0
+		# (a software rasterizer's light level draws the 3D smaller still: PcGraphics.scale_3d)
+		get_viewport().scaling_3d_scale = minf(POWER_SAVING_3D_SCALE if power_saving else 1.0, PcProfile.PcGraphics.scale_3d())
 
 ## PC builds: full screen, the graphics level and the keys, at the top of «Плавность на этом устройстве».
 func add_pc_settings(parent: Container) -> void:
@@ -3003,7 +3004,7 @@ func apply_safe_area() -> void:
 		hud_outer.offset_right = -SafeArea.right(HUD_MARGIN.z)
 		hud_outer.offset_bottom = -SafeArea.bottom(HUD_MARGIN.w)
 	if forest_progress != null:
-		var plate: Vector2 = ForestProgress.PLATE_SIZE
+		var plate := Vector2(float(forest_progress.get("plate_width")), ForestProgress.PLATE_SIZE.y)
 		forest_progress.offset_left = SafeArea.left(FOREST_PROGRESS_MARGIN.x)
 		forest_progress.offset_right = forest_progress.offset_left + plate.x
 		forest_progress.offset_bottom = -SafeArea.bottom(FOREST_PROGRESS_MARGIN.y)

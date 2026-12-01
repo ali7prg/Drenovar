@@ -14,16 +14,19 @@ extends Node
 ##   «light»           a computer drawing without a graphics card (a software rasterizer: Mesa
 ##                     llvmpipe / lavapipe, Microsoft Basic Render Driver, SwiftShader), chosen by
 ##                     itself when the player has not picked a level: no MSAA or SMAA, 4x anisotropy,
-##                     a 2048 atlas with hard shadow edges, coarser mesh LOD, the phone's detail radii.
+##                     a 2048 atlas with hard shadow edges, coarser mesh LOD, the phone's detail radii,
+##                     and the 3D drawn at LIGHT_3D_SCALE of the window (the HUD stays sharp): a
+##                     processor's frame time grows with the pixels it shades.
 ##                     QA 1032-pc3: on the Microsoft Basic Render Driver the settlement took 97 s to
 ##                     open and frames 47 s each with «high»; the launch screen now says so first.
 ##
-## Nothing here lowers the resolution, the texture size or the model detail of the phone build.
+## «high» and «balanced» never lower the resolution, the texture size or the model detail of the phone build.
 ## Other scripts read the static fields (Landscape, ForestCanopy, CreatureVisuals); on the phone
 ## they keep their defaults (1.0) and nothing changes.
 
 const SETTINGS_PATH := "user://pc_display.cfg"
 const LEVELS := ["high", "balanced", "light"]
+const LIGHT_3D_SCALE := 0.6
 
 ## True once a PC build applied the profile (never on the phone).
 static var active := false
@@ -109,6 +112,10 @@ func apply() -> void:
 		(RenderingServer.SHADOW_QUALITY_HARD if light else RenderingServer.SHADOW_QUALITY_SOFT_LOW))
 	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM if high else
 		(RenderingServer.SHADOW_QUALITY_HARD if light else RenderingServer.SHADOW_QUALITY_SOFT_LOW))
+	if ui != null and ui.has_method("apply_frame_pacing"):
+		ui.apply_frame_pacing()
+	else:
+		root.scaling_3d_scale = scale_3d()
 	detail_reach = 2.0 if high else (1.0 if light else 1.4)
 	forest_lod_bias = 0.6 if high else (1.0 if light else 0.8)
 	creature_lod_scale = 1.8 if high else (1.0 if light else 1.3)
@@ -123,6 +130,11 @@ func apply() -> void:
 
 static func anisotropy() -> Viewport.AnisotropicFiltering:
 	return Viewport.ANISOTROPY_16X if level == "high" else (Viewport.ANISOTROPY_4X if level == "light" else Viewport.ANISOTROPY_8X)
+
+## The share of the window's resolution the 3D is drawn at (main.gd apply_frame_pacing combines it with
+## the battery saver's).
+static func scale_3d() -> float:
+	return LIGHT_3D_SCALE if active and level == "light" else 1.0
 
 static func lod_threshold() -> float:
 	return 0.5 if level == "high" else (1.5 if level == "light" else 0.8)

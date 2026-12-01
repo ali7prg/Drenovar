@@ -1,0 +1,762 @@
+{
+ "seed": 7,
+ "threshold": 0.38,
+ "auto_db": -2.0,
+ "max_per_second": 6,
+ "note": "Hand-placed cues on the visible actions (timeline seconds). Frames checked at 4-6 fps strips; see review/STAGE7-V3-REVIEW.md.",
+ "cues": [
+  {
+   "t": 0.0,
+   "pool": "forebear_roar",
+   "db": -2,
+   "maxlen": 0.6,
+   "note": "cold open: the Forebear lunges at the banners"
+  },
+  {
+   "t": 0.05,
+   "pool": "flesh"
+  },
+  {
+   "t": 0.18,
+   "pool": "arrow_hit"
+  },
+  {
+   "t": 0.3,
+   "pool": "flesh"
+  },
+  {
+   "t": 0.465,
+   "pool": "tenerys_snarl",
+   "maxlen": 0.6,
+   "note": "Tenerys strikes into the ring of spears"
+  },
+  {
+   "t": 0.5,
+   "pool": "clash"
+  },
+  {
+   "t": 0.62,
+   "pool": "shield"
+  },
+  {
+   "t": 0.8,
+   "pool": "bow"
+  },
+  {
+   "t": 0.84,
+   "pool": "arrow_hit"
+  },
+  {
+   "t": 0.93,
+   "pool": "forebear_roar",
+   "db": -1,
+   "maxlen": 0.5,
+   "note": "the lane charge"
+  },
+  {
+   "t": 0.95,
+   "pool": "swing",
+   "db": 3,
+   "pitch": -7
+  },
+  {
+   "t": 1.05,
+   "pool": "stomp"
+  },
+  {
+   "t": 1.1,
+   "pool": "flesh"
+  },
+  {
+   "t": 1.25,
+   "pool": "flesh"
+  },
+  {
+   "t": 1.395,
+   "pool": "velkor_roar",
+   "db": -2,
+   "maxlen": 0.7,
+   "note": "knights and spears on Velkor"
+  },
+  {
+   "t": 1.42,
+   "pool": "clash"
+  },
+  {
+   "t": 1.55,
+   "pool": "shield"
+  },
+  {
+   "t": 1.7,
+   "pool": "clash"
+  },
+  {
+   "t": 1.85,
+   "pool": "flesh"
+  },
+  {
+   "t": 1.95,
+   "pool": "neigh",
+   "db": -6
+  },
+  {
+   "t": 2.093,
+   "pool": "flesh"
+  },
+  {
+   "t": 2.15,
+   "pool": "arrow_hit"
+  },
+  {
+   "t": 2.25,
+   "pool": "flesh"
+  },
+  {
+   "t": 2.28,
+   "pool": "warcry",
+   "db": -4,
+   "maxlen": 0.6
+  },
+  {
+   "t": 2.33,
+   "pool": "forebear_snarl",
+   "db": -2,
+   "maxlen": 0.45
+  },
+  {
+   "t": 9.8,
+   "pool": "horn",
+   "db": 0,
+   "note": "war horn: the squad sets out"
+  },
+  {
+   "t": 9.95,
+   "pool": "hooves",
+   "db": -7,
+   "maxlen": 2.1
+  },
+  {
+   "t": 13.96,
+   "pool": "warcry",
+   "db": -2,
+   "note": "the squad lands on Tenerys"
+  },
+  {
+   "t": 14.0,
+   "pool": "clash",
+   "count": 4,
+   "every": 0.26,
+   "jitter": 0.08
+  },
+  {
+   "t": 14.2,
+   "pool": "tenerys_roar",
+   "db": -3
+  },
+  {
+   "t": 15.12,
+   "pool": "velkor_roar",
+   "db": 0,
+   "note": "Velkor's antler sweep against the spears"
+  },
+  {
+   "t": 15.3,
+   "pool": "clash"
+  },
+  {
+   "t": 15.9,
+   "pool": "shield"
+  },
+  {
+   "t": 16.23,
+   "pool": "flesh"
+  },
+  {
+   "t": 16.43,
+   "pool": "clash"
+  },
+  {
+   "t": 16.75,
+   "pool": "clash",
+   "count": 5,
+   "every": 0.42,
+   "jitter": 0.15,
+   "note": "the spears answer"
+  },
+  {
+   "t": 17.2,
+   "pool": "grunt"
+  },
+  {
+   "t": 17.8,
+   "pool": "flesh"
+  },
+  {
+   "t": 18.0,
+   "pool": "tenerys_pain",
+   "db": -2
+  },
+  {
+   "t": 18.6,
+   "pool": "flesh"
+  },
+  {
+   "t": 19.2,
+   "pool": "tenerys_pain",
+   "db": -7
+  },
+  {
+   "t": 19.6,
+   "pool": "bodyfall",
+   "db": -7
+  },
+  {
+   "t": 20.93,
+   "pool": "hooves",
+   "db": 0,
+   "maxlen": 1.9,
+   "note": "the knights ride in"
+  },
+  {
+   "t": 20.98,
+   "pool": "neigh",
+   "db": -3
+  },
+  {
+   "t": 21.27,
+   "pool": "clash"
+  },
+  {
+   "t": 21.6,
+   "pool": "velkor_snarl",
+   "db": -3
+  },
+  {
+   "t": 22.0,
+   "pool": "shield"
+  },
+  {
+   "t": 22.3,
+   "pool": "clash"
+  },
+  {
+   "t": 22.95,
+   "pool": "bow",
+   "count": 4,
+   "every": 0.06,
+   "jitter": 0.03,
+   "note": "the volley: release"
+  },
+  {
+   "t": 23.0,
+   "pool": "volley",
+   "db": -2,
+   "note": "arrows in flight"
+  },
+  {
+   "t": 23.43,
+   "pool": "arrow_hit"
+  },
+  {
+   "t": 23.6,
+   "pool": "arrow_hit"
+  },
+  {
+   "t": 23.75,
+   "pool": "arrow_hit"
+  },
+  {
+   "t": 23.9,
+   "pool": "tenerys_pain",
+   "db": -1,
+   "note": "the beast's reaction"
+  },
+  {
+   "t": 24.23,
+   "pool": "arrow_hit"
+  },
+  {
+   "t": 24.53,
+   "pool": "flesh"
+  },
+  {
+   "t": 24.93,
+   "pool": "clash"
+  },
+  {
+   "t": 25.33,
+   "pool": "flesh"
+  },
+  {
+   "t": 25.73,
+   "pool": "clash"
+  },
+  {
+   "t": 25.9,
+   "pool": "clash"
+  },
+  {
+   "t": 26.0,
+   "pool": "tenerys_snarl",
+   "db": -3
+  },
+  {
+   "t": 26.7,
+   "pool": "flesh"
+  },
+  {
+   "t": 27.2,
+   "pool": "shield"
+  },
+  {
+   "t": 28.3,
+   "pool": "velkor_roar",
+   "db": -1
+  },
+  {
+   "t": 28.4,
+   "pool": "clash"
+  },
+  {
+   "t": 28.7,
+   "pool": "flesh"
+  },
+  {
+   "t": 29.3,
+   "pool": "shield"
+  },
+  {
+   "t": 29.6,
+   "pool": "grunt"
+  },
+  {
+   "t": 30.2,
+   "pool": "clash"
+  },
+  {
+   "t": 30.4,
+   "pool": "forebear_roar",
+   "db": -2,
+   "maxlen": 1.2,
+   "note": "the Forebear in its lane"
+  },
+  {
+   "t": 30.9,
+   "pool": "stomp"
+  },
+  {
+   "t": 31.5,
+   "pool": "stomp",
+   "db": -2
+  },
+  {
+   "t": 37.45,
+   "pool": "clash",
+   "id": "320521",
+   "db": -4,
+   "maxlen": 1.2,
+   "note": "Swordsman card: a blade drawn"
+  },
+  {
+   "t": 38.45,
+   "pool": "shield",
+   "db": -8
+  },
+  {
+   "t": 40.75,
+   "pool": "clash"
+  },
+  {
+   "t": 40.93,
+   "pool": "flesh"
+  },
+  {
+   "t": 41.4,
+   "pool": "clash"
+  },
+  {
+   "t": 41.8,
+   "pool": "tenerys_snarl",
+   "db": -6
+  },
+  {
+   "t": 44.35,
+   "pool": "hooves",
+   "db": -7,
+   "maxlen": 1.8
+  },
+  {
+   "t": 44.6,
+   "pool": "velkor_roar",
+   "db": -5
+  },
+  {
+   "t": 45.2,
+   "pool": "clash",
+   "db": -3
+  },
+  {
+   "t": 45.6,
+   "pool": "clash",
+   "db": -3
+  },
+  {
+   "t": 56.0,
+   "pool": "tenerys_snarl",
+   "db": -7
+  },
+  {
+   "t": 56.13,
+   "pool": "clash",
+   "db": -3
+  },
+  {
+   "t": 56.53,
+   "pool": "flesh",
+   "db": -3
+  },
+  {
+   "t": 57.4,
+   "pool": "clash",
+   "db": -3
+  },
+  {
+   "t": 58.3,
+   "pool": "flesh",
+   "db": -3
+  },
+  {
+   "t": 58.7,
+   "pool": "forebear_snarl",
+   "db": -9,
+   "note": "the arena: the Forebear far off"
+  },
+  {
+   "t": 59.5,
+   "pool": "arrow_hit"
+  },
+  {
+   "t": 59.7,
+   "pool": "flesh"
+  },
+  {
+   "t": 60.3,
+   "pool": "stomp",
+   "db": -4
+  },
+  {
+   "t": 60.8,
+   "pool": "stomp",
+   "db": -2
+  },
+  {
+   "t": 61.47,
+   "pool": "forebear_roar",
+   "db": 2,
+   "maxlen": 2.3,
+   "note": "the roar under SOMETHING OLD IS WAKING"
+  },
+  {
+   "t": 61.5,
+   "pool": "debris",
+   "db": -6
+  },
+  {
+   "t": 63.85,
+   "pool": "flesh"
+  },
+  {
+   "t": 63.95,
+   "pool": "arrow_hit"
+  },
+  {
+   "t": 64.2,
+   "pool": "stomp",
+   "db": -3
+  },
+  {
+   "t": 64.5,
+   "pool": "stomp",
+   "db": -3
+  },
+  {
+   "t": 64.75,
+   "pool": "stomp",
+   "note": "stomp waves (rings)"
+  },
+  {
+   "t": 64.78,
+   "pool": "debris"
+  },
+  {
+   "t": 64.8,
+   "pool": "forebear_snarl",
+   "db": -3
+  },
+  {
+   "t": 65.25,
+   "pool": "stomp",
+   "db": -2
+  },
+  {
+   "t": 65.7,
+   "pool": "forebear_roar",
+   "maxlen": 0.9
+  },
+  {
+   "t": 65.93,
+   "pool": "flesh"
+  },
+  {
+   "t": 66.0,
+   "pool": "shield"
+  },
+  {
+   "t": 66.2,
+   "pool": "grunt"
+  },
+  {
+   "t": 66.6,
+   "pool": "stomp"
+  },
+  {
+   "t": 66.62,
+   "pool": "debris"
+  },
+  {
+   "t": 66.77,
+   "pool": "flesh"
+  },
+  {
+   "t": 66.87,
+   "pool": "clash"
+  },
+  {
+   "t": 67.1,
+   "pool": "warcry",
+   "db": -4,
+   "maxlen": 0.7
+  },
+  {
+   "t": 67.55,
+   "pool": "arrow_hit"
+  },
+  {
+   "t": 67.7,
+   "pool": "flesh"
+  },
+  {
+   "t": 68.0,
+   "pool": "stomp",
+   "db": -3
+  },
+  {
+   "t": 68.6,
+   "pool": "stomp"
+  },
+  {
+   "t": 68.62,
+   "pool": "forebear_snarl",
+   "db": -2
+  },
+  {
+   "t": 69.0,
+   "pool": "flesh"
+  },
+  {
+   "t": 69.3,
+   "pool": "stomp",
+   "db": -2
+  },
+  {
+   "t": 69.5,
+   "pool": "arrow_hit"
+  },
+  {
+   "t": 70.0,
+   "pool": "stomp",
+   "db": -3
+  },
+  {
+   "t": 70.3,
+   "pool": "forebear_roar",
+   "db": -4,
+   "maxlen": 0.6
+  },
+  {
+   "t": 70.8,
+   "pool": "forebear_snarl",
+   "db": -7,
+   "pitch": -7,
+   "maxlen": 2.0,
+   "note": "low growl under FACE THE FOREBEAR"
+  },
+  {
+   "t": 73.4,
+   "pool": "forebear_roar",
+   "db": -1,
+   "maxlen": 0.6
+  },
+  {
+   "t": 73.47,
+   "pool": "flesh"
+  },
+  {
+   "t": 74.1,
+   "pool": "clash"
+  },
+  {
+   "t": 74.2,
+   "pool": "tenerys_snarl",
+   "db": -3
+  },
+  {
+   "t": 74.43,
+   "pool": "flesh"
+  },
+  {
+   "t": 74.5,
+   "pool": "clash"
+  },
+  {
+   "t": 74.87,
+   "pool": "shield"
+  },
+  {
+   "t": 75.4,
+   "pool": "stomp"
+  },
+  {
+   "t": 75.45,
+   "pool": "debris"
+  },
+  {
+   "t": 76.1,
+   "pool": "clash"
+  },
+  {
+   "t": 76.35,
+   "pool": "flesh"
+  },
+  {
+   "t": 76.6,
+   "pool": "tenerys_pain",
+   "db": -3
+  },
+  {
+   "t": 77.05,
+   "pool": "forebear_snarl",
+   "db": -4,
+   "maxlen": 0.5
+  },
+  {
+   "t": 77.37,
+   "pool": "flesh"
+  },
+  {
+   "t": 77.62,
+   "pool": "stomp",
+   "db": -6
+  },
+  {
+   "t": 78.55,
+   "pool": "stomp",
+   "db": -5
+  },
+  {
+   "t": 79.42,
+   "pool": "stomp",
+   "db": 1,
+   "note": "climax: the ring telegraph"
+  },
+  {
+   "t": 79.43,
+   "pool": "debris",
+   "db": -4
+  },
+  {
+   "t": 79.8,
+   "pool": "bow",
+   "count": 5,
+   "every": 0.1,
+   "jitter": 0.04,
+   "note": "the squad's answer"
+  },
+  {
+   "t": 79.95,
+   "pool": "volley",
+   "db": -3
+  },
+  {
+   "t": 80.05,
+   "pool": "warcry",
+   "db": -3,
+   "count": 2,
+   "every": 0.17
+  },
+  {
+   "t": 80.3,
+   "pool": "arrow_hit",
+   "count": 5,
+   "every": 0.13,
+   "jitter": 0.05
+  },
+  {
+   "t": 80.5,
+   "pool": "flesh"
+  },
+  {
+   "t": 80.8,
+   "pool": "flesh"
+  },
+  {
+   "t": 81.0,
+   "pool": "forebear_roar",
+   "db": 2,
+   "maxlen": 1.2,
+   "note": "the wind-up roar"
+  },
+  {
+   "t": 81.55,
+   "pool": "swing",
+   "db": 3,
+   "pitch": -8,
+   "maxlen": 0.7,
+   "note": "the lunge"
+  },
+  {
+   "t": 81.62,
+   "pool": "stomp"
+  },
+  {
+   "t": 82.4,
+   "pool": "bodyfall",
+   "db": 2,
+   "note": "the fall"
+  },
+  {
+   "t": 82.45,
+   "pool": "debris",
+   "db": -2
+  },
+  {
+   "t": 82.62,
+   "pool": "forebear_death",
+   "db": 0,
+   "maxlen": 1.6
+  },
+  {
+   "t": 83.0,
+   "pool": "debris",
+   "db": -8
+  },
+  {
+   "t": 85.3,
+   "pool": "warcry",
+   "db": -8,
+   "count": 3,
+   "every": 0.12,
+   "note": "victory cry under the end card"
+  }
+ ]
+}

@@ -126,7 +126,8 @@ def main():
     for a, b in zip(CUT, CUT[1:]):
         assert abs(a[1] - b[0]) < 1e-6, (a, b)
     edl = {"fps": FPS, "length": 86.66, "clips": clips, "overlays": OVERLAYS, "grade": GRADE,
-           "levels": {"music_db": 0.0, "sfx_db": 4.0, "vo_db": 1.0, "duck_db": 8.0}}
+           "levels": {"music_db": -2.0, "sfx_db": 4.0, "vo_db": 1.0, "duck_db": 8.0,
+                      "fx_db": 3.0, "fx_duck_db": 7.0}}
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "edl.json")
     json.dump(edl, open(out, "w"), indent=1)
     print("clips", len(clips), "->", out)

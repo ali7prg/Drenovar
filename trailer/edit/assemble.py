@@ -153,14 +153,16 @@ def envelope(x, att, rel):
     return lfilter([1 - a], [1, -a], level)
 
 
-def mix(edl, takes, music_path, vo_path, out):
+def mix(edl, takes, music_path, vo_path, out, fx_path=None):
     length = float(edl["length"])
     music = load(music_path, length)
     sfx = game_sound(edl, takes, length)
     vo = load(vo_path, length) if vo_path != "-" else np.zeros_like(music)
+    fx = load(fx_path, length) if fx_path else np.zeros_like(music)      # battle sound-design layer
     lv = edl.get("levels", {})
     music *= 10 ** (lv.get("music_db", 0.0) / 20)
     sfx *= 10 ** (lv.get("sfx_db", -6.0) / 20)
+    fx *= 10 ** (lv.get("fx_db", 0.0) / 20)
     vo *= 10 ** (lv.get("vo_db", 0.0) / 20)
     # duck music and game sound under the narrator (sidechain, 6 dB / 4 dB)
     env = envelope(vo, 0.01, 0.35)
@@ -170,12 +172,15 @@ def mix(edl, takes, music_path, vo_path, out):
     duck = uniform_filter1d(duck, size=int(0.12 * SR))
     music *= (10 ** (-lv.get("duck_db", 6.0) * duck / 20))[:, None]
     sfx *= (10 ** (-4.0 * duck / 20))[:, None]
-    sfx = np.tanh(sfx / 0.5) * 0.5
+    fx *= (10 ** (-lv.get("fx_duck_db", 4.0) * duck / 20))[:, None]
+    ceiling = float(lv.get("sfx_ceiling", 0.5))
+    sfx = np.tanh(sfx / ceiling) * ceiling
+    fx = np.tanh(fx / 0.8) * 0.8
     stems_dir = out + "_stems"
     os.makedirs(stems_dir, exist_ok=True)
-    for name, s in (("music", music), ("game_sound", sfx), ("narrator", vo)):
+    for name, s in (("music", music), ("game_sound", sfx), ("battle_fx", fx), ("narrator", vo)):
         sf.write(os.path.join(stems_dir, name + ".wav"), s.astype(np.float32), SR, subtype="FLOAT")
-    total = music + sfx + vo
+    total = music + sfx + fx + vo
     path = out + "_mix_raw.wav"
     sf.write(path, total.astype(np.float32), SR, subtype="FLOAT")
     # loudness to -14 LUFS integrated, true peak -1 dBTP (two-pass loudnorm)
@@ -192,9 +197,14 @@ def mix(edl, takes, music_path, vo_path, out):
 def main():
     edl = json.load(open(sys.argv[1]))
     takes, titles, music, vo, out = sys.argv[2:7]
+    opts = dict(a[2:].split("=", 1) for a in sys.argv[7:] if a.startswith("--") and "=" in a)
     draft = "--draft" in sys.argv
-    video = build_picture(edl, takes, titles, out, draft)
-    audio = mix(edl, takes, music, vo, out)
+    # --video=<file>: reuse an already built picture (sound-only revisions); --fx=<wav>: battle sound-design layer
+    video = opts.get("video") or build_picture(edl, takes, titles, out, draft)
+    audio = mix(edl, takes, music, vo, out, opts.get("fx"))
+    if "--no-master" in sys.argv:
+        print("wrote", audio)
+        return
     master = out + ".mp4"
     run(["ffmpeg", "-v", "error", "-y", "-i", video, "-i", audio, "-map", "0:v", "-map", "1:a",
          "-c:v", "libx264", "-preset", "veryfast" if draft else "slow", "-crf", "23" if draft else "14",

@@ -9,6 +9,9 @@ loudness; "shout": pitch up, more presence, drive and a faster compressor for ba
 ambience so the voices sit in the battle.
 
     python3 vo.py vo.json <kokoro.onnx> <voices.npz> <out_dir> [<game project dir, for "file" lines>]
+"engine": "chatterbox" lines need "chatterbox_dir" in vo.json (the ONNX model folder, see cb_tts.py); their voice is
+cloned from "ref_files" (the character's own lines in the build). "cine": the film-trailer chain (chest, diction, drive,
+compression); "double": two detuned copies left/right; "hall_db": send to a large hall; "sub_db": octave-down undertone.
 Writes <out_dir>/vo.wav (48 kHz stereo, timeline length) and vo_lines/*.wav.
 """
 import json
@@ -75,6 +78,18 @@ def process(y, sr_in, shout=False):
     return y
 
 
+def cine(y, drive=1.6):
+    """Film-trailer voice: chest, clarity, air, drive and a firm compressor."""
+    y = sosfilt(butter(2, 70, "highpass", fs=SR, output="sos"), y)
+    y = peaking(y, 140, 2.5, 0.9)          # chest
+    y = peaking(y, 420, -2.5, 1.1)         # boxiness out
+    y = peaking(y, 3000, 3.5, 0.9)         # diction
+    y = peaking(y, 8000, 2.0, 0.7)         # air
+    y = y / (np.abs(y).max() + 1e-9)
+    y = np.tanh(drive * y) / np.tanh(drive)
+    return compress(y, -24, 4.0, att=0.003, rel=0.10)
+
+
 def pitch(y, semis):
     p, q = "/tmp/_vo_p_in.wav", "/tmp/_vo_p_out.wav"
     sf.write(p, y / (np.abs(y).max() * 1.2), SR)
@@ -84,6 +99,7 @@ def pitch(y, semis):
 
 def main():
     spec = json.load(open(sys.argv[1]))
+    spec_dir = os.path.dirname(os.path.abspath(sys.argv[1]))
     from kokoro_onnx import Kokoro
     k = Kokoro(sys.argv[2], sys.argv[3])
     out_dir = sys.argv[4]
@@ -92,11 +108,29 @@ def main():
     os.makedirs(os.path.join(out_dir, "vo_lines"), exist_ok=True)
     length = float(spec["length"])
     track = np.zeros(int(length * SR) + SR)
+    send = np.zeros_like(track)                  # reverb send (hall)
+    wide = np.zeros((len(track), 2))             # doublers
+    cb, cb_dir = None, spec.get("chatterbox_dir", "")
     target = float(spec.get("line_lufs", -18.0))
     report = []
     for i, line in enumerate(spec["lines"]):
         shout = bool(line.get("shout", False))
-        if "file" in line:
+        if line.get("engine") == "chatterbox":
+            # expressive take in the character's own game voice: reference = the character's lines from the build
+            ref = os.path.join(spec_dir, line["ref"]) if "ref" in line else os.path.join(out_dir, "ref_%s.wav" % line["who"])
+            if "ref" not in line and not os.path.exists(ref):
+                parts = []
+                for f in line["ref_files"]:
+                    r, rsr = sf.read(os.path.join(game_dir, f), always_2d=True)
+                    parts += [resample_poly(r.mean(axis=1), 24000, rsr), np.zeros(int(0.3 * 24000))]
+                sf.write(ref, np.concatenate(parts[:-1]).astype(np.float32), 24000)
+            if cb is None:
+                from cb_tts import Chatterbox
+                cb = Chatterbox(cb_dir)
+            y, sr = cb.synth(line.get("say", line["text"]), ref, float(line.get("exaggeration", 0.5)),
+                             int(line.get("seed", 1)))
+            label = line["text"]
+        elif "file" in line:
             path = line["file"] if os.path.isabs(line["file"]) else os.path.join(game_dir, line["file"])
             y, sr = sf.read(path, always_2d=True)
             y = y.mean(axis=1)
@@ -122,17 +156,42 @@ def main():
         a = np.abs(y)
         nz = np.where(a > 0.01 * a.max())[0]
         y = y[max(0, nz[0] - int(0.02 * sr)): nz[-1] + int(0.12 * sr)]
-        y = process(y, sr, shout)
+        if line.get("cine"):
+            y = resample_poly(y, SR, sr) if sr != SR else y
+            y = cine(y, 2.2 if shout else 1.6)
+        else:
+            y = process(y, sr, shout)
         semis = float(line.get("pitch", 0))
         if semis:
             y = pitch(y, semis)
-        lufs = loudness_lufs(y)
-        y = y * 10 ** ((float(line.get("lufs", target)) - lufs) / 20)
+        if line.get("sub_db") is not None:       # an octave-down undertone (the warden)
+            low = pitch(y, -12.0)
+            low = low[: len(y)] if len(low) >= len(y) else np.pad(low, (0, len(y) - len(low)))
+            y = y + low * 10 ** (float(line["sub_db"]) / 20) * np.abs(y).max() / (np.abs(low).max() + 1e-9)
+        if line.get("cine"):
+            # level on the speech itself (frames within 30 dB of the loudest), so pauses inside a call do not
+            # inflate the gain; then a soft ceiling
+            fr = int(0.02 * SR)
+            r = np.array([np.sqrt(np.mean(y[i:i + fr] ** 2)) for i in range(0, len(y) - fr, fr)])
+            act = r[r > r.max() * 10 ** (-30 / 20)]
+            level = 20 * np.log10(np.sqrt(np.mean(act ** 2)) + 1e-9)
+            y = y * 10 ** ((float(line.get("lufs", target)) + 3.0 - level) / 20)
+            y = np.tanh(y / 0.95) * 0.95
+        else:
+            lufs = loudness_lufs(y)
+            y = y * 10 ** ((float(line.get("lufs", target)) - lufs) / 20)
         y = y * float(line.get("gain", 1.0))
-        sf.write(os.path.join(out_dir, "vo_lines", "%02d.wav" % i), y.astype(np.float32), SR)
+        sf.write(os.path.join(out_dir, "vo_lines", "%02d.wav" % i), y.astype(np.float32), SR, subtype="FLOAT")
         start = float(line["t"])
         s = int(start * SR)
-        track[s:s + len(y)] += y[: len(track) - s]
+        n = len(track) - s
+        if line.get("double"):                   # a doubled battle call: two detuned copies, left and right
+            for semis_d, d_ms, ch, g in ((0.12, 18, 0, 0.32), (-0.12, 27, 1, 0.30)):
+                dub = pitch(y, semis_d) * np.abs(y).max() * 1.2
+                d = int(d_ms * SR / 1000)
+                wide[s + d:s + d + len(dub), ch] += dub[: max(0, len(track) - s - d)] * g
+        track[s:s + len(y)] += y[:n]
+        send[s:s + len(y)] += y[:n] * 10 ** (float(line.get("hall_db", spec.get("hall_db", -60))) / 20)
         report.append({"i": i, "t": start, "end": round(start + len(y) / SR, 2), "text": label,
                        "who": line.get("who", "")})
         print("%5.2f-%5.2f %-8s %s" % (start, start + len(y) / SR, line.get("who", ""), label))
@@ -143,7 +202,16 @@ def main():
                         (131, 0.04, 0), (173, 0.03, 1)]:
         d = int(d_ms * SR / 1000)
         ref[d:, ch] += track[:-d] * g
-    st = st + sosfilt(butter(2, 2500, "lowpass", fs=SR, output="sos"), ref, axis=0)
+    st = st + sosfilt(butter(2, 2500, "lowpass", fs=SR, output="sos"), ref, axis=0) + wide
+    if np.abs(send).max() > 0:                   # a big hall behind the voices, and a battlefield slap
+        p, q = os.path.join(out_dir, "_send.wav"), os.path.join(out_dir, "_hall.wav")
+        sf.write(p, np.stack([send, send], axis=1).astype(np.float32), SR, subtype="FLOAT")
+        subprocess.run(["sox", "-V1", p, q, "reverb", "-w", "70", "40", "100", "100", "30", "0"], check=True)
+        hall, _ = sf.read(q, always_2d=True)
+        hall = hall[: len(st)] if len(hall) >= len(st) else np.pad(hall, ((0, len(st) - len(hall)), (0, 0)))
+        st = st + hall
+        slap = int(0.14 * SR)
+        st[slap:] += np.stack([send[:-slap] * 0.5, send[:-slap] * 0.6], axis=1)
     st = st[: int(length * SR)]
     sf.write(os.path.join(out_dir, "vo.wav"), st.astype(np.float32), SR, subtype="FLOAT")
     json.dump(report, open(os.path.join(out_dir, "vo_timing.json"), "w"), indent=1)

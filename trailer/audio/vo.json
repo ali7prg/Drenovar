@@ -2,137 +2,214 @@
  "length": 86.66,
  "voice": "bm_lewis",
  "speed": 1.0,
- "line_lufs": -17.0,
- "note": "Placed like the reference's in-character barks (REFERENCE-BREAKDOWN.md, Voice): speech only where the reference speaks, none over the cold open, the sign, 32-36.9, 38.7-43.5, 51-56.6, 59.8-71.9, 75.4-77.5. Ostap = the game's settlement leader (his story voice is Kokoro bm_lewis); Danko and the warden are the game's own voice files; war cries are the game's soldier voices.",
+ "line_lufs": -16.0,
+ "chatterbox_dir": "",
+ "note": "Version 3: film-trailer delivery. In-character voices at the reference's voice moments (speech-free: cold open and sign, 32-36.9, 38.7-43.5, 51-56.6, 59.9-71.9, 75-77.5). Ostap, Danko and the orc warden are cloned with Chatterbox (MIT) from their own lines in the build (refs/*.flac = the game's c2_ost_show+l08_ost_many, c2_dan_dusk+l06_dan_cage, l01_orc_trail+l03_orc_edge); exaggeration 0.8-1.0 for battle calls; takes chosen by seed (cbcand report). War cries are the build's soldier voices.",
  "lines": [
   {
    "t": 7.85,
    "who": "Ostap",
    "text": "To arms!",
+   "exaggeration": 0.9,
+   "seed": 4,
+   "lufs": -14.5,
+   "hall_db": -8,
+   "engine": "chatterbox",
+   "ref": "refs/ostap.flac",
+   "cine": true,
    "shout": true,
-   "pitch": 1.5,
-   "lufs": -15.5
+   "double": true
   },
   {
    "t": 10.15,
    "who": "Ostap",
    "text": "We hunt the Velkor!",
+   "exaggeration": 0.8,
+   "seed": 4,
+   "lufs": -14.5,
+   "hall_db": -8,
+   "engine": "chatterbox",
+   "ref": "refs/ostap.flac",
+   "cine": true,
    "shout": true,
-   "pitch": 1.0,
-   "lufs": -16.0,
-   "phonemes": "wi hˈʌnt ðə vˈɛlkɔɹ!"
+   "double": true
   },
   {
    "t": 14.45,
    "who": "Ostap",
    "text": "Spears! Hold your ground!",
+   "exaggeration": 0.9,
+   "seed": 1,
+   "lufs": -14.5,
+   "hall_db": -8,
+   "engine": "chatterbox",
+   "ref": "refs/ostap.flac",
+   "cine": true,
    "shout": true,
-   "pitch": 1.5,
-   "lufs": -15.5
+   "double": true
   },
   {
-   "t": 20.55,
+   "t": 19.98,
    "who": "Ostap",
-   "text": "Knights, ride!",
+   "text": "Knights... ride!",
+   "exaggeration": 0.9,
+   "seed": 4,
+   "lufs": -14.5,
+   "hall_db": -8,
+   "engine": "chatterbox",
+   "ref": "refs/ostap.flac",
+   "cine": true,
    "shout": true,
-   "pitch": 1.5,
-   "lufs": -15.5
+   "double": true
   },
   {
-   "t": 22.45,
+   "t": 21.8,
    "who": "Ostap",
    "text": "Archers... loose!",
+   "exaggeration": 0.9,
+   "seed": 4,
+   "lufs": -14.5,
+   "hall_db": -8,
+   "engine": "chatterbox",
+   "ref": "refs/ostap.flac",
+   "cine": true,
    "shout": true,
-   "pitch": 1.5,
-   "lufs": -15.5
+   "double": true
   },
   {
    "t": 24.35,
    "who": "soldiers",
    "file": "assets/audio/sfx/voice/war_cry_0.ogg",
    "text": "(war cry)",
-   "lufs": -19.0
+   "lufs": -18.0
   },
   {
    "t": 27.55,
    "who": "Ostap",
    "text": "Bring it down!",
+   "exaggeration": 1.0,
+   "seed": 1,
+   "lufs": -14.5,
+   "hall_db": -8,
+   "engine": "chatterbox",
+   "ref": "refs/ostap.flac",
+   "cine": true,
    "shout": true,
-   "pitch": 1.5,
-   "lufs": -15.5
+   "double": true
   },
   {
    "t": 30.5,
    "who": "soldiers",
    "file": "assets/audio/sfx/voice/war_cry_2.ogg",
    "text": "(war cry)",
-   "lufs": -18.0
+   "lufs": -17.0
   },
   {
    "t": 36.9,
    "who": "Ostap",
    "text": "Every blade counts.",
-   "speed": 0.95,
-   "pitch": 0.5,
-   "lufs": -16.5
+   "exaggeration": 0.55,
+   "seed": 1,
+   "lufs": -15.5,
+   "hall_db": -12,
+   "engine": "chatterbox",
+   "ref": "refs/ostap.flac",
+   "cine": true
   },
   {
    "t": 43.5,
    "who": "Ostap",
-   "text": "Send them all. Bring them home.",
-   "speed": 0.92,
-   "lufs": -16.5
+   "text": "Send them all... and bring them home.",
+   "exaggeration": 0.55,
+   "seed": 3,
+   "lufs": -15.5,
+   "hall_db": -12,
+   "engine": "chatterbox",
+   "ref": "refs/ostap.flac",
+   "cine": true
   },
   {
    "t": 47.05,
    "who": "Danko",
-   "file": "assets/story/voice/c2_dan_dusk.ogg",
+   "engine": "chatterbox",
+   "ref": "refs/danko.flac",
+   "cine": true,
    "text": "They moved the prisoners at dusk. I know which trail they took.",
-   "lufs": -16.5
+   "exaggeration": 0.5,
+   "seed": 1,
+   "lufs": -16.0,
+   "hall_db": -12
   },
   {
    "t": 56.65,
    "who": "warden",
-   "file": "assets/story/voice/l03_orc_edge.ogg",
+   "engine": "chatterbox",
+   "ref": "refs/warden.flac",
+   "cine": true,
    "text": "Walk the edge till dusk. Nobody leaves.",
-   "lufs": -16.0
+   "exaggeration": 0.6,
+   "seed": 4,
+   "lufs": -15.0,
+   "hall_db": -8,
+   "pitch": -1.0,
+   "sub_db": -13
   },
   {
    "t": 71.9,
    "who": "Ostap",
    "text": "Raise the banners!",
+   "exaggeration": 1.0,
+   "seed": 4,
+   "lufs": -14.5,
+   "hall_db": -8,
+   "engine": "chatterbox",
+   "ref": "refs/ostap.flac",
+   "cine": true,
    "shout": true,
-   "pitch": 1.5,
-   "lufs": -15.0
+   "double": true
   },
   {
    "t": 73.55,
    "who": "Ostap",
    "text": "Stand with me!",
+   "exaggeration": 1.0,
+   "seed": 4,
+   "lufs": -14.5,
+   "hall_db": -8,
+   "engine": "chatterbox",
+   "ref": "refs/ostap.flac",
+   "cine": true,
    "shout": true,
-   "pitch": 2.0,
-   "lufs": -15.0
+   "double": true
   },
   {
    "t": 77.55,
    "who": "warden",
-   "file": "assets/story/voice/l03_orc_edge.ogg",
-   "trim": [
-    1.4,
-    2.75
-   ],
-   "text": "Nobody leaves.",
+   "engine": "chatterbox",
+   "ref": "refs/warden.flac",
+   "cine": true,
+   "text": "Nobody... leaves.",
+   "exaggeration": 0.7,
+   "seed": 3,
+   "lufs": -14.0,
+   "hall_db": -7,
    "pitch": -1.0,
-   "lufs": -14.5
+   "sub_db": -13
   },
   {
-   "t": 81.3,
+   "t": 79.55,
    "who": "Ostap",
    "text": "For Drenovar!",
+   "exaggeration": 0.8,
+   "seed": 2,
+   "lufs": -13.5,
+   "hall_db": -6,
+   "engine": "chatterbox",
+   "ref": "refs/ostap.flac",
+   "cine": true,
+   "say": "For Drenovahr!",
    "shout": true,
-   "pitch": 2.0,
-   "lufs": -14.5,
-   "phonemes": "fəɹ dɹɛnoʊvˈɑɹ!"
+   "double": true
   },
   {
    "t": 85.3,

@@ -1,0 +1,35 @@
+{
+ "titles": [
+  {
+   "name": "t1",
+   "lines": [
+    "CHOOSE YOUR HUNT"
+   ],
+   "seconds": 1.86
+  },
+  {
+   "name": "t2",
+   "lines": [
+    "COMMAND YOUR SQUAD"
+   ],
+   "seconds": 1.86
+  },
+  {
+   "name": "t3",
+   "lines": [
+    "ENTER THE",
+    "FOREST OF THE LOST"
+   ],
+   "seconds": 1.907
+  },
+  {
+   "name": "t4",
+   "lines": [
+    "FACE THE FOREBEAR"
+   ],
+   "seconds": 2.605
+  }
+ ],
+ "endcard_seconds": 2.974,
+ "logo_seconds": 2.7
+}

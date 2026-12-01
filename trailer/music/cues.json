@@ -1,0 +1,289 @@
+{
+ "bpm": 129,
+ "length": 86.66,
+ "fade_out": [
+  84.6,
+  86.6
+ ],
+ "sections": [
+  {
+   "start": 0.0,
+   "end": 2.558,
+   "kind": "action",
+   "energy": 1.0,
+   "chords": [
+    "Dm"
+   ],
+   "drums": "drive"
+  },
+  {
+   "start": 3.488,
+   "end": 6.512,
+   "kind": "drone",
+   "chords": [
+    "Dm"
+   ]
+  },
+  {
+   "start": 6.512,
+   "end": 12.093,
+   "kind": "build",
+   "chords": [
+    "Dm",
+    "Bb",
+    "F",
+    "A"
+   ],
+   "ost_from": 1.86,
+   "ticks": true
+  },
+  {
+   "start": 12.093,
+   "end": 13.953,
+   "kind": "drone",
+   "chords": [
+    "Dm"
+   ]
+  },
+  {
+   "start": 13.953,
+   "end": 19.07,
+   "kind": "action",
+   "energy": 0.85,
+   "chords": [
+    "Dm",
+    "Bb",
+    "F",
+    "C"
+   ],
+   "drums": "drive"
+  },
+  {
+   "start": 19.07,
+   "end": 20.93,
+   "kind": "action",
+   "energy": 0.6,
+   "chords": [
+    "Bb"
+   ],
+   "drums": "half"
+  },
+  {
+   "start": 20.93,
+   "end": 32.093,
+   "kind": "action",
+   "energy": 1.0,
+   "chords": [
+    "Dm",
+    "Bb",
+    "F",
+    "C"
+   ],
+   "drums": "drive"
+  },
+  {
+   "start": 32.093,
+   "end": 42.209,
+   "kind": "action",
+   "energy": 0.75,
+   "chords": [
+    "Dm",
+    "F",
+    "C",
+    "Bb"
+   ],
+   "drums": "half"
+  },
+  {
+   "start": 42.209,
+   "end": 53.953,
+   "kind": "calm",
+   "energy": 0.6,
+   "chords": [
+    "Dm",
+    "F",
+    "C",
+    "Bb"
+   ]
+  },
+  {
+   "start": 54.023,
+   "end": 61.465,
+   "kind": "action",
+   "energy": 1.0,
+   "chords": [
+    "Dm",
+    "Bb",
+    "Gm",
+    "A"
+   ],
+   "drums": "drive"
+  },
+  {
+   "start": 61.465,
+   "end": 63.791,
+   "kind": "drone",
+   "chords": [
+    "Gm"
+   ]
+  },
+  {
+   "start": 63.791,
+   "end": 70.767,
+   "kind": "action",
+   "energy": 1.0,
+   "chords": [
+    "Dm",
+    "Bb",
+    "Gm",
+    "A"
+   ],
+   "drums": "drive"
+  },
+  {
+   "start": 70.767,
+   "end": 73.372,
+   "kind": "drone",
+   "chords": [
+    "Bb"
+   ]
+  },
+  {
+   "start": 73.372,
+   "end": 78.953,
+   "kind": "rush",
+   "energy": 1.0,
+   "chords": [
+    "Dm",
+    "Bb",
+    "Gm",
+    "A"
+   ],
+   "drums": "roll"
+  },
+  {
+   "start": 79.419,
+   "end": 83.686,
+   "kind": "climax",
+   "chords": [
+    "Dm",
+    "Bb",
+    "Gm",
+    "A"
+   ]
+  }
+ ],
+ "hits": [
+  {
+   "t": 0.0,
+   "kind": "big",
+   "chord": "Dm"
+  },
+  {
+   "t": 0.465,
+   "kind": "hit"
+  },
+  {
+   "t": 0.93,
+   "kind": "hit"
+  },
+  {
+   "t": 1.395,
+   "kind": "hit"
+  },
+  {
+   "t": 2.093,
+   "kind": "hit"
+  },
+  {
+   "t": 3.488,
+   "kind": "soft",
+   "chord": "Dm"
+  },
+  {
+   "t": 12.093,
+   "kind": "riser",
+   "dur": 3.0
+  },
+  {
+   "t": 12.093,
+   "kind": "title",
+   "chord": "Dm"
+  },
+  {
+   "t": 19.07,
+   "kind": "hit",
+   "gain": 0.9
+  },
+  {
+   "t": 32.093,
+   "kind": "riser",
+   "dur": 2.0
+  },
+  {
+   "t": 32.093,
+   "kind": "title",
+   "chord": "Dm"
+  },
+  {
+   "t": 42.209,
+   "kind": "soft",
+   "chord": "F",
+   "gain": 0.7
+  },
+  {
+   "t": 54.023,
+   "kind": "riser",
+   "dur": 3.5
+  },
+  {
+   "t": 54.023,
+   "kind": "title",
+   "chord": "Dm"
+  },
+  {
+   "t": 61.465,
+   "kind": "big",
+   "chord": "Gm",
+   "gain": 0.85
+  },
+  {
+   "t": 70.767,
+   "kind": "riser",
+   "dur": 2.5
+  },
+  {
+   "t": 70.767,
+   "kind": "title",
+   "chord": "Bb"
+  },
+  {
+   "t": 79.419,
+   "kind": "riser",
+   "dur": 0.45,
+   "gain": 1.4
+  },
+  {
+   "t": 79.419,
+   "kind": "big",
+   "chord": "Dm"
+  },
+  {
+   "t": 83.686,
+   "kind": "final",
+   "chord": "Dm"
+  }
+ ],
+ "stops": [
+  {
+   "from": 2.558,
+   "to": 3.488,
+   "keep": 0.04
+  },
+  {
+   "from": 78.953,
+   "to": 79.419,
+   "keep": 0.0
+  }
+ ]
+}

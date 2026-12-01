@@ -1,0 +1,17 @@
+{
+  "length": 86.66,
+  "voice": "am_onyx",
+  "speed": 0.9,
+  "line_lufs": -17.0,
+  "lines": [
+    {"t": 6.70, "text": "Every hunt begins with a choice."},
+    {"t": 9.55, "text": "Who marches. What they face."},
+    {"t": 22.85, "text": "Spears hold the front. Bows answer from behind."},
+    {"t": 34.20, "text": "Spearmen. Swordsmen. Longbows. Knights."},
+    {"t": 43.50, "text": "Every soldier you send is one you must bring home."},
+    {"t": 56.30, "text": "Beyond the walls, the Forest of the Lost keeps its prisoners."},
+    {"t": 61.70, "text": "And something old is waking."},
+    {"t": 74.10, "text": "Raise your banner. Hold the line."},
+    {"t": 84.20, "text": "Drenovar."}
+  ]
+}

@@ -1101,8 +1101,14 @@ func world_route() -> void:
 	await shot("world-after-battle")
 	# Back home: the army returns; the HUD's map button goes back to the settlement.
 	note("world: back to the settlement")
-	await close_windows()
-	await click_control(ui.nav_buttons.city)
+	# The battle's «Victory» window can open a moment after the windows were closed (its dimmer then
+	# takes the click): close it and press the map button again, as a player would.
+	for attempt in 3:
+		await close_windows()
+		await click_control(ui.nav_buttons.city)
+		await until(func(): return ui.map_name == "city" or ui.scene_loading or ui.modal.visible, 20.0)
+		if ui.map_name == "city" or ui.scene_loading:
+			break
 	await until(func(): return ui.map_name == "city" and not ui.scene_loading, 600.0)
 	check(ui.map_name == "city", "back to the settlement from the map")
 	await seconds(2.0)

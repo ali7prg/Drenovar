@@ -3,7 +3,6 @@
   "commit": "fd2bc9da7b82831843acbd98bf1f9221014f12c4",
   "tag": "desktop-v0.6.0-b1032-pc5",
   "platforms": [
-    "windows",
-    "linux"
+    "macos"
   ]
 }

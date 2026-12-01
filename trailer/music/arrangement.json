@@ -1,0 +1,89 @@
+{
+ "track": "Simulacra - Scott Buckley (CC BY 4.0), https://www.scottbuckley.com.au/library/simulacra/",
+ "source_url": "https://www.scottbuckley.com.au/library/wp-content/uploads/2025/03/Simulacra.mp3",
+ "source_bpm": 129.34,
+ "source_phase": 0.024,
+ "downbeat_beat": 2,
+ "target_bpm": 129.0,
+ "length": 86.66,
+ "note": "Source bars n start at source beat 2+4n (bar 19-27 = the break, 28 = the re-entry, 85 = the mid section, 102 = the finale, beat 496 = the final hit). Each segment puts a source bar (or beat) on anchor_t of the trailer.",
+ "segments": [
+  {
+   "t0": 0.0,
+   "t1": 2.558,
+   "anchor_t": 0.0,
+   "bar": 112,
+   "fade_in": 0.004,
+   "note": "cold open: the finale's drive under the five blows"
+  },
+  {
+   "t0": 3.488,
+   "t1": 6.512,
+   "anchor_t": 3.721,
+   "bar": 20,
+   "fade_in": 0.25,
+   "note": "the DRENOVAR sign: the break's pads",
+   "db": 6.0
+  },
+  {
+   "t0": 6.512,
+   "t1": 32.093,
+   "anchor_t": 12.093,
+   "bar": 28,
+   "fade_in": 0.05,
+   "note": "decision: the build (bars 25-27) into the re-entry on CHOOSE YOUR HUNT, then the drive through the battle"
+  },
+  {
+   "t0": 32.093,
+   "t1": 42.209,
+   "anchor_t": 32.093,
+   "bar": 85,
+   "fade_in": 0.005,
+   "note": "BUILD YOUR ARMY: the middle section (local beat measured in the stretched source)",
+   "src_s": 159.265
+  },
+  {
+   "t0": 42.209,
+   "t1": 53.953,
+   "anchor_t": 42.326,
+   "bar": 19,
+   "fade_in": 0.3,
+   "note": "the calm army section: the break",
+   "db": 3.0
+  },
+  {
+   "t0": 54.023,
+   "t1": 70.767,
+   "anchor_t": 54.023,
+   "bar": 102,
+   "fade_in": 0.005,
+   "note": "ENTER THE FOREST: the finale section, the roar, the biggest fight (local beat measured in the stretched source)",
+   "src_s": 190.9
+  },
+  {
+   "t0": 70.767,
+   "t1": 86.66,
+   "anchor_t": 83.686,
+   "beat": 496,
+   "fade_in": 0.005,
+   "tail": 0.0,
+   "note": "FACE THE FOREBEAR, the rush, the stop, the climax, the final hit on the end card"
+  }
+ ],
+ "stops": [
+  [
+   2.558,
+   3.488
+  ],
+  [
+   78.953,
+   79.419
+  ]
+ ],
+ "fade_out": [
+  84.6,
+  86.6
+ ],
+ "hits_db": -3.0,
+ "gain_db": 0.0
+}

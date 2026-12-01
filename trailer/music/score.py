@@ -44,6 +44,7 @@ CHORDS = {
     "Gm": ("G1", ["G2", "D3", "G3", "Bb3", "D4"]),
     "A": ("A1", ["A2", "E3", "A3", "C#4", "E4"]),
     "Am": ("A1", ["A2", "E3", "A3", "C4", "E4"]),
+    "Em": ("E2", ["E3", "B3", "E4", "G4", "B4"]),
 }
 # ostinato cell (16ths) as offsets from the chord's low root (in semitones)
 OSTINATO = [0, 0, 12, 0, 7, 0, 12, 0, 0, 0, 12, 0, 7, 10, 12, 7]

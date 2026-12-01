@@ -10,14 +10,15 @@ Windows build `desktop-v0.6.0-b1032-pc4` (DRENOVAR 0.6.0, build 1032, revision p
 | `capture/` | director and shot scripts run inside the release exe, the trailer test-realm server, take extraction |
 | `review/` | stage-by-stage self-acceptance: every take and cut checked against the reference, with timecodes and fixes |
 | `edit/` | `build_edl.py` (the cut, block by block), `assemble.py` (picture + mix), `titles.py` (titles, sign, end card), `deliver.sh` (master + iPhone copy) |
-| `music/` | `score.py` + `cues.json`: the original score, composed in code against the cut |
+| `music/` | v4: `arrange.py` + `arrangement.json` fit the licensed track «Simulacra» (Scott Buckley, CC BY 4.0) to the cut — time-stretched onto the 129 BPM grid, its own sections laid under the trailer's blocks, the reference's stops; `score.py` + `cues.json` make the hits layer on the cuts and titles (and the original score of v1–v3) |
 | `audio/` | `vo.py` + `vo.json`: the in-character voice track (battle calls placed like the reference's barks) with `cb_tts.py` (Chatterbox, cloned from the characters' own lines in `refs/`); `sfx_design.py` + `sfx.json`: the battle sound-design layer (reinforcement of the game's own sound events + hand-placed cues), `fetch_sfx.py` / `sfx_sources.json`: the CC0 Freesound library it draws on; `phone_check.py`: intelligibility on a phone-speaker simulation |
 
 Rebuild the trailer from the source takes:
 
 ```
 python3 edit/build_edl.py edl.json
-python3 music/score.py music/cues.json <music_dir>
+python3 music/score.py music/cues_em.json <score_dir>       # hits layer for v4: <score_dir>/stem_fx.wav (cues.json with the hits in E minor)
+python3 music/arrange.py music/arrangement.json Simulacra.mp3 <score_dir>/stem_fx.wav <music_dir>
 python3 audio/fetch_sfx.py <sfx_lib>
 python3 audio/sfx_design.py audio/sfx.json edl.json <takes_dir> <sfx_lib> <godot/project of the build> <fx.wav>
 python3 audio/vo.py audio/vo.json <kokoro.onnx> <voices.npz> <vo_dir> [<godot/project of the build>]   # set chatterbox_dir in vo.json
@@ -44,8 +45,12 @@ changes of version 2 (voices placed like the reference's barks, six title cards,
 ## Rights
 - Picture and game sound: DRENOVAR itself (the build's own models, effects, UI and sound effects; the game's music bus was
   muted during capture).
-- Score: original, composed for this trailer (`music/score.py`); orchestral samples from the MuseScore General SoundFont
-  (MIT licence), impacts, braams and risers synthesised in code.
+- Music (v4): «Simulacra» by Scott Buckley, CC BY 4.0. Credit required wherever the trailer is published (for YouTube in
+  the video description): `'Simulacra' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au`. Where no
+  credit can be shown (some ad placements) a paid licence from the composer is needed. Hits, braams and risers on the
+  cuts: synthesised in code (`music/score.py`).
+- Score of v1–v3: original, composed for this trailer (`music/score.py`); orchestral samples from the MuseScore General
+  SoundFont (MIT licence).
 - Voice (v3): Ostap, Danko and the orc warden spoken with Chatterbox (Resemble AI, MIT licence; ONNX export
   onnx-community/chatterbox-ONNX), each cloned from that character's own lines in the published build (`audio/refs/`);
   the soldiers' war cries are the build's own files; the lines are written for this trailer (Danko's and the warden's

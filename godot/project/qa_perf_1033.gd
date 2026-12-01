@@ -70,6 +70,11 @@ func run() -> void:
 	report.platform = platform_info()
 	await settle_intro()
 	await close_windows()
+	if "--video" in OS.get_cmdline_user_args():
+		await video_route()
+		print("PERF_DONE video")
+		quit(0)
+		return
 	await seconds(4.0)
 	begin("city_idle")
 	await seconds(4.0)
@@ -167,10 +172,13 @@ func frames(count := 1) -> void:
 	for i in count:
 		await process_frame
 
+## Game time (the sum of frame deltas): the same as the clock in a live run, and frame-exact in a
+## Movie Maker recording (--fixed-fps), where a frame may take seconds to draw.
 func seconds(value: float) -> void:
-	var stop := Time.get_ticks_msec() + int(value * 1000.0)
-	while Time.get_ticks_msec() < stop:
+	var left := value
+	while left > 0.0:
 		await process_frame
+		left -= get_process_delta()
 
 func until(condition: Callable, timeout: float) -> bool:
 	var deadline := Time.get_ticks_msec() + int(timeout * 1000.0)
@@ -196,11 +204,12 @@ func hold(keys: Array, duration: float) -> void:
 	if not direct:
 		for k: Key in keys:
 			key_event(k, true)
-	var stop := Time.get_ticks_msec() + int(duration * 1000.0)
+	var left := duration
 	var held := 0
 	var last := Time.get_ticks_usec()
-	while Time.get_ticks_msec() < stop or held < 8:
+	while left > 0.0 or held < 8:
 		await process_frame
+		left -= get_process_delta()
 		held += 1
 		if direct:
 			var now := Time.get_ticks_usec()
@@ -224,6 +233,58 @@ func hold(keys: Array, duration: float) -> void:
 		for k: Key in keys:
 			key_event(k, false)
 	await frames(1)
+
+func get_process_delta() -> float:
+	return root.get_process_delta_time()
+
+## The short video (Movie Maker, 30 frames a second of game time): the camera over the settlement
+## and the world map, without stopping, with a few windows opened from the HUD.
+func video_route() -> void:
+	note("video: settlement")
+	await seconds(1.0)
+	await hold([KEY_D], 2.5)
+	await hold([KEY_W, KEY_A], 1.6)
+	await hold([KEY_EQUAL], 1.2)
+	await hold([KEY_S, KEY_D], 1.4)
+	await hold([KEY_MINUS], 1.4)
+	for key in ["build", "army"]:
+		var control: Control = game.nav_buttons.get(key)
+		if control != null and control.is_visible_in_tree():
+			motion(to_window(control.get_global_transform_with_canvas() * (control.size * 0.5)))
+			await seconds(0.3)
+			button(MOUSE_BUTTON_LEFT, true)
+			await frames(1)
+			button(MOUSE_BUTTON_LEFT, false)
+			await seconds(1.6)
+			key_event(KEY_ESCAPE, true)
+			await frames(1)
+			key_event(KEY_ESCAPE, false)
+			await seconds(0.5)
+	await hold([KEY_A], 1.5)
+	if game.world_map_open():
+		note("video: world map")
+		var map: Control = game.nav_buttons.get("world")
+		motion(to_window(map.get_global_transform_with_canvas() * (map.size * 0.5)))
+		await seconds(0.3)
+		button(MOUSE_BUTTON_LEFT, true)
+		await frames(1)
+		button(MOUSE_BUTTON_LEFT, false)
+		await until(func(): return game.map_name == "world" and not game.scene_loading, 600.0)
+		await seconds(0.8)
+		await hold([KEY_D], 2.5)
+		await hold([KEY_Q], 1.5)
+		await hold([KEY_W], 1.5)
+		await hold([KEY_EQUAL], 1.0)
+		await hold([KEY_E], 1.2)
+		await hold([KEY_MINUS], 1.2)
+		var city: Control = game.nav_buttons.get("city")
+		motion(to_window(city.get_global_transform_with_canvas() * (city.size * 0.5)))
+		await seconds(0.3)
+		button(MOUSE_BUTTON_LEFT, true)
+		await frames(1)
+		button(MOUSE_BUTTON_LEFT, false)
+		await until(func(): return game.map_name == "city" and not game.scene_loading, 600.0)
+		await seconds(1.5)
 
 func to_window(canvas: Vector2) -> Vector2:
 	return root.get_final_transform() * canvas

@@ -176,6 +176,11 @@ func watch_window_place(delta: float) -> void:
 const PRESS_SCALE := Vector2(0.965, 0.965)
 
 func mouse_ready(node: Node) -> void:
+	if node is PanelContainer and node.name == "HintPill":
+		# The forest's advice pill lies over the map (bottom left). On the phone a tap on it reaches
+		# the place behind; with a mouse a click on a panel must not send the squad there.
+		(node as Control).mouse_filter = Control.MOUSE_FILTER_STOP
+		return
 	if node is LineEdit and not node.has_meta("pc_mouse"):
 		# Enter in a text field presses the window's next button (the code → «Connect», the names →
 		# «Save names»), as a form on a computer does.

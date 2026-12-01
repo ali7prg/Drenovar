@@ -1,6 +1,9 @@
 {
-  "run_id": "46551196048",
-  "commit": "a62c6801f88b6208975560fa4981d1af77f504ef",
-  "tag": "desktop-v0.6.0-b1032-pc4",
-  "platforms": ["macos"]
+  "run_id": "46654784387",
+  "commit": "fd2bc9da7b82831843acbd98bf1f9221014f12c4",
+  "tag": "desktop-v0.6.0-b1032-pc5",
+  "platforms": [
+    "windows",
+    "linux"
+  ]
 }

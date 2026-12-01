@@ -75,9 +75,28 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
-          import hashlib, json, os, pathlib, subprocess, time
+          import hashlib, json, os, pathlib, subprocess, time, urllib.request, zipfile
           temp = pathlib.Path(os.environ['RUNNER_TEMP'])
           exe = next((temp / 'game').rglob('DRENOVAR.exe'))
+          # The release exe runs the script itself (-s); if it does not (no PERF line within a few
+          # minutes), the Godot 4.6.3 Windows editor plays the same pack (--main-pack) with the PC renderer.
+          launcher = [str(exe)]
+          probe = temp / 'probe.log'
+          try:
+              subprocess.run([str(exe), '--headless', '--log-file', str(probe), '-s', str(pathlib.Path('godot/project/qa_perf_1033.gd').resolve()), '--', '--probe-only'],
+                             timeout=300, env={**os.environ, 'APPDATA': str(temp / 'probe-appdata')})
+          except subprocess.TimeoutExpired:
+              pass
+          text = probe.read_text('utf-8', errors='replace') if probe.exists() else ''
+          print('PROBE', 'PERF_PROBE' in text, text[-600:], flush=True)
+          if 'PERF_PROBE' not in text:
+              editor_zip = temp / 'editor.zip'
+              urllib.request.urlretrieve('https://github.com/godotengine/godot/releases/download/4.6.3-stable/Godot_v4.6.3-stable_win64.exe.zip', editor_zip)
+              zipfile.ZipFile(editor_zip).extractall(temp / 'editor')
+              editor = next((temp / 'editor').rglob('Godot_v4.6.3-stable_win64.exe'))
+              launcher = [str(editor), '--main-pack', str(exe.with_suffix('.pck')), '--rendering-method', 'forward_plus']
+              os.environ['DRENOVAR_PC'] = '1'
+              print('LAUNCHER editor + --main-pack', flush=True)
           script = pathlib.Path('godot/project/qa_perf_1033.gd').resolve()
           out = temp / 'perf'
           out.mkdir()
@@ -90,8 +109,8 @@ jobs:
           for route in routes:
               folder = out / route
               folder.mkdir()
-              env = {**os.environ, 'APPDATA': str(folder / 'appdata'), 'DRENOVAR_PC_WINDOW': 'keep'}
-              args = [str(exe), '--log-file', str(folder / 'godot.log')]
+              env = {**os.environ, 'APPDATA': str(folder / 'appdata'), 'DRENOVAR_PC_WINDOW': 'keep', 'DRENOVAR_PC_BACKGROUND_FPS': '0'}
+              args = [*launcher, '--log-file', str(folder / 'godot.log')]
               if route == 'headless':
                   args += ['--headless']
               else:

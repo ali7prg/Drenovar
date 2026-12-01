@@ -1,0 +1,8 @@
+{
+  "note": "Before: the published pc5 (build 1032). After: the 1033 candidate (added when published). Same machine type, same settings, same route; the test realm is reseeded before each measurement.",
+  "routes": ["rendered", "headless"],
+  "before": {
+    "url": "https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1032-pc5/DRENOVAR-Windows-x64.zip",
+    "sha256": "3bd2b6125c24504ea815fb73aa118008cdfe529b21b3bd387bf9e2ae40d091f1"
+  }
+}

@@ -49,6 +49,10 @@ func note(text: String) -> void:
 
 func run() -> void:
 	started_usec = Time.get_ticks_usec()
+	if "--probe-only" in OS.get_cmdline_user_args():
+		print("PERF_PROBE the script runs in this executable")
+		quit(0)
+		return
 	if not secret_file.is_empty():
 		var secret := FileAccess.get_file_as_string(secret_file).strip_edges()
 		var store: Script = load("res://src/session_store.gd")

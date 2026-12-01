@@ -1,5 +1,5 @@
 {
-  "revision": "4",
+  "revision": "5",
   "publish": true,
-  "note": "PC builds of 1032, revision 4: fixes from the Windows and Linux QA reports of pc3 (world map at Town Hall III, Home, squad buttons, window place, pairing code, paw and root sliding, townsfolk on the new streets, muster, boss phases after reload, light graphics level without a GPU); the fixes are commits b8d675fd..0165753c on claude/new-session-ku6yuo."
+  "note": "PC builds of 1032, revision 5: pc4 (commit 7b899d1f) and the fix from the macOS QA of pc3: the forest's advice pill over the map keeps a mouse click to itself (commit 195c78e8)."
 }

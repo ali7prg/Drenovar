@@ -325,6 +325,10 @@ func set_creating(button: Button, on: bool) -> void:
 	if not is_instance_valid(button):
 		return
 	button.disabled = on
+	# The other way in waits too: one choice at a time.
+	var other: Button = ui.modal_body.find_child("SignInExisting", true, false)
+	if other != null:
+		other.disabled = on
 	var head: Label = button.find_child("Title", true, false)
 	var sub: Label = button.find_child("Line", true, false)
 	if head != null:

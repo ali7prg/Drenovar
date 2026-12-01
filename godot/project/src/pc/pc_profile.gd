@@ -148,7 +148,7 @@ var move_poll := 0.0
 ## 1033: frames a second while the game is not in front: another window has the focus (Task Manager,
 ## a browser) or the window is minimised. Nothing on screen changes for the player, the GPU rests.
 ## 0 = no limit (in front; DRENOVAR_PC_BACKGROUND_FPS=0 turns the limit off for measurements).
-const BACKGROUND_FPS := 15
+const BACKGROUND_FPS := 20
 const MINIMISED_FPS := 5
 var in_front := true
 
@@ -158,6 +158,14 @@ func background_fps() -> int:
 	if is_inside_tree() and get_window().mode == Window.MODE_MINIMIZED:
 		return MINIMISED_FPS
 	return BACKGROUND_FPS
+
+## The frame limit in front: the refresh rate of the screen the window is on (+1); 0 when unknown
+## (V-Sync alone then, as in 1032).
+func refresh_cap() -> int:
+	if DisplayServer.get_name() == "headless" or not is_inside_tree():
+		return 0
+	var rate := DisplayServer.screen_get_refresh_rate(get_window().current_screen)
+	return int(ceil(rate)) + 1 if rate >= 30.0 else 0
 
 func front_changed(value: bool) -> void:
 	if value == in_front:

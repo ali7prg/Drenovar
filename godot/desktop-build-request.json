@@ -1,6 +1,8 @@
 {
   "revision": "1",
   "publish": true,
-  "platforms": ["windows"],
-  "note": "Windows build 1033, revision 1: first launch with the intro and the account choice, guest / Google / email accounts (accounts-v1), switching profiles, DPAPI key storage, instant work confirmation, no repeated commands, background frame limit, town planner thread fix."
+  "platforms": [
+    "windows"
+  ],
+  "note": "Windows build 1033, revision 1: first launch with the intro and the account choice, guest / Google / email accounts (accounts-v1), switching profiles, DPAPI key storage, instant work confirmation, no repeated commands, frame cap at the screen's refresh rate and 20 fps in the background, town planner thread fix, the accounts route of the autopilot."
 }

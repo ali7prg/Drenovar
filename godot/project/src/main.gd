@@ -949,6 +949,12 @@ func apply_frame_pacing() -> void:
 		Engine.max_fps = pc_profile.background_fps()
 	elif OS.has_feature("mobile"):
 		Engine.max_fps = PHONE_MAX_FPS
+	elif pc_profile != null:
+		# PC (1033): never more frames than the screen shows. V-Sync paces the game, but a graphics
+		# driver set to «V-Sync off» (common on laptops) made it draw hundreds of frames a second that
+		# no screen displays: the GPU at 100 %. The cap is the screen's refresh rate (+1, so V-Sync
+		# stays the pacer when it works).
+		Engine.max_fps = pc_profile.refresh_cap()
 	else:
 		Engine.max_fps = 0
 	if is_inside_tree():

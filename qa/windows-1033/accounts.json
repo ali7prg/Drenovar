@@ -1,8 +1,8 @@
 {
-  "note": "Accounts of 1033 pc2 with the archive's own DRENOVAR.exe on windows-2022, against the TEST server (synthetic realm reseeded 2026-12-01; profile B has qa-profile-b@example.com linked; the 1032 owner copy's key is the QA old-PC key).",
+  "note": "Accounts of 1033 pc3 with the archive's own DRENOVAR.exe on windows-2022, against the TEST server (synthetic realm reseeded 2026-12-01; profile B has qa-profile-b@example.com linked; the 1032 owner copy's key is the QA old-PC key).",
   "archive": {
-    "url": "https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1033-pc2/DRENOVAR-Windows-x64.zip",
-    "sha256": "01700c35e580ffcff2a7baa85f12e91116322a363ce6fe44e7ab015b2ea895ac"
+    "url": "https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1033-pc3/DRENOVAR-Windows-x64.zip",
+    "sha256": "c32c921eac181a7361d0387ac101d8f40f320608cf85da1f596dd590f7040683"
   },
   "old": {
     "url": "https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1032-pc5/DRENOVAR-Windows-x64.zip",

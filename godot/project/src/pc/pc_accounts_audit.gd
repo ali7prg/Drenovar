@@ -18,6 +18,11 @@ extends RefCounted
 ##   google-start  a fresh install on the choice window: «Sign in to an existing account» → «Sign in with
 ##                 Google»: the server's start link leads to Google's own sign-in page; «Cancel» goes back
 ##                 (choosing a Google account is a person's step)
+##   google-phone  a fresh install: «Sign in with Google», with the server link's nonce taken from
+##                 --autoplay-google-nonce=<file>, so a person can choose the Google account on another
+##                 device (a phone) through a link made beforehand; the game asks the server as always and
+##                 shows the answer. Waits --autoplay-google-minutes=<n> (default 110), restarting the
+##                 game's own 10-minute wait as needed.
 ##   upgrade  an install of 1032 (its device key in the old session store): the base opens without a
 ##            choice, the key moves to the sealed vault (DPAPI on Windows) and the old copy is removed
 ## --autoplay-ids=<file>: game IDs seen by earlier steps (JSON), compared and extended.
@@ -31,6 +36,8 @@ var step := "first"
 var email := ""
 var ids_path := ""
 var ids := {}
+var google_nonce_file := ""
+var google_minutes := 110.0
 
 func _init(autoplay: Node) -> void:
 	ap = autoplay
@@ -40,6 +47,10 @@ func _init(autoplay: Node) -> void:
 			step = arg.trim_prefix("--autoplay-step=")
 		elif arg.begins_with("--autoplay-email="):
 			email = arg.trim_prefix("--autoplay-email=")
+		elif arg.begins_with("--autoplay-google-nonce="):
+			google_nonce_file = arg.trim_prefix("--autoplay-google-nonce=")
+		elif arg.begins_with("--autoplay-google-minutes="):
+			google_minutes = float(arg.trim_prefix("--autoplay-google-minutes="))
 		elif arg.begins_with("--autoplay-ids="):
 			ids_path = arg.trim_prefix("--autoplay-ids=")
 	if not ids_path.is_empty() and FileAccess.file_exists(ids_path):
@@ -81,6 +92,8 @@ func run() -> void:
 			await signin_email()
 		"google-start":
 			await google_start()
+		"google-phone":
+			await google_phone()
 	ap.report["vault"] = {"protection": flow().vault.protection, "stage": flow().vault.stage(), "profiles": flow().vault.profiles().size(),
 		"active_player": str(flow().vault.profile(flow().vault.active()).get("playerId", "")), "error": flow().vault.last_error}
 	save_ids()
@@ -327,6 +340,52 @@ func google_start() -> void:
 	await ap.click_named("GoogleCancel")
 	ap.check(await wait_named("SignInExisting", 15.0), "«Cancel» goes back to the choice window")
 	ap.check(str(ui.session).is_empty() and flow().vault.profiles().is_empty(), "nothing was created on this computer")
+
+## The text the account windows show under their buttons (choice window or sign-in window).
+func account_status() -> String:
+	for status_name in ["ChoiceStatus", "SignInStatus"]:
+		var label := named(status_name) as Label
+		if label != null and label.visible and not label.text.is_empty():
+			return label.text
+	return ""
+
+func google_phone() -> void:
+	var nonce := FileAccess.get_file_as_string(google_nonce_file).strip_edges() if not google_nonce_file.is_empty() else ""
+	if not ap.check(nonce.length() == 64, "the nonce of the link made beforehand (--autoplay-google-nonce)"):
+		return
+	if not await to_sign_in():
+		return
+	var timed_out := Lang.t("Время входа через Google истекло. Начните заново.")
+	var deadline := Time.get_ticks_msec() + int(google_minutes * 60000.0)
+	var rounds := 0
+	var outcome := ""
+	while Time.get_ticks_msec() < deadline:
+		if named("SignInGoogle") == null and named("SignInExisting") != null:
+			await ap.click_named("SignInExisting")
+			await wait_named("SignInGoogle", 10.0)
+		await ap.click_named("SignInGoogle")
+		if not await wait_named("GoogleWaiting", 15.0):
+			ap.check(false, "the game waits for the browser")
+			return
+		flow().google_nonce = nonce   # the link on the phone; the game's polls ask for it
+		rounds += 1
+		print("AUTOPLAY_NOTE google-phone: waiting (round %d)" % rounds)
+		if rounds == 1:
+			await ap.shot("google-waiting")
+		await ap.until(func(): return named("GoogleWaiting") == null, flow().GOOGLE_WAIT_SECONDS + 30.0)
+		await ap.seconds(1.5)
+		outcome = account_status()
+		var opened: bool = not str(ui.player_id).is_empty() and str(ui.player_id) != "first-launch" and not ui.modal.visible
+		if opened or outcome != timed_out:
+			break
+	var opened_profile: bool = not str(ui.player_id).is_empty() and str(ui.player_id) != "first-launch" and not ui.modal.visible
+	ap.report["google_outcome"] = outcome
+	ap.report["google_profile"] = str(ui.player_id) if opened_profile else ""
+	print("AUTOPLAY_NOTE google-phone outcome: %s | profile: %s" % [outcome, ap.report.google_profile])
+	await ap.shot("google-result")
+	ap.check(opened_profile or (not outcome.is_empty() and outcome != timed_out), "the game got Google's answer through the server")
+	if not opened_profile:
+		ap.check(flow().vault.profiles().is_empty() and str(ui.session).is_empty(), "nothing was created on this computer")
 
 func upgrade() -> void:
 	var opened: bool = await ap.until(func(): return not str(ui.player_id).is_empty() and ui.player_id != "first-launch" and not ui.restoring_session, 180.0)

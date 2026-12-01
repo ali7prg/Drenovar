@@ -64,6 +64,8 @@ def build_picture(edl, takes, titles, out, draft):
                 cx, cy, cw = c["crop"]
                 vf.append("crop=%d:%d:%d:%d" % (cw, round(cw * 9 / 16), cx, cy))
             vf.append("scale=%d:%d:flags=lanczos" % (w, h))
+            if edl.get("grade"):
+                vf.append(edl["grade"])
             if c.get("dim"):
                 k = float(c["dim"])
                 vf.append("eq=brightness=%.3f:saturation=%.3f,vignette=PI/4" % (-0.18 * k, 1 - 0.35 * k))

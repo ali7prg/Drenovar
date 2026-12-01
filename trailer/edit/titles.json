@@ -10,12 +10,19 @@
   {
    "name": "t2",
    "lines": [
-    "COMMAND YOUR SQUAD"
+    "HOLD THE LINE"
    ],
    "seconds": 1.86
   },
   {
    "name": "t3",
+   "lines": [
+    "BUILD YOUR ARMY"
+   ],
+   "seconds": 1.86
+  },
+  {
+   "name": "t4",
    "lines": [
     "ENTER THE",
     "FOREST OF THE LOST"
@@ -23,7 +30,15 @@
    "seconds": 1.907
   },
   {
-   "name": "t4",
+   "name": "t5",
+   "lines": [
+    "SOMETHING OLD",
+    "IS WAKING"
+   ],
+   "seconds": 2.326
+  },
+  {
+   "name": "t6",
    "lines": [
     "FACE THE FOREBEAR"
    ],

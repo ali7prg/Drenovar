@@ -59,6 +59,8 @@ def main():
     except Exception:
         pass
     for i, line in enumerate(lines):
+        if line["text"].startswith("("):          # non-verbal (war cries)
+            continue
         a = max(0.0, float(line["t"]) - 0.15)
         b = float(timing[i]["end"]) + 0.25 if i in timing else a + 0.6 + len(words(line["text"])) * 0.5
         if i + 1 < len(lines):

@@ -1,62 +1,145 @@
 {
  "length": 86.66,
- "voice": "am_onyx",
- "speed": 0.9,
+ "voice": "bm_lewis",
+ "speed": 1.0,
  "line_lufs": -17.0,
+ "note": "Placed like the reference's in-character barks (REFERENCE-BREAKDOWN.md, Voice): speech only where the reference speaks, none over the cold open, the sign, 32-36.9, 38.7-43.5, 51-56.6, 59.8-71.9, 75.4-77.5. Ostap = the game's settlement leader (his story voice is Kokoro bm_lewis); Danko and the warden are the game's own voice files; war cries are the game's soldier voices.",
  "lines": [
   {
-   "t": 6.7,
-   "text": "Every hunt begins with a choice.",
-   "gain": 0.92,
-   "speed": 0.88
+   "t": 7.85,
+   "who": "Ostap",
+   "text": "To arms!",
+   "shout": true,
+   "pitch": 1.5,
+   "lufs": -15.5
   },
   {
-   "t": 9.55,
-   "text": "Who marches. What they face.",
-   "gain": 0.92,
-   "speed": 0.88
+   "t": 10.15,
+   "who": "Ostap",
+   "text": "We hunt the Velkor!",
+   "shout": true,
+   "pitch": 1.0,
+   "lufs": -16.0,
+   "phonemes": "wi hˈʌnt ðə vˈɛlkɔɹ!"
   },
   {
-   "t": 22.85,
-   "text": "Spears hold the front. Bows answer from behind.",
-   "gain": 1.0,
-   "speed": 0.9
+   "t": 14.45,
+   "who": "Ostap",
+   "text": "Spears! Hold your ground!",
+   "shout": true,
+   "pitch": 1.5,
+   "lufs": -15.5
   },
   {
-   "t": 34.2,
-   "text": "Spearmen. Swordsmen. Longbows. Knights.",
-   "gain": 1.0,
-   "speed": 0.9
+   "t": 20.55,
+   "who": "Ostap",
+   "text": "Knights, ride!",
+   "shout": true,
+   "pitch": 1.5,
+   "lufs": -15.5
+  },
+  {
+   "t": 22.45,
+   "who": "Ostap",
+   "text": "Archers... loose!",
+   "shout": true,
+   "pitch": 1.5,
+   "lufs": -15.5
+  },
+  {
+   "t": 24.35,
+   "who": "soldiers",
+   "file": "assets/audio/sfx/voice/war_cry_0.ogg",
+   "text": "(war cry)",
+   "lufs": -19.0
+  },
+  {
+   "t": 27.55,
+   "who": "Ostap",
+   "text": "Bring it down!",
+   "shout": true,
+   "pitch": 1.5,
+   "lufs": -15.5
+  },
+  {
+   "t": 30.5,
+   "who": "soldiers",
+   "file": "assets/audio/sfx/voice/war_cry_2.ogg",
+   "text": "(war cry)",
+   "lufs": -18.0
+  },
+  {
+   "t": 36.9,
+   "who": "Ostap",
+   "text": "Every blade counts.",
+   "speed": 0.95,
+   "pitch": 0.5,
+   "lufs": -16.5
   },
   {
    "t": 43.5,
-   "text": "Every soldier you send is one you must bring home.",
-   "gain": 1.0,
-   "speed": 0.9
+   "who": "Ostap",
+   "text": "Send them all. Bring them home.",
+   "speed": 0.92,
+   "lufs": -16.5
   },
   {
-   "t": 56.3,
-   "text": "Beyond the walls, the Forest of the Lost keeps its prisoners.",
-   "gain": 1.06,
-   "speed": 0.92
+   "t": 47.05,
+   "who": "Danko",
+   "file": "assets/story/voice/c2_dan_dusk.ogg",
+   "text": "They moved the prisoners at dusk. I know which trail they took.",
+   "lufs": -16.5
   },
   {
-   "t": 61.7,
-   "text": "And something old is waking.",
-   "gain": 1.08,
-   "speed": 0.9
+   "t": 56.65,
+   "who": "warden",
+   "file": "assets/story/voice/l03_orc_edge.ogg",
+   "text": "Walk the edge till dusk. Nobody leaves.",
+   "lufs": -16.0
   },
   {
-   "t": 74.1,
-   "text": "Raise your banner. Hold the line.",
-   "gain": 1.18,
-   "speed": 0.95
+   "t": 71.9,
+   "who": "Ostap",
+   "text": "Raise the banners!",
+   "shout": true,
+   "pitch": 1.5,
+   "lufs": -15.0
   },
   {
-   "t": 84.35,
-   "text": "Drenovar.",
-   "gain": 1.5,
-   "speed": 0.86
+   "t": 73.55,
+   "who": "Ostap",
+   "text": "Stand with me!",
+   "shout": true,
+   "pitch": 2.0,
+   "lufs": -15.0
+  },
+  {
+   "t": 77.55,
+   "who": "warden",
+   "file": "assets/story/voice/l03_orc_edge.ogg",
+   "trim": [
+    1.4,
+    2.75
+   ],
+   "text": "Nobody leaves.",
+   "pitch": -1.0,
+   "lufs": -14.5
+  },
+  {
+   "t": 81.3,
+   "who": "Ostap",
+   "text": "For Drenovar!",
+   "shout": true,
+   "pitch": 2.0,
+   "lufs": -14.5,
+   "phonemes": "fəɹ dɹɛnoʊvˈɑɹ!"
+  },
+  {
+   "t": 85.3,
+   "who": "soldiers",
+   "file": "assets/audio/sfx/voice/war_cry_0.ogg",
+   "text": "(war cry)",
+   "lufs": -21.0
   }
  ]
 }

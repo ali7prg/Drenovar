@@ -37,7 +37,8 @@ CUT = [
     (13.953, 15.116, "c_fight_tenerys_city", 0.60, {}),                       # wide: the squad lands and rings the beast
     (15.116, 16.744, "c_fight_velkor", 0.75, {"crop": [540, 30, 960]}),      # Velkor's antlers against the spears
     (16.744, 19.070, "c_fight_tenerys_city", 2.40, {}),                       # spears answer
-    (19.070, 20.930, "e_guardian_tenerys", 4.40, {}),                         # the forest guardian falls
+    # T2 title over the guardian's fall (the reference's second card sits inside the battle block too)
+    (19.070, 20.930, "e_guardian_tenerys", 4.40, {"dim": 1.0, "blur": 1.2}),
     (20.930, 22.791, "c_fight_velkor_drift", 0.20, {"crop": [0, 0, 1280]}),   # knights ride in on Velkor
     (22.791, 25.814, "c_fight_tenerys_city", 5.40, {"crop": [300, 160, 1440]}),  # bows answer: volley and hits
     (25.814, 28.256, "c_fight_tenerys_city", 8.50, {}),
@@ -61,8 +62,8 @@ CUT = [
     # E escalation: forest skirmish → the Forebear
     (55.930, 58.605, "e_guardian_tenerys", 1.50, {"crop": [300, 100, 1440]}),
     (58.605, 61.465, "f_boss_a", 0.05, {}),
-    # T5 slot: the beast's roar, no title
-    (61.465, 63.791, "f_boss_a", 6.10, {"crop": [480, 160, 1200]}),
+    # T5 title over the beast's roar (its roar stays loud)
+    (61.465, 63.791, "f_boss_a", 6.10, {"crop": [480, 160, 1200], "dim": 0.8, "blur": 0.8, "sfx_db": -3.0}),
     # F the biggest fight — alternate scale and direction
     (63.791, 64.721, "f_boss_a", 1.20, {}),
     (64.721, 65.651, "h_boss_b", 3.40, {"crop": [500, 100, 1100]}),
@@ -87,14 +88,22 @@ CUT = [
     (83.686, 86.660, None, 0, {"black": True}),
 ]
 
+# six cards like the reference: 12.05 / 19.18 / 31.94 / 54.03 / 61.49 / 70.80
 OVERLAYS = [
     {"name": "logo", "t": 3.700, "dur": 2.70},
     {"name": "t1", "t": 12.093, "dur": 1.86},
-    {"name": "t2", "t": 32.093, "dur": 1.86},
-    {"name": "t3", "t": 54.023, "dur": 1.907},
-    {"name": "t4", "t": 70.767, "dur": 2.605},
+    {"name": "t2", "t": 19.070, "dur": 1.86},
+    {"name": "t3", "t": 32.093, "dur": 1.86},
+    {"name": "t4", "t": 54.023, "dur": 1.907},
+    {"name": "t5", "t": 61.465, "dur": 2.326},
+    {"name": "t6", "t": 70.767, "dur": 2.605},
     {"name": "endcard", "t": 83.686, "dur": 2.974},
 ]
+
+# finishing grade on every game clip (before title dimming): a touch of contrast and colour, warm highlights,
+# light sharpening against the 0.77 render scale, a soft vignette
+GRADE = ("eq=contrast=1.05:saturation=1.10:brightness=0.005,colorbalance=rh=0.025:bh=-0.025:bs=0.015,"
+         "unsharp=5:5:0.4:5:5:0.0,vignette=angle=PI/7")
 
 
 def main():
@@ -116,7 +125,7 @@ def main():
     # sanity: contiguous timeline
     for a, b in zip(CUT, CUT[1:]):
         assert abs(a[1] - b[0]) < 1e-6, (a, b)
-    edl = {"fps": FPS, "length": 86.66, "clips": clips, "overlays": OVERLAYS,
+    edl = {"fps": FPS, "length": 86.66, "clips": clips, "overlays": OVERLAYS, "grade": GRADE,
            "levels": {"music_db": 0.0, "sfx_db": 4.0, "vo_db": 1.0, "duck_db": 8.0}}
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "edl.json")
     json.dump(edl, open(out, "w"), indent=1)

@@ -392,10 +392,18 @@ func refresh_profile_info(session := "") -> void:
 	var me: Dictionary = await ui.send_request("auth/me", null, false, 10.0, "", "", Callable(), PackedStringArray(), key)
 	if me.get("playerId") is String:
 		vault.remember(key, me)
-		await vault.save()
 	elif ui.state.get("city") is Dictionary and str(ui.session) == key:
 		vault.remember(key, {"playerId": str(ui.state.get("playerId", "")), "settlement": str(ui.state.city.get("name", ""))})
+	if vault.changed:
 		await vault.save()
+
+## The active key reached the server but has no settlement there (a 1032 key that never joined a
+## city): the choice window, never a new base by itself. The key stays in the saved list.
+func no_settlement_for_active() -> void:
+	vault.data.active = ""
+	await vault.save()
+	first_launch = true
+	show_choice(Lang.t("У сохранённого ключа нет поселения на сервере. Продолжите гостем или войдите в свой аккаунт."))
 
 ## A launch whose profile could not be reached: try again (never a new base).
 func show_reconnect() -> void:

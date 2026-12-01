@@ -28,6 +28,8 @@ var data := {"version": 1, "profiles": [], "active": "", "stage": "", "pending_g
 var protection := ""        # "dpapi", "file-key" or "" (nothing saved yet)
 var last_error := ""
 var migrated_from_1032 := false
+## Something in the record changed since the last save (remember() of the same summary changes nothing).
+var changed := false
 var _mutex := Mutex.new()
 var _save_thread: Thread = null
 var _save_again := false
@@ -64,6 +66,7 @@ func remember(session: String, info := {}) -> Dictionary:
 	if entry.is_empty():
 		entry = {"session": session, "playerId": "", "nickname": "", "settlement": "", "world": "", "hall": 1, "guest": true, "methods": [], "used": 0.0}
 		data.profiles.append(entry)
+	var before := JSON.stringify(entry)
 	for key in ["playerId", "nickname", "settlement", "hall", "guest", "methods"]:
 		if info.has(key) and info[key] != null:
 			entry[key] = info[key]
@@ -71,6 +74,7 @@ func remember(session: String, info := {}) -> Dictionary:
 		entry.world = str(info.world.get("name", ""))
 	elif info.has("world") and info.world != null:
 		entry.world = str(info.world)
+	changed = changed or JSON.stringify(entry) != before
 	return entry
 
 func set_active(session: String) -> void:
@@ -126,6 +130,7 @@ func load_now() -> void:
 
 ## Writes the record on a worker thread; `await vault.save()` returns once it is on disk.
 func save() -> bool:
+	changed = false
 	var snapshot := JSON.stringify(data)
 	if _save_thread != null and _save_thread.is_alive():
 		_save_again = true

@@ -5755,6 +5755,9 @@ func apply_restored_state(response: Dictionary) -> void:
 			show_account.call_deferred()
 	elif response.get("needsSettlement", false):
 		restoring_session = false
+		if account_flow != null:
+			account_flow.no_settlement_for_active()
+			return
 		message.text = Lang.t("Открой профиль, чтобы подключить свой город") if endpoint == LIVE_SERVER else Lang.t("Открой профиль, чтобы основать поселение")
 		if modal.visible and modal_title.text in [Lang.t("Твоё королевство"), Lang.t("Аккаунт")]:
 			show_account.call_deferred()

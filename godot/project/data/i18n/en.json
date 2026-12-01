@@ -2236,5 +2236,6 @@
  "У этого ключа нет поселения на сервере.": "This key has no settlement on the server.",
  "Сервер не принял сохранённый вход. Войдите снова или продолжите гостем.": "The server did not accept the saved sign-in. Sign in again or continue as a guest.",
  "Уточняем у сервера…": "Checking with the server…",
- "Команда уже выполняется.": "This order is already on its way."
+ "Команда уже выполняется.": "This order is already on its way.",
+ "У сохранённого ключа нет поселения на сервере. Продолжите гостем или войдите в свой аккаунт.": "The saved key has no settlement on the server. Continue as a guest or sign in to your account."
 }

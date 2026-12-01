@@ -49,6 +49,8 @@ jobs:
           import hashlib, json, os, pathlib, shutil, subprocess, time, urllib.request, zipfile
           request = json.load(open('qa/windows-1033/accounts.json'))
           scenario = '${{ matrix.scenario }}'
+          if scenario not in request.get('scenarios', ['en', 'ru', 'upgrade']):
+              print('scenario not requested this time'); raise SystemExit(0)
           temp = pathlib.Path(os.environ['RUNNER_TEMP'])
           out = temp / 'accounts' / scenario
           out.mkdir(parents=True)
@@ -86,7 +88,7 @@ jobs:
               steps = ['upgrade']
           else:
               zipfile.ZipFile(new_zip).extractall(game)
-              steps = ['first', 'again', 'restart', 'google', 'switch']
+              steps = request.get('steps', ['first', 'again', 'restart', 'google', 'switch'])
           exe = next(game.rglob('DRENOVAR.exe'))
           for step in steps:
               folder = out / step

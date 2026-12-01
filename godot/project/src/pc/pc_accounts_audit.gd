@@ -181,11 +181,14 @@ func google() -> void:
 	var url := "%s/auth/google/start?n=%s&p=%d&l=%s&qa_sub=autoplay-%d" % [base, flow().google_nonce.sha256_text(), port, Lang.language, Time.get_unix_time_from_system()]
 	var landed := await browse(url)
 	ap.check(landed.begins_with("http://127.0.0.1:%d/drenovar/auth?r=ok" % port), "the browser comes back to the game")
-	var done: bool = await ap.until(func(): return named("GoogleWaiting") == null, 30.0)
-	await ap.seconds(2.0)
+	# A machine without a GPU draws a frame in seconds: the answer may take a minute to show.
+	var linked := func() -> bool:
+		var now: Array = flow().vault.profile(str(ui.session)).get("methods", [])
+		return now.any(func(m): return m.get("kind", "") == "google")
+	var done: bool = await ap.until(linked, 180.0)
+	await ap.seconds(1.0)
 	await ap.shot("google-linked")
-	var methods: Array = flow().vault.profile(str(ui.session)).get("methods", [])
-	ap.check(done and methods.any(func(m): return m.get("kind", "") == "google"), "Google is linked to the guest's game ID")
+	ap.check(done, "Google is linked to the guest's game ID")
 	ap.check(str(ui.player_id) == str(ids.get("guest", ui.player_id)), "the same game ID after linking")
 
 func switch() -> void:

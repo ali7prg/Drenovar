@@ -1,8 +1,8 @@
 {
-  "revision": "3",
+  "revision": "4",
   "publish": true,
   "platforms": [
     "windows"
   ],
-  "note": "Windows build 1033, revision 3: pc2 plus «Sign in to an existing account» locked while a guest is being created, and the accounts autopilot reaching the test server through the game's own client (QA only)."
+  "note": "Windows build 1033, revision 4: pc3 plus the Google sign-in finishing at once when the browser comes back while a poll is still on its way (it waited for the next poll)."
 }

@@ -613,8 +613,14 @@ func on_browser_returned(result: String) -> void:
 	await finish_google(google_generation)
 
 ## Asks the server for the result of the browser part; true once the sign-in is over (either way).
+## The browser's return while a poll is on its way asks again right after it (not 3 s later).
+var finish_again := false
+
 func finish_google(generation: int) -> bool:
-	if generation != google_generation or signing:
+	if generation != google_generation:
+		return false
+	if signing:
+		finish_again = true
 		return false
 	signing = true
 	var answer: Dictionary = await ui.send_request("auth/google/finish", {"nonce": google_nonce, "purpose": google_purpose}, true, 15.0,
@@ -623,6 +629,9 @@ func finish_google(generation: int) -> bool:
 	if generation != google_generation:
 		return true
 	if int(answer.get("httpStatus", 0)) == 0 and answer.get("pending", false):
+		if finish_again:
+			finish_again = false
+			return await finish_google(generation)
 		return false
 	if answer.get("transportFailure", false):
 		return false

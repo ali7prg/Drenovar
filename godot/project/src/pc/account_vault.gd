@@ -100,24 +100,21 @@ func forget_profile(session: String) -> void:
 func load_now() -> void:
 	var loaded := false
 	if FileAccess.file_exists(PATH):
-		var raw := FileAccess.get_file_as_bytes(PATH)
-		var text := raw.get_string_from_utf8()
-		var plain := ""
-		if text.begins_with(MAGIC_DPAPI):
-			plain = dpapi(false, text.trim_prefix(MAGIC_DPAPI).strip_edges())
-			protection = "dpapi"
-		elif text.begins_with(MAGIC_FILE):
-			plain = file_unseal(text.trim_prefix(MAGIC_FILE).strip_edges())
-			protection = "file-key"
-		var parsed: Variant = JSON.parse_string(plain) if not plain.is_empty() else null
+		var parsed: Variant = read_record(PATH)
 		if parsed is Dictionary and parsed.get("profiles") is Array:
 			_mutex.lock()
 			data.merge(parsed, true)
 			data.profiles = (parsed.profiles as Array).filter(func(e): return e is Dictionary and SessionStore.is_device(str(e.get("session", ""))))
 			_mutex.unlock()
 			loaded = true
-		elif not plain.is_empty() or not text.is_empty():
+		else:
+			# Never overwritten while it cannot be opened (DPAPI unavailable this time): set aside, and
+			# merged back by a later launch that can open it, so no saved profile is ever lost.
 			last_error = "unreadable record (%s)" % protection
+			DirAccess.rename_absolute(ProjectSettings.globalize_path(PATH),
+				ProjectSettings.globalize_path(PATH + ".unreadable-%d" % int(Time.get_unix_time_from_system())))
+	if loaded:
+		recover_set_aside()
 	if not loaded:
 		var old := SessionStore.read_session()
 		if SessionStore.is_device(old):
@@ -125,6 +122,40 @@ func load_now() -> void:
 			set_active(old)
 			set_stage("done")
 			migrated_from_1032 = true
+
+## The record of one file, opened (DPAPI tried three times), or null.
+func read_record(path: String) -> Variant:
+	var text := FileAccess.get_file_as_bytes(path).get_string_from_utf8()
+	var plain := ""
+	if text.begins_with(MAGIC_DPAPI):
+		protection = "dpapi"
+		for attempt in 3:
+			dpapi_broken = false
+			plain = dpapi(false, text.trim_prefix(MAGIC_DPAPI).strip_edges())
+			if not plain.is_empty():
+				break
+		plain = Marshalls.base64_to_utf8(plain) if not plain.is_empty() else ""
+	elif text.begins_with(MAGIC_FILE):
+		protection = "file-key"
+		plain = file_unseal(text.trim_prefix(MAGIC_FILE).strip_edges())
+	return JSON.parse_string(plain) if not plain.is_empty() else null
+
+## Profiles of records set aside earlier (unreadable then) join this one when they open now.
+func recover_set_aside() -> void:
+	var folder := ProjectSettings.globalize_path("user://")
+	for file in DirAccess.get_files_at(folder):
+		if not file.begins_with(PATH.get_file() + ".unreadable-"):
+			continue
+		var parsed: Variant = read_record("user://" + file)
+		if not parsed is Dictionary or not parsed.get("profiles") is Array:
+			continue
+		for entry in parsed.profiles:
+			if entry is Dictionary and SessionStore.is_device(str(entry.get("session", ""))) and profile(str(entry.session)).is_empty():
+				data.profiles.append(entry)
+				changed = true
+		if str(data.get("active", "")).is_empty() and not str(parsed.get("active", "")).is_empty():
+			data.active = parsed.active
+		DirAccess.rename_absolute(folder.path_join(file), folder.path_join(file.replace(".unreadable-", ".recovered-")))
 
 # ------------------------------------------------------------------ save (sealed, atomic)
 
@@ -148,6 +179,12 @@ func save() -> bool:
 		_save_again = false
 		return await save()
 	return ok
+
+## The game is closing: a save still running finishes first (a thread must not outlive the game).
+func finish() -> void:
+	if _save_thread != null:
+		_save_thread.wait_to_finish()
+		_save_thread = null
 
 ## Blocking save (the game closing; QA).
 func save_now() -> bool:
@@ -187,39 +224,66 @@ func _write(plain: String) -> bool:
 
 # ------------------------------------------------------------------ DPAPI (Windows)
 
-const DPAPI_SCRIPT := "$ErrorActionPreference='Stop';Add-Type -AssemblyName System.Security;$i=[Console]::In.ReadLine();" + \
+const DPAPI_SCRIPT := "$ErrorActionPreference='Stop';Add-Type -AssemblyName System.Security;$i=$env:DRENOVAR_VAULT_IN;" + \
 	"$e=[Text.Encoding]::UTF8.GetBytes('%s');$s=[Security.Cryptography.DataProtectionScope]::CurrentUser;" + \
 	"$o=[Security.Cryptography.ProtectedData]::%s([Convert]::FromBase64String($i),$e,$s);[Console]::Out.WriteLine([Convert]::ToBase64String($o))"
+const CHILD_TIMEOUT_MS := 20000
+## Set when PowerShell failed or hung once: this run seals with the file key instead (no second wait).
+static var dpapi_broken := false
 
-## Seals (protect) or opens (unprotect) base64 data with DPAPI for this Windows user. The data goes
-## through the process's standard input, never its command line. Returns base64, or "" on failure.
+## Seals (protect) or opens (unprotect) base64 data with DPAPI for this Windows user. Returns base64,
+## or "" on failure. The data reaches PowerShell in an environment variable of that one child process
+## (build 1033 pc1 used its standard input: PowerShell waited for the end of it and the launch hung);
+## the answer is read without blocking, and a child that has not answered in 20 s is stopped.
 static func dpapi(protect: bool, base64: String) -> String:
-	if not windows() or base64.is_empty():
+	if not windows() or base64.is_empty() or dpapi_broken:
 		return ""
 	var script := DPAPI_SCRIPT % [ENTROPY, "Protect" if protect else "Unprotect"]
 	var encoded := Marshalls.raw_to_base64(script.to_utf16_buffer())
 	var shell := OS.get_environment("SystemRoot").path_join("System32/WindowsPowerShell/v1.0/powershell.exe")
 	if not FileAccess.file_exists(shell):
 		shell = "powershell.exe"
-	var pipe := OS.execute_with_pipe(shell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], true)
+	var answer := run_with_input(shell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], base64)
+	if answer.is_empty() or Marshalls.base64_to_raw(answer).is_empty():
+		dpapi_broken = true
+		return ""
+	return answer
+
+## Runs `path` with `input` in its environment (DRENOVAR_VAULT_IN), reads its standard output without
+## blocking and returns the last non-empty line; "" on a non-zero exit or after CHILD_TIMEOUT_MS.
+static func run_with_input(path: String, arguments: PackedStringArray, input: String) -> String:
+	OS.set_environment("DRENOVAR_VAULT_IN", input)
+	var pipe := OS.execute_with_pipe(path, arguments, false)
+	OS.unset_environment("DRENOVAR_VAULT_IN")
 	if pipe.is_empty() or not pipe.get("stdio") is FileAccess:
 		return ""
 	var io: FileAccess = pipe.stdio
-	io.store_string(base64 + "\n")
-	io.flush()
-	var answer := ""
-	while not io.eof_reached():
-		var line := io.get_line().strip_edges()
-		if not line.is_empty():
-			answer = line
 	var pid := int(pipe.get("pid", -1))
-	var deadline := Time.get_ticks_msec() + 20000
-	while pid > 0 and OS.is_process_running(pid) and Time.get_ticks_msec() < deadline:
-		OS.delay_msec(5)
+	var text := ""
+	var deadline := Time.get_ticks_msec() + CHILD_TIMEOUT_MS
+	while Time.get_ticks_msec() < deadline:
+		var chunk := io.get_buffer(65536)
+		if not chunk.is_empty():
+			text += chunk.get_string_from_utf8()
+			continue
+		if pid <= 0 or not OS.is_process_running(pid):
+			break
+		OS.delay_msec(10)
+	if pid > 0 and OS.is_process_running(pid):
+		OS.kill(pid)
+		io.close()
+		return ""
+	var rest := io.get_buffer(65536)
+	if not rest.is_empty():
+		text += rest.get_string_from_utf8()
 	io.close()
 	if pid > 0 and OS.get_process_exit_code(pid) != 0:
 		return ""
-	return answer if Marshalls.base64_to_raw(answer).size() > 0 else ""
+	var answer := ""
+	for line in text.split("\n"):
+		if not line.strip_edges().is_empty():
+			answer = line.strip_edges()
+	return answer
 
 # ------------------------------------------------------------------ elsewhere: a file key
 

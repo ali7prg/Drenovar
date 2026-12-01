@@ -49,6 +49,10 @@ func _init(host: Node) -> void:
 	name = "AccountFlow"
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
+func _exit_tree() -> void:
+	vault.finish()
+	browser.close()
+
 func _ready() -> void:
 	browser = BrowserReturn.new()
 	add_child(browser)
@@ -65,6 +69,7 @@ func load_vault() -> void:
 	thread.wait_to_finish()
 	if vault.migrated_from_1032:
 		ui.diagnostics.log_event("accounts_migrated", {"from": "1032"}, Time.get_unix_time_from_system(), false)
+	if vault.migrated_from_1032 or vault.changed:
 		await vault.save()
 
 ## The local settlement of the first launch (a fresh settlement of the shared server, without any

@@ -1,8 +1,8 @@
 {
-  "revision": "1",
+  "revision": "2",
   "publish": true,
   "platforms": [
     "windows"
   ],
-  "note": "Windows build 1033, revision 1: first launch with the intro and the account choice, guest / Google / email accounts (accounts-v1), switching profiles, DPAPI key storage, instant work confirmation, no repeated commands, frame cap at the screen's refresh rate and 20 fps in the background, town planner thread fix, the accounts route of the autopilot; the pack check knows the first launch of a PC install."
+  "note": "Windows build 1033, revision 2: pc1 plus the DPAPI fix (pc1 hung on Windows: PowerShell waited for the end of its standard input). The key reaches PowerShell in the child's environment, the answer is read without blocking with a 20 s limit, a record that cannot be opened is set aside and merged back later, never overwritten."
 }

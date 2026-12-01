@@ -2,5 +2,5 @@
   "run_id": "46551196048",
   "commit": "a62c6801f88b6208975560fa4981d1af77f504ef",
   "tag": "desktop-v0.6.0-b1032-pc4",
-  "platforms": ["windows", "linux"]
+  "platforms": ["macos"]
 }

@@ -510,10 +510,13 @@ static func rect_edge(r: Rect2, x: float, z: float) -> float:
 	return maxf(maxf(r.position.x - x, x - r.end.x), maxf(r.position.y - z, z - r.end.y))
 
 func padded_height(x: float, z: float, y: float) -> float:
+	return padded_height_with(building_pads, x, z, y)
+
+static func padded_height_with(pads: Array, x: float, z: float, y: float) -> float:
 	var reach := 0.0
 	var total := 0.0
 	var weighted := 0.0
-	for pad: Array in building_pads:
+	for pad: Array in pads:
 		var edge := rect_edge(pad[1], x, z)
 		if edge >= PAD_BLEND:
 			continue
@@ -794,8 +797,10 @@ func plan_town(town_buildings: Array, plots: Array, district: Variant) -> void:
 			var next := TownPlan.new()
 			town_plan_task_key = key
 			town_plan_serial += 1
-			plan_town_later(next, WorkerThreadPool.add_task(next.plan.bind(town_buildings.duplicate(true), town_lots, gates.duplicate(true),
-				corners.duplicate(), obstacles.duplicate(), town_ground_ok), false, "town plan"), key, town_plan_serial)
+			var task := WorkerThreadPool.add_task(next.plan.bind(town_buildings.duplicate(true), town_lots, gates.duplicate(true),
+				corners.duplicate(), obstacles.duplicate(), threaded_ground_check()), false, "town plan")
+			town_plan_tasks.append(task)
+			plan_town_later(next, task, key, town_plan_serial)
 		return
 	geometries["town_signature"] = key
 	town_plan.plan(town_buildings, town_lots, gates, corners, obstacles, town_ground_ok)
@@ -803,10 +808,40 @@ func plan_town(town_buildings: Array, plots: Array, district: Variant) -> void:
 
 var town_plan_task_key := ""
 var town_plan_serial := 0
+var town_plan_tasks: Array[int] = []
+
+## The street planner's ground test on a worker thread (PC builds): its own height memo and a copy of
+## the building pads. static_heights and building_pads belong to the main thread, which reads and
+## fills them while the planner runs; two threads writing one Dictionary corrupted it ("Bad address
+## index" in static_height, QA 1033). Same heights as town_ground_ok: raw ground, then the pads.
+func threaded_ground_check() -> Callable:
+	var memo := {}
+	var pads: Array = building_pads.duplicate(true)
+	var bounds := pads_bounds
+	var walled := walls.visible
+	return func(x: float, z: float) -> bool:
+		if maxf(absf(x), absf(z)) > 58.0:
+			return false
+		var cell := Vector2(x, z)
+		var height: Variant = memo.get(cell)
+		if height == null:
+			height = raw_city_height(x, z)
+			if not pads.is_empty() and x >= bounds.position.x and z >= bounds.position.y and x <= bounds.end.x and z <= bounds.end.y:
+				height = padded_height_with(pads, x, z, height)
+			memo[cell] = height
+		if float(height) < -0.2:
+			return false
+		return not walled or walls.inside(x, z, 1.0)
+
 
 func plan_town_later(next: TownPlan, task: int, key: String, serial: int) -> void:
-	while not WorkerThreadPool.is_task_completed(task):
-		await get_tree().process_frame
+	# The main loop's frame, not get_tree(): an inactive map waits outside the tree (scene cache).
+	var loop := Engine.get_main_loop() as SceneTree
+	while task in town_plan_tasks and not WorkerThreadPool.is_task_completed(task):
+		await loop.process_frame
+	if not task in town_plan_tasks:
+		return
+	town_plan_tasks.erase(task)
 	WorkerThreadPool.wait_for_task_completion(task)
 	if serial != town_plan_serial or not is_inside_tree():
 		return   # a newer layout was asked for meanwhile
@@ -4959,6 +4994,11 @@ func clear_placement() -> void:
 # Unparented helpers are not freed by Node's normal child destruction.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
+		# A street planner still running when this map is freed finishes first: its task holds this
+		# node's ground test (plan_town_later then has nothing to wait for).
+		for task in town_plan_tasks:
+			WorkerThreadPool.wait_for_task_completion(task)
+		town_plan_tasks.clear()
 		for helper in [works, works2, town]:
 			if is_instance_valid(helper) and helper.get_parent() == null:
 				helper.free()

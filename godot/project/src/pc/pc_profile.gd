@@ -145,7 +145,32 @@ var placed_at := Vector2i(-1, -1)
 var move_settle := -1.0
 var move_poll := 0.0
 
+## 1033: frames a second while the game is not in front: another window has the focus (Task Manager,
+## a browser) or the window is minimised. Nothing on screen changes for the player, the GPU rests.
+## 0 = no limit (in front; DRENOVAR_PC_BACKGROUND_FPS=0 turns the limit off for measurements).
+const BACKGROUND_FPS := 15
+const MINIMISED_FPS := 5
+var in_front := true
+
+func background_fps() -> int:
+	if in_front or OS.get_environment("DRENOVAR_PC_BACKGROUND_FPS") == "0" or DisplayServer.get_name() == "headless":
+		return 0
+	if is_inside_tree() and get_window().mode == Window.MODE_MINIMIZED:
+		return MINIMISED_FPS
+	return BACKGROUND_FPS
+
+func front_changed(value: bool) -> void:
+	if value == in_front:
+		return
+	in_front = value
+	if ui.has_method("apply_frame_pacing"):
+		ui.apply_frame_pacing()
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		front_changed(false)
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		front_changed(true)
 	if what == NOTIFICATION_WM_POSITION_CHANGED:
 		move_settle = MOVE_SETTLE
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:

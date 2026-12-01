@@ -36,6 +36,7 @@ const SafeArea = preload("res://src/safe_area.gd")
 # PC builds (Windows, macOS, Linux): window, keyboard/mouse camera, graphics profile (src/pc/).
 const PcProfile = preload("res://src/pc/pc_profile.gd")
 const PcAutoplay = preload("res://src/pc/pc_autoplay.gd")
+const AccountFlow = preload("res://src/pc/account_flow.gd")
 # DRENOVAR-V6-ROSTER-5: spearman, swordsman, longbowman, crossbowman, knight (ENG-05/07/08/09/10 retired).
 const RECRUIT_ORDER := ["ENG-01", "ENG-02", "ENG-03", "ENG-04", "ENG-06"]
 const RECRUIT_FACILITIES := {"MIL-01":"Казармы пехоты", "MIL-02":"Стрельбище", "MIL-03":"Конюшня"}
@@ -227,6 +228,16 @@ var next_minimap_draw := 0
 var forest_game: Node # FOREST_RESCUE hook (null until the server offers the adventure)
 ## Story chapters for Town Hall I–V: quest flag, journal, the intro and the chapter II talk (build 1025).
 var story_flow: Node = preload("res://src/story/story_flow.gd").new()
+# PC builds (1033): the accounts of this computer (src/pc/account_flow.gd); null on the phone and offline QA.
+var account_flow: Node = null
+# A window that must be answered (the account choice): Esc and the close button do not dismiss it.
+var modal_required := false
+# QA through a local forwarder: the server the browser opens for the Google sign-in (--auth-browser=).
+var auth_browser_base := ""
+# The ChatGPT restore of a 1032 base from the sign-in window: the fresh device key import-old binds.
+var chatgpt_restore_session := ""
+# Bumped by every profile switch: an answer sent for an earlier profile is dropped (send_request).
+var profile_generation := 0
 var forest_game_loading := false
 var forest_load_started_msec := -1
 var forest_progress: Control   # 1023: «Лес потерянных · готовим лес» while the layers load
@@ -368,10 +379,16 @@ func _ready() -> void:
 			staging_key = FileAccess.get_file_as_string(arg.trim_prefix("--staging-key-file=")).strip_edges()
 		if arg == "--smoke":
 			smoke = true
+		if arg.begins_with("--auth-browser=https://"):
+			auth_browser_base = arg.trim_prefix("--auth-browser=").trim_suffix("/")
 		if arg.begins_with("--diagnostics="):
 			diagnostics.path = arg.trim_prefix("--diagnostics=")
 	if hosted_override:
 		loopback = false
+	# PC builds (1033): the first launch, the guest, the sign-in methods and the saved profiles.
+	if pc_profile != null and not loopback and not smoke:
+		account_flow = AccountFlow.new(self)
+		add_child(account_flow)
 	diagnostics.start(str(ProjectSettings.get_setting("application/config/version")), Time.get_unix_time_from_system())
 	if "--combat-diagnostics" in OS.get_cmdline_user_args() or CombatDiagnostics.stored_enabled():
 		set_combat_diagnostics(true, false)
@@ -412,7 +429,12 @@ func _ready() -> void:
 	if loopback:
 		await sync_account(true)
 	else:
-		session = SessionStore.read_session()
+		if account_flow != null:
+			# The profiles of this computer (DPAPI on Windows; a 1032 install brings its key along).
+			await account_flow.load_vault()
+			session = account_flow.vault.active()
+		else:
+			session = SessionStore.read_session()
 		resume_pending_main_login()
 		if not session.is_empty() and not SessionStore.is_device(session) and LIVE_SERVER != OLD_SERVER_URL and endpoint == LIVE_SERVER:
 			# A login of the old server: never sent to this one; offered for the transfer.
@@ -424,6 +446,10 @@ func _ready() -> void:
 			show_cached_state(SessionStore.read_state(session, endpoint))
 			if login_proof.is_empty():
 				restore_account()
+		elif account_flow != null:
+			# First launch: the intro and the choice stand on a local fresh settlement (nothing is
+			# asked of the server until «Continue on this account»).
+			show_cached_state(account_flow.first_launch_state())
 	launch.show_step(Lang.t("Готовим поселение…"), 52 if restore_running else 72)
 	var launch_started := Time.get_ticks_msec()
 	# Under the launch screen the city is built in large slices (Landscape.launching).
@@ -438,7 +464,7 @@ func _ready() -> void:
 		var deadline := Time.get_ticks_msec() + 6000
 		while restore_running and Time.get_ticks_msec() < deadline:
 			await get_tree().process_frame
-	if endpoint == LIVE_SERVER and (not v6_panels.enabled() or not login_proof.is_empty()) and not smoke:
+	if (endpoint == LIVE_SERVER or account_flow != null) and (not v6_panels.enabled() or not login_proof.is_empty() or account_flow != null) and not smoke:
 		# «Аккаунт» opens after the launch (below) and is a lazy view (premium UI stage 4b):
 		# its script compiles on a worker while the first frames are drawn.
 		v6_panels.request_view("menu_view")
@@ -463,7 +489,9 @@ func _ready() -> void:
 	probe_add("start_forest_game", probe_t)
 	if restoring_session and not showing_cached_state:
 		message.text = Lang.t("Подключаемся к поселению…")
-	if endpoint == LIVE_SERVER and (not v6_panels.enabled() or not login_proof.is_empty()) and not smoke:
+	if account_flow != null:
+		account_flow.after_launch()
+	elif endpoint == LIVE_SERVER and (not v6_panels.enabled() or not login_proof.is_empty()) and not smoke:
 		show_account()
 	if smoke:
 		await run_smoke()
@@ -915,6 +943,10 @@ func set_power_saving(on: bool) -> void:
 func apply_frame_pacing() -> void:
 	if power_saving:
 		Engine.max_fps = POWER_SAVING_MAX_FPS
+	elif pc_profile != null and pc_profile.background_fps() > 0:
+		# PC (1033): the game behind another window or minimised draws only a few frames a second
+		# (it played on at the full refresh rate under Task Manager: the GPU at 100 % for nothing).
+		Engine.max_fps = pc_profile.background_fps()
 	elif OS.has_feature("mobile"):
 		Engine.max_fps = PHONE_MAX_FPS
 	else:
@@ -2815,6 +2847,9 @@ func reset_gestures() -> void:
 func close_modal() -> void:
 	if modal.visible:
 		Sound.ui("close")
+	modal_required = false
+	if is_instance_valid(modal_close):
+		modal_close.show()
 	result_open = false
 	modal_scroll.set_modal_active(false)
 	economy_rows.clear()
@@ -3289,6 +3324,10 @@ func open_modal(title: String, layout := "center", eyebrow := "", art: Texture2D
 		modal_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_INHERIT
 	if not modal.visible:
 		Sound.ui("open")
+	# A window that must be answered says so itself after opening (account_flow.lock_window).
+	modal_required = false
+	if is_instance_valid(modal_close):
+		modal_close.show()
 	action_ring.close()
 	cancel_placement()
 	var strip := layout == "strip"
@@ -5426,11 +5465,26 @@ func import_old(old_session: String) -> void:
 	# The account already on this phone keeps its settlements: the old ones join it.
 	var previous := session if SessionStore.is_device(session) and SessionStore.valid(session) else ""
 	var device := previous if not previous.is_empty() else SessionStore.DEVICE_PREFIX + Crypto.new().generate_random_bytes(32).hex_encode()
+	# PC (1033): the sign-in window's «Restore with ChatGPT» binds the fresh key it saved in the vault.
+	var restoring := account_flow != null and SessionStore.is_device(chatgpt_restore_session)
+	var prior_active := session
+	if restoring:
+		previous = ""
+		device = chatgpt_restore_session
 	session = device
 	var response := await send_request("auth/import-old", {"oldSession": old_session, "refresh": transfer_refresh}, true, 45.0)
 	login_in_progress = false
 	if response.get("linked", false):
 		SessionStore.forget_pending_login()
+		if restoring:
+			chatgpt_restore_session = ""
+			pending_old_session = ""
+			login_for_transfer = false
+			login_proof = ""
+			transfer_refresh = false
+			player_id = ""
+			await account_flow.chatgpt_restored(device)
+			return
 		if previous.is_empty():
 			saved_session_error = SessionStore.save_session(device) != OK
 		pending_old_session = ""
@@ -5442,7 +5496,7 @@ func import_old(old_session: String) -> void:
 		await sync_account()
 		await show_account()
 		return
-	session = previous
+	session = prior_active if restoring else previous
 	if response.get("transportFailure", false) or int(response.get("httpStatus", 0)) >= 500:
 		show_account()
 		show_error(response)
@@ -5454,6 +5508,11 @@ func import_old(old_session: String) -> void:
 		await begin_main_login()
 		set_login_status(Lang.t("Подтвердите вход через ChatGPT ещё раз."))
 		return
+	if restoring:
+		# The ChatGPT account has no 1032 base here: the fresh key is not kept as a profile.
+		account_flow.vault.forget_profile(device)
+		account_flow.vault.save()
+		chatgpt_restore_session = ""
 	login_for_transfer = false
 	login_proof = ""
 	show_account()
@@ -5745,11 +5804,65 @@ func sign_out() -> void:
 	reset_session("sign_out")
 	await show_account()
 
+## PC accounts (1033): the device key of another profile becomes the active one (account_flow.gd).
+## What belonged to the previous profile goes with it: its tagged state, the orders still forecast,
+## the retry keys, the battle results; an answer still on its way for it is dropped (send_request), and
+## the map that is not on screen is rebuilt for the new profile when it is next opened.
+func switch_session(next: String) -> void:
+	profile_generation += 1
+	request_generation += 1
+	drop_state_tag()
+	diagnostics.log_event("profile_switch", {}, Time.get_unix_time_from_system(), false)
+	session = next
+	player_id = ""
+	restoring_session = true
+	login_proof = ""
+	pending_works.clear()
+	speed_overrides.clear()
+	retry_keys.clear()
+	commands_in_flight.clear()
+	battle_results.reset()
+	result_notice.hide()
+	message.text = ""
+	release_inactive_scene()
+	if forest_game != null:
+		forest_game.entered_session = false
+		forest_game.client.adv = {}
+		forest_game.client.primed = false
+
+## The state of the profile just switched to (true once it is on screen). Never creates anything:
+## a key without a settlement answers needsSettlement and the choice window comes back.
+func load_switched_state() -> bool:
+	var generation := profile_generation
+	var response := await send_request("native/game/state", null, true, 15.0)
+	if generation != profile_generation:
+		return false
+	restoring_session = false
+	if response.has("city") and response.has("world"):
+		showing_cached_state = true
+		accept(response)
+		remember_state(true)
+		story_flow.state_changed()
+		refresh_hud()
+		return true
+	if response.get("needsSettlement", false):
+		message.text = Lang.t("У этого ключа нет поселения на сервере.")
+	return false
+
 func reset_session(reason := "auth_401") -> void:
 	drop_state_tag()
 	diagnostics.log_event("session_reset", {"reason": reason}, Time.get_unix_time_from_system())
 	request_generation += 1
-	SessionStore.forget()
+	if account_flow != null:
+		# PC: the key stays among the profiles of this computer (a refused key never makes a new base);
+		# the choice window opens instead.
+		profile_generation += 1
+		account_flow.vault.data.active = ""
+		account_flow.vault.save()
+		account_flow.first_launch = true
+		account_flow.show_choice.call_deferred(Lang.t("Сервер не принял сохранённый вход. Войдите снова или продолжите гостем."))
+	else:
+		SessionStore.forget()
 	session = ""
 	restoring_session = false
 	saved_session_error = false
@@ -6163,7 +6276,24 @@ func beyond_open_level(order: Variant) -> bool:
 var capped_requests := 0
 var quotes_sent := 0
 
+## 1033: the same order pressed again while it is on its way (or waiting behind another) is not sent
+## a second time: the first one's answer is the answer (a double click never orders twice).
+var commands_in_flight: Dictionary = {}
+
 func command(order: Dictionary, after_success := Callable()) -> bool:
+	var dedupe := JSON.stringify(order)
+	if commands_in_flight.has(dedupe):
+		commands_deduplicated += 1
+		message.text = Lang.t("Команда уже выполняется.")
+		return false
+	commands_in_flight[dedupe] = profile_generation
+	var done: bool = await _command(order, after_success)
+	commands_in_flight.erase(dedupe)
+	return done
+
+var commands_deduplicated := 0
+
+func _command(order: Dictionary, after_success := Callable()) -> bool:
 	if beyond_open_level(order):
 		capped_requests += 1
 		message.text = SOON_LINE
@@ -6732,7 +6862,9 @@ func request(path: String, payload: Variant = null, idempotency_key := "") -> Di
 			accept(check)
 	return response
 
-func send_request(path: String, payload: Variant = null, foreground := true, timeout_seconds := 12.0, idempotency_key := "", host := "", is_current := Callable(), extra_headers := PackedStringArray()) -> Dictionary:
+## session_override (PC accounts): the device key this request speaks for, instead of the active
+## profile's (a guest being created, a sign-in on a fresh key, a saved profile's summary).
+func send_request(path: String, payload: Variant = null, foreground := true, timeout_seconds := 12.0, idempotency_key := "", host := "", is_current := Callable(), extra_headers := PackedStringArray(), session_override := "") -> Dictionary:
 	# 1022: a tap never waits for (or is refused by) another request in flight.
 	if foreground:
 		foreground_in_flight += 1
@@ -6752,9 +6884,11 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 	var base := endpoint if host.is_empty() else host
 	var pool: ApiPool = api if host.is_empty() else old_api
 	if host.is_empty():
-		if player_id != "":
+		if player_id != "" and session_override.is_empty():
 			headers.append("X-Drenovar-Player: "+player_id)
-		if not session.is_empty():
+		if not session_override.is_empty():
+			headers.append("X-Drenovar-Session: " + session_override)
+		elif not session.is_empty():
 			headers.append("X-Drenovar-Session: " + session)
 		if not staging_key.is_empty():
 			headers.append("X-Drenovar-Staging-Key: " + staging_key)
@@ -6770,11 +6904,20 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 	headers.append_array(extra_headers)
 	# Kept-alive connections: a command no longer pays for a new TCP and TLS handshake.
 	pool.configure(base)
+	# 1033: the profile this request belongs to. An answer that arrives after a switch to another
+	# profile (account_flow.gd) is dropped here, before anything applies it.
+	var sent_profile := profile_generation
 	var started_us := Time.get_ticks_usec()
 	# The answer is parsed on the pool's worker thread (1024): a state or the building catalogue
 	# (670 KB) no longer costs its JSON parse on the frame it arrives in.
 	var result: Array = await pool.request(HTTPClient.METHOD_GET if payload == null else HTTPClient.METHOD_POST, "/api/" + path,
 		headers, "" if payload == null else JSON.stringify(payload), timeout_seconds, 8 * 1024 * 1024, foreground, is_current, true)
+	if host.is_empty() and session_override.is_empty() and sent_profile != profile_generation:
+		if foreground:
+			foreground_in_flight = maxi(0, foreground_in_flight - 1)
+			busy = foreground_in_flight > 0
+		stale_responses += 1
+		return {"cancelled":true, "staleProfile":true}
 	# An obsolete read-only preview is cancelled deliberately. It must not report
 	# a network outage after its window closed or a newer request succeeded.
 	if is_current.is_valid() and not is_current.call():
@@ -7343,6 +7486,9 @@ func update_fling(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if (modal.visible or relocation_pins.visible) and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if modal_required and modal.visible:
+			get_viewport().set_input_as_handled()
+			return
 		close_modal()
 		get_viewport().set_input_as_handled()
 		return

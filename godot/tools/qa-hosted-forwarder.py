@@ -13,7 +13,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 TARGET = sys.argv[1].rstrip('/')
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8418
 PASS = {'accept', 'accept-encoding', 'content-type', 'idempotency-key', 'x-drenovar-session',
-        'x-drenovar-player', 'x-drenovar-staging-key', 'authorization', 'x-drenovar-economy', 'x-drenovar-client', 'x-drenovar-client-build'}
+        'x-drenovar-player', 'x-drenovar-staging-key', 'authorization', 'x-drenovar-economy', 'x-drenovar-client', 'x-drenovar-client-build',
+        'if-none-match'}
+# Answer headers the client reads (conditional polls, retries, timing).
+BACK = ('etag', 'retry-after', 'server-timing', 'x-drenovar-quiet-until', 'x-drenovar-server-time', 'location')
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    # A redirect (the Google sign-in's way back to the game) goes to the client as it is.
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+OPENER = urllib.request.build_opener(NoRedirect)
 
 class Forward(BaseHTTPRequestHandler):
     def handle_one(self, method):
@@ -25,11 +35,13 @@ class Forward(BaseHTTPRequestHandler):
             headers['Origin'] = TARGET
         req = urllib.request.Request(TARGET + self.path, data=body, method=method, headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                status, data, ctype, enc = r.status, r.read(), r.headers.get('content-type'), r.headers.get('content-encoding')
+            with OPENER.open(req, timeout=30) as r:
+                status, data, ctype, enc, extra = r.status, r.read(), r.headers.get('content-type'), r.headers.get('content-encoding'), r.headers
         except urllib.error.HTTPError as e:
-            status, data, ctype, enc = e.code, e.read(), e.headers.get('content-type'), e.headers.get('content-encoding')
+            status, data, ctype, enc, extra = e.code, e.read(), e.headers.get('content-type'), e.headers.get('content-encoding'), e.headers
         self.send_response(status)
+        for name in BACK:
+            if extra.get(name): self.send_header(name, extra.get(name))
         if ctype: self.send_header('Content-Type', ctype)
         if enc: self.send_header('Content-Encoding', enc)
         self.send_header('Content-Length', str(len(data)))

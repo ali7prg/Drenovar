@@ -270,6 +270,10 @@ func check_scenes() -> void:
 		return
 	if (intro != null and is_instance_valid(intro)) or (talk != null and is_instance_valid(talk)):
 		return
+	# PC first launch (src/pc/account_flow.gd): the intro is started there, before the account choice.
+	var accounts: Variant = ui.get("account_flow")
+	if accounts != null and accounts.first_launch:
+		return
 	if story.is_empty():
 		# A server without the story module: the intro once on this device for a new settlement
 		# (not on loopback: the offline QA suites of other features run from a fresh profile).

@@ -535,13 +535,30 @@ func confirm(action: Dictionary) -> void:
 	if target > 0 and ui.has_method("building_hero"):
 		ui.building_hero(type, target)
 	var panel_generation: int = ui.modal_generation
-	ui.row(ui.modal_body, Lang.t("Рассчитываем стоимость и время…"))
 	var intent: Dictionary = action.duplicate(true)
 	intent.economy_version = VERSION
+	# 1033: a construction is shown at once from the catalogue the client already has (cost, time with
+	# the builders' bonus) and «Start» works right away; the server's exact quote replaces it when it
+	# arrives (the order sent before it carries no expected time: the server decides it). The window no
+	# longer waits a network round trip before it can be used.
+	var next: Dictionary = row_for(type, target) if action.get("kind", "") == "construction" and target > 0 else {}
+	if not next.is_empty() and next.get("cost") is Dictionary:
+		section_title(Lang.t("Стоимость работы"))
+		cost_cards(next.cost)
+		time_card(Lang.t("До завершения"), build.build_seconds(int(next.get("duration_seconds", 0))))
+		var pending: Label = ui.UiKit.label(ui.modal_body, Lang.t("Уточняем у сервера…"), 16, ui.UiKit.INK_MUTED)
+		pending.name = "QuotePending"
+		ui.modal_footer.show()
+		work_button(ui.modal_footer, Lang.t("Начать"), send.bind(action.duplicate(true)), true)
+	else:
+		ui.row(ui.modal_body, Lang.t("Рассчитываем стоимость и время…"))
 	var response: Dictionary = await ui.request("command", {"kind":"v6quote", "intent":intent})
 	if request_id != quote_request or panel_generation != ui.modal_generation or navigation != navigation_request:
 		return
+	if submitting:
+		return   # «Start» was pressed on the catalogue's figures: the order is on its way
 	ui.empty(ui.modal_body)
+	ui.empty(ui.modal_footer)
 	if not response.get("ok", false):
 		ui.row(ui.modal_body, str(response.get("reason", {}).get("message", response.get("error", Lang.t("Нет ответа сервера")))))
 		var reason: Dictionary = response.get("reason", {})

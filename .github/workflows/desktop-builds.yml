@@ -11,7 +11,7 @@ name: DRENOVAR PC builds (Windows, macOS, Linux)
 # archives become the assets of the pre-release desktop-v<version>-b<build>-pc<revision>.
 on:
   push:
-    branches: ['claude/drenovar-windows-x64-build-*', 'claude/drenovar-pc-*']
+    branches: ['claude/drenovar-windows-x64-build-*', 'claude/drenovar-pc-*', 'claude/epic-mayer-dah2rd']
     paths: [godot/desktop-build-request.json]
   workflow_dispatch:
     inputs:
@@ -44,6 +44,7 @@ jobs:
       revision: ${{ steps.meta.outputs.revision }}
       publish: ${{ steps.meta.outputs.publish }}
       tag: ${{ steps.meta.outputs.tag }}
+      only: ${{ steps.meta.outputs.only }}
     steps:
       - uses: actions/checkout@v4
       - name: Read version
@@ -62,6 +63,9 @@ jobs:
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           echo "tag=desktop-v$version-b$build-pc$revision" >> "$GITHUB_OUTPUT"
+          # "platforms": ["windows"] in the request: a Windows-only build (no Linux or macOS archive).
+          only=$(python3 -c "import json;p=json.load(open('godot/desktop-build-request.json')).get('platforms',[]);print('windows' if p==['windows'] else '')" 2>/dev/null || true)
+          echo "only=$only" >> "$GITHUB_OUTPUT"
       - name: Install Godot and the desktop export templates
         run: |
           curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
@@ -105,17 +109,21 @@ jobs:
             return 1
           }
           bake "Windows Desktop" "$out/windows/DRENOVAR.exe" windows || "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" "$out/windows/DRENOVAR.exe" 2>&1 | tail -5
-          bake "Linux" "$out/linux/DRENOVAR.x86_64" linux || "$GODOT_BIN" --headless --path . --export-release "Linux" "$out/linux/DRENOVAR.x86_64" 2>&1 | tail -5
-          "$GODOT_BIN" --headless --path . --export-release "macOS" "$out/macos/DRENOVAR.zip" 2>&1 | tail -20
           test -s "$out/windows/DRENOVAR.exe" && test -s "$out/windows/DRENOVAR.pck"
-          test -s "$out/linux/DRENOVAR.x86_64" && test -s "$out/linux/DRENOVAR.pck"
-          test -s "$out/macos/DRENOVAR.zip"
+          if [ "${{ steps.meta.outputs.only }}" != windows ]; then
+            bake "Linux" "$out/linux/DRENOVAR.x86_64" linux || "$GODOT_BIN" --headless --path . --export-release "Linux" "$out/linux/DRENOVAR.x86_64" 2>&1 | tail -5
+            "$GODOT_BIN" --headless --path . --export-release "macOS" "$out/macos/DRENOVAR.zip" 2>&1 | tail -20
+            test -s "$out/linux/DRENOVAR.x86_64" && test -s "$out/linux/DRENOVAR.pck"
+            test -s "$out/macos/DRENOVAR.zip"
+          fi
           ls -la "$out"/*
           echo "OUT=$out" >> "$GITHUB_ENV"
       - name: Verify the pack (interactive entry, account screen, both maps, models)
         run: |
-          python3 godot/tools/check-ios-pack.py "$OUT/linux/DRENOVAR.pck"
-          XDG_DATA_HOME="$RUNNER_TEMP/empty-game-profile" timeout 600 "$GODOT_BIN" --headless --main-pack "$OUT/linux/DRENOVAR.pck" -s "$GITHUB_WORKSPACE/godot/tools/verify_playable_pack.gd" 2>&1 | tee "$RUNNER_TEMP/verify.log"
+          pack="$OUT/linux/DRENOVAR.pck"
+          [ -s "$pack" ] || pack="$OUT/windows/DRENOVAR.pck"
+          python3 godot/tools/check-ios-pack.py "$pack"
+          XDG_DATA_HOME="$RUNNER_TEMP/empty-game-profile" timeout 600 "$GODOT_BIN" --headless --main-pack "$pack" -s "$GITHUB_WORKSPACE/godot/tools/verify_playable_pack.gd" 2>&1 | tee "$RUNNER_TEMP/verify.log"
           ! grep -q 'SCRIPT ERROR\|ERROR:' "$RUNNER_TEMP/verify.log"
           grep -q '"failures":\[\]' "$RUNNER_TEMP/verify.log"
       - uses: actions/upload-artifact@v4
@@ -128,6 +136,8 @@ jobs:
   # toolchain), so this job imports the project and exports the macOS preset on a macOS machine. The
   # unbaked macOS export of the Linux job stays as the fallback.
   export-macos:
+    needs: export
+    if: needs.export.outputs.only != 'windows'
     runs-on: macos-15
     timeout-minutes: 150
     continue-on-error: true
@@ -197,6 +207,11 @@ jobs:
           path: ${{ runner.temp }}/out-macos
       - name: Package the three archives
         run: |
+          if [ "${{ needs.export.outputs.only }}" = windows ]; then
+            python3 godot/tools/package_desktop.py "$RUNNER_TEMP/out" "$RUNNER_TEMP/dist" --version "${{ needs.export.outputs.version }}" --build "${{ needs.export.outputs.build }}" --commit "$GITHUB_SHA" --only windows
+            ls -la "$RUNNER_TEMP/dist"; cat "$RUNNER_TEMP/dist/SHA256.txt"
+            exit 0
+          fi
           if [ -s "$RUNNER_TEMP/out-macos/DRENOVAR.zip" ]; then
             cp "$RUNNER_TEMP/out-macos/DRENOVAR.zip" "$RUNNER_TEMP/out/macos/DRENOVAR.zip"
             echo "macOS: the export with baked Metal shaders"
@@ -223,7 +238,9 @@ jobs:
             echo "::error::$tag exists already; a published build is not replaced. Run again with the next revision."
             exit 1
           fi
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "DRENOVAR для ПК — сборка ${{ needs.export.outputs.build }} (pc${{ needs.export.outputs.revision }})" --notes-file "$notes"
+          title="DRENOVAR для ПК — сборка ${{ needs.export.outputs.build }} (pc${{ needs.export.outputs.revision }})"
+          [ "${{ needs.export.outputs.only }}" = windows ] && title="DRENOVAR для Windows — сборка ${{ needs.export.outputs.build }} (pc${{ needs.export.outputs.revision }})"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "$title" --notes-file "$notes"
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/dist/DRENOVAR-*.zip "$RUNNER_TEMP/dist/SHA256.txt"
           for f in DRENOVAR-Windows-x64.zip DRENOVAR-macOS-Universal.zip DRENOVAR-Linux-x64.zip; do
             echo "Download: https://github.com/${GITHUB_REPOSITORY}/releases/download/$tag/$f"

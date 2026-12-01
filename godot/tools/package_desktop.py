@@ -40,8 +40,10 @@ Controls
 Settings: Menu > Smoothness on this device: full screen, graphics quality (High / Balanced),
 power saving. The game remembers the window size and the choices.
 
-Account: Menu > Account. Sign in with ChatGPT, or connect this computer with the
-connection code from the game on your phone (Account > Connection code).
+Account: the first launch plays the intro, then asks how to continue: "Continue on this
+account" (a new settlement; link Google or email later) or "Sign in to an existing account"
+(Google or a one-time code by email). Menu > Account: link Google or email, Switch account.
+Sign-in keys are stored for your Windows user (DPAPI); updating keeps your settlement.
 """
 
 START = {

@@ -452,6 +452,9 @@ func city_actions() -> void:
 # ------------------------------------------------------------------ account
 
 func account() -> void:
+	if ui.get("account_flow") != null and ui.login_proof.is_empty():
+		pc_account()
+		return
 	var started := Time.get_ticks_usec()
 	var primary := primary_server()
 	ui.open_modal(Lang.t("Аккаунт"), "full", Lang.t("DRENOVAR · ОБЩИЙ ГОРОД") if primary else Lang.t("DRENOVAR · ТЕСТОВАЯ ВЕРСИЯ"))
@@ -530,6 +533,43 @@ func account() -> void:
 	out.icon = UiKit.tex("kit_emb_exit")
 	out.expand_icon = true
 	out.add_theme_constant_override("icon_max_width", 26)
+	version_line()
+	last_open_usec = Time.get_ticks_usec() - started
+
+## PC builds (1033): the active profile of this computer — its ways in (link Google or email),
+## «Switch account», its names, the archive and another device by code. No ChatGPT sign-in is needed
+## (it stays only as the restore of a 1032 base in the sign-in window). Without an active profile the
+## choice window of the first launch opens.
+func pc_account() -> void:
+	var started := Time.get_ticks_usec()
+	if not ui.connected():
+		ui.account_flow.show_choice()
+		return
+	var primary := primary_server()
+	ui.open_modal(Lang.t("Аккаунт"), "full", Lang.t("DRENOVAR · ОБЩИЙ ГОРОД") if primary else Lang.t("DRENOVAR · ТЕСТОВАЯ ВЕРСИЯ"))
+	ui.message.text = ""
+	oak_column(settlement_card() if panels.enabled() else game_card())
+	if ui.client_update_required:
+		UiKit.section_header(ui.modal_body, Lang.t("Обновление"))
+		note(Lang.t("Сервер запросил обновление приложения. Здесь указан номер установленной сборки."))
+		styled(ui.button(ui.modal_body, Lang.t("Открыть сборки DRENOVAR"), func(): OS.shell_open("https://github.com/ali7prg/Drenovar/releases")), "secondary")
+	if ui.restoring_session:
+		note(Lang.t("Восстанавливаем подключение к вашему городу…"), UiKit.BRONZE)
+		styled(ui.button(ui.modal_body, Lang.t("Повторить подключение"), ui.restore_account), "secondary")
+	ui.account_flow.account_section(ui.modal_body)
+	if panels.enabled():
+		UiKit.section_header(ui.modal_body, Lang.t("Поселение"))
+		var names := card(Lang.t("Имена и поселения"), Lang.t("Имя игрока, название поселения и другие поселения аккаунта."), "kit_emb_helm")
+		names.name = "NamesCard"
+		names.add_action(Lang.t("Изменить"), "tertiary", Vector2(170, 50)).pressed.connect(profile)
+		if not ui.state.v6.get("legacy_building_archive", []).is_empty():
+			var kept := card(Lang.t("Архив прежних зданий"), Lang.t("Здания прежней версии и компенсация за них."), "kit_emb_chest")
+			var open_archive: Button = kept.add_action(Lang.t("Архив прежних зданий"), "tertiary", Vector2(250, 50))
+			open_archive.pressed.connect(panels.archive)
+		UiKit.section_header(ui.modal_body, Lang.t("Другое устройство"))
+		var pair := card(Lang.t("Код подключения"), Lang.t("Чтобы открыть этот же город на другом устройстве, получите код и введите его там. Код действует 10 минут."), "kit_emb_key", 104.0)
+		pair.name = "PairCard"
+		pair.add_action(Lang.t("Получить код подключения"), "secondary", Vector2(300, 52)).pressed.connect(panels.pairing_code)
 	version_line()
 	last_open_usec = Time.get_ticks_usec() - started
 

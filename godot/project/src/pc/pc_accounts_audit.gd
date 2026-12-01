@@ -95,7 +95,7 @@ func first() -> void:
 	ap.check(str(ui.session).is_empty(), "no device key is in use before the choice")
 	ap.check(await ap.until(func(): return named("SkipIntro") != null or named("Skip") != null, 60.0), "«Skip intro» is on screen from the start")
 	await ap.shot("first-launch-loading")
-	var intro: bool = await ap.until(func(): return ui.story_flow.intro != null and is_instance_valid(ui.story_flow.intro), 600.0)
+	var intro: bool = await ap.until(func(): return ui.story_flow.intro != null and is_instance_valid(ui.story_flow.intro), 900.0)
 	ap.check(intro, "the intro starts after the loading")
 	await ap.seconds(6.0)
 	await ap.shot("intro")

@@ -4,5 +4,5 @@
   "platforms": [
     "windows"
   ],
-  "note": "Windows build 1033, revision 2: pc1 plus the DPAPI fix (pc1 hung on Windows: PowerShell waited for the end of its standard input). The key reaches PowerShell in the child's environment, the answer is read without blocking with a 20 s limit, a record that cannot be opened is set aside and merged back later, never overwritten."
+  "note": "Windows build 1033, revision 2: pc1 plus the DPAPI fix (pc1 hung on Windows: PowerShell waited for the end of its standard input). The key reaches PowerShell in the child's environment, the answer is read without blocking with a 20 s limit, a record that cannot be opened is set aside and merged back later, never overwritten. The choice buttons use the kit's ink (dark on gold); the first launch waits up to 10 minutes for the intro's forest, «Skip intro» on screen all the time."
 }

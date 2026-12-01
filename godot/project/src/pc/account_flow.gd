@@ -116,7 +116,9 @@ func method_on(kind: String) -> bool:
 
 func play_first_intro() -> void:
 	show_intro_overlay()
-	var deadline := Time.get_ticks_msec() + 120000
+	# The forest of the intro loads first (seconds on a graphics card; minutes on a computer without
+	# one): «Skip intro» stays on screen the whole time.
+	var deadline := Time.get_ticks_msec() + 600000
 	while is_instance_valid(intro_overlay) and Time.get_ticks_msec() < deadline:
 		if ui.forest_game != null and ui.forest_game.world_ready() and not ui.scene_loading:
 			break
@@ -260,15 +262,17 @@ func choice_button(parent: Container, title: String, line: String, kind: String,
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	words.add_theme_constant_override("separation", 4)
 	row.add_child(words)
-	var colours: Color = Color("#fff4dc") if kind != "tertiary" else UiKit.INK
+	# The kit's own ink for this plate (dark ink on gold, ivory on lapis), as its buttons have.
+	var ink: Array = UiKit.BUTTON_TEXT.get(kind, UiKit.BUTTON_TEXT.tertiary)
+	var colours: Color = ink[0]
 	var head := Label.new()
 	head.name = "Title"
 	head.text = title
 	head.add_theme_font_override("font", UiKit.LABEL_FONT)
 	head.add_theme_font_size_override("font_size", 25)
 	head.add_theme_color_override("font_color", colours)
-	head.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.35))
-	head.add_theme_constant_override("outline_size", 3)
+	head.add_theme_color_override("font_outline_color", ink[1])
+	head.add_theme_constant_override("outline_size", maxi(int(ink[2]), 2))
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	words.add_child(head)
 	var sub := Label.new()
@@ -277,7 +281,7 @@ func choice_button(parent: Container, title: String, line: String, kind: String,
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.add_theme_font_override("font", UiKit.BODY_FONT)
 	sub.add_theme_font_size_override("font_size", 17)
-	sub.add_theme_color_override("font_color", Color(colours, 0.9))
+	sub.add_theme_color_override("font_color", Color(colours, 0.88))
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	words.add_child(sub)
 	button.text = ""

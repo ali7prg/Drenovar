@@ -18,11 +18,11 @@ permissions:
 jobs:
   measure:
     runs-on: windows-2022
-    timeout-minutes: 180
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
-        build: [before, after]
+        build: [before, after, video]
     defaults:
       run:
         shell: pwsh
@@ -44,7 +44,7 @@ jobs:
               out.write(f"url={entry.get('url', '')}\n")
               out.write(f"sha256={entry.get('sha256', '')}\n")
               out.write(f"record={str(entry.get('record', False)).lower()}\n")
-              out.write(f"routes={','.join(r.get('routes', ['rendered', 'headless']))}\n")
+              out.write(f"routes={','.join(entry.get('routes', r.get('routes', ['rendered', 'headless'])))}\n")
       - name: Machine
         if: steps.req.outputs.url != ''
         run: |
@@ -113,12 +113,18 @@ jobs:
               args = [*launcher, '--log-file', str(folder / 'godot.log')]
               if route == 'headless':
                   args += ['--headless']
+              elif route == 'video':
+                  # Movie Maker: every frame of 1/30 s of game time is written, however long it takes to draw
+                  # on this machine, so the video shows the game's own motion (not this machine's frame rate).
+                  args += ['--write-movie', str(folder / 'video.avi'), '--fixed-fps', '30', '--resolution', '1280x720', '--position', '40,40']
               else:
                   args += ['--resolution', '1600x900', '--position', '40,40']
               args += ['-s', str(script), '--', '--server=https://drenovar-game-test.ali069587.workers.dev',
                        '--secret-file=' + str(secret), '--out=' + str(folder / 'perf.json'), '--label=${{ matrix.build }}-' + route]
+              if route == 'video':
+                  args.append('--video')
               recorder = None
-              if record and route != 'headless':
+              if record and route not in ('headless', 'video'):
                   recorder = subprocess.Popen(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-f', 'gdigrab', '-framerate', '10',
                       '-offset_x', '40', '-offset_y', '40', '-video_size', '1600x900', '-i', 'desktop', '-c:v', 'libx264', '-preset', 'veryfast',
                       '-crf', '28', '-pix_fmt', 'yuv420p', str(folder / 'screen.mp4')], stdin=subprocess.PIPE)
@@ -129,6 +135,10 @@ jobs:
                   code = 'timeout'
               if recorder:
                   recorder.communicate(b'q', timeout=60)
+              if route == 'video' and (folder / 'video.avi').exists():
+                  subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(folder / 'video.avi'), '-c:v', 'libx264', '-preset', 'slow',
+                                  '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', str(folder / 'video.mp4')])
+                  (folder / 'video.avi').unlink()
               summary.append({'route': route, 'exit': code, 'seconds': round(time.time() - started, 1), 'report': (folder / 'perf.json').exists()})
               print('ROUTE', json.dumps(summary[-1]), flush=True)
           (out / 'summary.json').write_text(json.dumps(summary, indent=2))
@@ -141,4 +151,5 @@ jobs:
             ${{ runner.temp }}/perf/*/perf.json
             ${{ runner.temp }}/perf/*/godot.log
             ${{ runner.temp }}/perf/*/screen.mp4
+            ${{ runner.temp }}/perf/*/video.mp4
           retention-days: 14

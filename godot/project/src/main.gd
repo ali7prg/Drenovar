@@ -2792,8 +2792,9 @@ func reload_for_language() -> void:
 	get_tree().reload_current_scene.call_deferred()
 
 func _exit_tree() -> void:
-	# Window scripts still compiling on a worker thread (v6_panels.warm_views) finish first.
-	v6_panels.finish_warm()
+	# Window scripts still compiling on a worker thread (v6_panels.warm_views) finish first; then the
+	# windows let go of the panels object (a reference cycle that otherwise outlives the scene).
+	v6_panels.dispose()
 
 func _notification(what: int) -> void:
 	if combat_diagnostics != null:

@@ -1194,6 +1194,12 @@ func skip() -> void:
 	skipped = true
 	finish(true)
 
+func _exit_tree() -> void:
+	# The cup is made with the props but joins Mitya's hand only at its beat: an intro skipped before
+	# it (or a game closed during the intro) left it outside the tree, never freed (QA 1033 pc7 exit leak).
+	if is_instance_valid(cup_prop) and cup_prop.get_parent() == null:
+		cup_prop.free()
+
 func finish(was_skipped: bool) -> void:
 	if not running:
 		return

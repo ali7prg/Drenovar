@@ -113,6 +113,27 @@ func finish_warm() -> void:
 		script_of(path)
 	warming.clear()
 
+## When the game scene goes (main.gd _exit_tree: quitting, or the language reload). The windows and the
+## construction strip keep this object (`panels`) and it keeps them: a cycle of RefCounted objects that
+## is never freed on its own. Up to 1033 pc7 every scene reload kept one set of windows alive and the
+## game quit with their scripts «still in use» (QA 1033 pc7: 10 GDScript resources leaked at exit).
+## The cycle is cut here; the next scene makes its own panels.
+func dispose() -> void:
+	finish_warm()
+	var held: Array = views.values()
+	if build != null:
+		held.append(build)
+	views.clear()
+	build = null
+	for part: Variant in held:
+		if part is Object and is_instance_valid(part):
+			if (part as Object).has_method("dispose"):
+				part.dispose()
+			part.set("panels", null)
+			part.set("ui", null)
+	scripts.clear()
+	ui = null
+
 ## Whether a building trains units (its window is the recruitment window).
 func trains(type: String) -> bool:
 	return script_of(VIEW_SCRIPTS.recruit).trains(type)

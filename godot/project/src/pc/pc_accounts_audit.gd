@@ -219,10 +219,32 @@ func first() -> void:
 	if not await intro_start():
 		return
 	await ap.shot("first-launch-loading")
+	watch_long_frames()
 	# A computer with a graphics card loads the intro's forest in seconds; one without (a test machine
 	# drawing on its processor) may need more than ten minutes: there «Skip intro» is pressed on the
 	# loading screen itself, which is the same promise (skippable from the first moment).
-	var intro: bool = await ap.until(func(): return ui.story_flow.intro != null and is_instance_valid(ui.story_flow.intro), 180.0)
+	# --autoplay-skip-at=<seconds>: «Skip intro» that many seconds after it appeared, while the forest
+	# may still be loading (the QA 1033 pc7 case); without it, up to 180 s for the intro.
+	var skip_at := -1.0
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--autoplay-skip-at="):
+			skip_at = float(arg.trim_prefix("--autoplay-skip-at="))
+	var intro: bool = await ap.until(func(): return ui.story_flow.intro != null and is_instance_valid(ui.story_flow.intro), 180.0 if skip_at < 0.0 else skip_at)
+	if skip_at >= 0.0:
+		intro = false
+		ap.report["forest_loading_at_skip"] = ui.forest_game == null or not ui.forest_game.world_ready()
+		# The frames a player waits for while the intro's forest loads (what a click has to wait for).
+		var loading: Array = []
+		var until_usec := Time.get_ticks_usec() + 1500000
+		while Time.get_ticks_usec() < until_usec:
+			var t := Time.get_ticks_usec()
+			await RenderingServer.frame_post_draw
+			loading.append((Time.get_ticks_usec() - t) / 1000.0)
+		loading.sort()
+		ap.report["loading_frames"] = {"count": loading.size(), "p50_ms": snappedf(loading[loading.size() / 2], 0.1),
+			"max_ms": snappedf(loading[-1], 0.1)} if not loading.is_empty() else {}
+	elif intro:
+		ap.report["intro_started_s"] = snappedf(Time.get_ticks_msec() / 1000.0, 0.1)
 	ap.report["intro_started"] = intro
 	if intro:
 		ap.check(true, "the intro starts at once, without any account window")
@@ -231,11 +253,28 @@ func first() -> void:
 		await ap.shot("intro")
 	else:
 		ap.note("the intro's forest is still loading after 180 s: «Skip intro» on the loading screen")
+	watching_frames = false
 	var skip := "Skip" if named("Skip") != null else "SkipIntro"
 	var started := Time.get_ticks_usec()
-	await ap.click_named(skip)
+	var timing: Dictionary = await timed_skip(skip)
 	var shown: bool = await ap.until(func(): return named("SaveSettlement") != null and named("SignInExisting") != null, 60.0)
 	ap.report["skip_to_save_window_ms"] = snappedf((Time.get_ticks_usec() - started) / 1000.0, 0.1)
+	if shown and timing.has("release_usec"):
+		if timing.get("window_with_reaction", false):
+			timing["window_drawn_ms"] = timing.reaction_drawn_ms
+		else:
+			await RenderingServer.frame_post_draw
+			timing["window_drawn_ms"] = snappedf((Time.get_ticks_usec() - int(timing.release_usec)) / 1000.0, 0.1)
+		# How the save window answers input: the frames right after it is on screen.
+		var frames: Array = []
+		for i in 6:
+			var t := Time.get_ticks_usec()
+			await RenderingServer.frame_post_draw
+			frames.append(snappedf((Time.get_ticks_usec() - t) / 1000.0, 0.1))
+		timing["window_frames_ms"] = frames
+		timing.erase("release_usec")
+	ap.report["skip_timing"] = timing
+	ap.note("skip timing: %s" % JSON.stringify(timing))
 	ap.check(shown, "after the intro: «Save settlement» and «Sign in to an existing account» (%.0f ms)" % ap.report.skip_to_save_window_ms)
 	ap.check(named("PlayLater") != null, "a quiet «Later — play as a guest»")
 	await ap.seconds(1.0)
@@ -246,6 +285,70 @@ func first() -> void:
 	ap.check(str(ui.session).is_empty() and flow().vault.active().is_empty() and flow().vault.profiles().is_empty(), "nothing was created by the intro")
 	ap.check(flow().vault.stage() == "choice", "the vault remembers the save window")
 	ap.check(ui.get_viewport().gui_get_focus_owner() == named("SaveSettlement"), "«Save settlement» has the keyboard focus")
+
+var watching_frames := false
+
+## Every frame over 250 ms while the first-launch screen waits (what a click could wait behind), with
+## what the game was loading then (report: long_frames).
+func watch_long_frames() -> void:
+	watching_frames = true
+	var rows: Array = []
+	ap.report["long_frames"] = rows
+	var last := Time.get_ticks_usec()
+	while watching_frames:
+		await RenderingServer.frame_post_draw
+		var now := Time.get_ticks_usec()
+		var ms := (now - last) / 1000.0
+		last = now
+		if ms >= 250.0:
+			rows.append({"t": snappedf(Time.get_ticks_msec() / 1000.0, 0.01), "ms": snappedf(ms, 0.1), "doing": ap.context(),
+				"screen": "loading" if named("IntroLoadingLine") != null else ("intro" if ui.story_flow.intro != null and is_instance_valid(ui.story_flow.intro) else "other")})
+
+## «Skip intro» pressed like a mouse (press, release) with the times a player feels: from the release
+## to the game's handler, to the first frame drawn after it (the visible reaction), and the frames
+## spent getting there (QA 1033 pc7: 88 s from the click to the save window on a computer without a
+## graphics card).
+func timed_skip(control_name: String) -> Dictionary:
+	var control := named(control_name)
+	if control == null:
+		return {}
+	var at: Vector2 = control.get_global_transform_with_canvas() * (control.size * 0.5)
+	await ap.move_to(at)
+	var marks := {}
+	var on_pressed := func(): marks["handler_usec"] = Time.get_ticks_usec()
+	if control is BaseButton:
+		(control as BaseButton).pressed.connect(on_pressed)
+	ap.button_event(MOUSE_BUTTON_LEFT, true)
+	await ap.frames(1)
+	var release := Time.get_ticks_usec()
+	ap.button_event(MOUSE_BUTTON_LEFT, false)
+	var frames := 0
+	var longest := 0.0
+	var last := Time.get_ticks_usec()
+	var deadline := release + 600 * 1000000
+	while not marks.has("handler_usec") and Time.get_ticks_usec() < deadline:
+		await RenderingServer.frame_post_draw
+		frames += 1
+		longest = maxf(longest, (Time.get_ticks_usec() - last) / 1000.0)
+		last = Time.get_ticks_usec()
+	var timing := {"release_usec": release}
+	if not marks.has("handler_usec"):
+		timing["error"] = "the press never reached «%s»" % control_name
+		return timing
+	# The handler runs in the frame's input step; the frame drawn right after it shows the reaction.
+	timing["handler_ms"] = snappedf((int(marks.handler_usec) - release) / 1000.0, 0.1)
+	if frames == 0:
+		# Handled at once (the event went straight in): the reaction is on the next drawn frame.
+		var t := Time.get_ticks_usec()
+		await RenderingServer.frame_post_draw
+		frames = 1
+		longest = (Time.get_ticks_usec() - t) / 1000.0
+		last = Time.get_ticks_usec()
+	timing["reaction_drawn_ms"] = snappedf((last - release) / 1000.0, 0.1)
+	timing["frames_to_reaction"] = frames
+	timing["window_with_reaction"] = named("SaveSettlement") != null
+	timing["longest_frame_ms"] = snappedf(longest, 0.1)
+	return timing
 
 func save() -> void:
 	ap.check(await wait_named("SaveSettlement", 180.0), "the next launch returns to the save window")
@@ -365,7 +468,18 @@ func restart() -> void:
 func fresh_login() -> void:
 	if not await intro_start():
 		return
-	await ap.seconds(3.0)
+	# --autoplay-login-at=<seconds>: when «Played before? Sign in» is pressed (the loading screen, its
+	# change to the intro, the intro); 3 s by default.
+	var login_at := 3.0
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--autoplay-login-at="):
+			login_at = float(arg.trim_prefix("--autoplay-login-at="))
+	var base := Time.get_ticks_msec()
+	note_intro_start(base)
+	await ap.seconds(login_at)
+	ap.report["login_pressed_at_s"] = snappedf((Time.get_ticks_msec() - base) / 1000.0, 0.01)
+	ap.report["login_pressed_on"] = "loading" if named("IntroLoadingLine") != null or ui.forest_game == null or not ui.forest_game.world_ready() \
+		else ("intro" if ui.story_flow.intro != null and is_instance_valid(ui.story_flow.intro) else "other")
 	await ap.click_named("AlreadyPlayed")
 	var code := await send_and_read(email, "login")
 	if code.is_empty():
@@ -380,6 +494,14 @@ func fresh_login() -> void:
 	ap.check(ui.story_flow.intro == null or not is_instance_valid(ui.story_flow.intro), "the intro was skipped")
 	ap.check(flow().vault.profiles().size() == 1 and flow().vault.stage() == "done", "one profile on this computer; no save window next time")
 	await ap.shot("signed-in")
+
+## When the intro begins, in seconds from `base` (report: intro_began_at_s).
+func note_intro_start(base: int) -> void:
+	while is_instance_valid(ui) and not (ui.story_flow.intro != null and is_instance_valid(ui.story_flow.intro)):
+		if flow().login_from_intro:
+			return
+		await ui.get_tree().process_frame
+	ap.report["intro_began_at_s"] = snappedf((Time.get_ticks_msec() - base) / 1000.0, 0.01)
 
 func codes() -> void:
 	if not await intro_start():

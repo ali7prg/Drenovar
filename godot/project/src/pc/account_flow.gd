@@ -46,6 +46,7 @@ var login_from_intro := false   # «Played before? Sign in» pressed during the 
 var email_state := {}           # {email, purpose, session, hint, resend_at}
 var after_choice := Callable()
 var intro_overlay: CanvasLayer
+var intro_controls: CanvasLayer   # «Skip intro» and «Played before? Sign in» (loading and intro)
 
 func _init(host: Node) -> void:
 	ui = host
@@ -134,6 +135,7 @@ static func email_of(entry: Dictionary) -> String:
 # ------------------------------------------------------------------ the intro (local)
 
 func play_first_intro() -> void:
+	show_intro_controls()
 	show_intro_overlay()
 	# The forest of the intro loads first (seconds on a graphics card; minutes on a computer without
 	# one): «Skip intro» and «Played before? Sign in» stay on screen the whole time.
@@ -153,14 +155,37 @@ func play_first_intro() -> void:
 	if intro == null:
 		intro_done(true)
 		return
-	style_skip(intro)
-	var layer: Variant = intro.get("layer")
-	if layer is CanvasLayer:
-		already_played_button(layer)
+	# The intro's own «Skip» gives way to the one that has been on screen since the launch (the same
+	# button through the loading and the intro: a press is never lost between the two).
+	var own_skip: Variant = intro.get("skip_button")
+	if own_skip is Button:
+		(own_skip as Button).visible = false
+		(own_skip as Button).name = "IntroOwnSkip"
 	intro.finished.connect(func(skipped: bool): intro_done(skipped))
 
-## «Skip intro» and «Played before? Sign in» from the first moment: over the loading of the forest,
-## before the intro can start.
+## «Skip intro» and «Played before? Sign in», from the first moment to the end of the intro: one layer
+## above the loading screen and the intro. Up to 1033 pc7 the loading screen and the intro each had
+## their own pair; a press while one replaced the other went to a button that was being freed (QA
+## 1033 pc7: once no email window after «Played before? Sign in»).
+func show_intro_controls() -> void:
+	close_intro_controls()
+	intro_controls = CanvasLayer.new()
+	intro_controls.name = "FirstLaunchControls"
+	intro_controls.layer = 32
+	add_child(intro_controls)
+	var skip := Button.new()
+	skip.name = "SkipIntro"
+	intro_controls.add_child(skip)
+	skip_look(skip)
+	skip.pressed.connect(skip_first_intro)
+	already_played_button(intro_controls)
+
+func close_intro_controls() -> void:
+	if is_instance_valid(intro_controls):
+		intro_controls.queue_free()
+	intro_controls = null
+
+## The loading screen of the intro's forest (opaque; the controls stand above it).
 func show_intro_overlay() -> void:
 	intro_overlay = CanvasLayer.new()
 	intro_overlay.name = "FirstLaunchIntro"
@@ -184,6 +209,7 @@ func show_intro_overlay() -> void:
 	title.offset_bottom = 0
 	shade.add_child(title)
 	var line := Label.new()
+	line.name = "IntroLoadingLine"
 	line.text = Lang.t("Готовим вступление…")
 	line.add_theme_font_override("font", UiKit.LABEL_FONT)
 	line.add_theme_font_size_override("font_size", 20)
@@ -195,25 +221,32 @@ func show_intro_overlay() -> void:
 	line.offset_top = 10
 	line.offset_bottom = 50
 	shade.add_child(line)
-	var skip := Button.new()
-	skip.name = "SkipIntro"
-	shade.add_child(skip)
-	skip_look(skip)
-	skip.pressed.connect(func():
-		close_intro_overlay()
-		intro_done(true))
-	already_played_button(shade)
+	# The screen hides the whole city: its 3D pass stops (main.gd cover_city, as under a full-screen
+	# window). On a computer without a graphics card the city drawn behind this screen took every
+	# frame to seconds (QA 1033 pc7: 4–15 s frames, 88 s from «Skip intro» to the save window, the
+	# forest not loaded after 3 min) and left the forest's worker threads no processor.
+	ui.cover_city(true)
 
-func close_intro_overlay() -> void:
+## `uncover`: the city is drawn again (the intro starts); a window that hides it opens instead after a
+## skip or «Sign in», and decides itself (main.gd open_modal).
+func close_intro_overlay(uncover := true) -> void:
 	if is_instance_valid(intro_overlay):
 		intro_overlay.queue_free()
+		if uncover and not (ui.modal.visible and ui.modal_layout == "full"):
+			ui.cover_city(false)
 	intro_overlay = null
 
-## The intro's own skip, as the same well visible «Skip intro» (top right; Esc too).
-func style_skip(intro: Node) -> void:
-	var skip: Variant = intro.get("skip_button")
-	if skip is Button:
-		skip_look(skip)
+## «Skip intro» (the button or Esc), while the forest loads or during the intro: the save window at once.
+func skip_first_intro() -> void:
+	if not first_launch or login_from_intro or not is_instance_valid(intro_controls):
+		return
+	close_intro_controls()
+	var intro: Node = ui.story_flow.intro
+	if intro != null and is_instance_valid(intro) and bool(intro.get("running")) and intro.has_method("skip"):
+		intro.call("skip")   # its «finished» brings the save window (intro_done)
+		return
+	close_intro_overlay(false)
+	intro_done(true)
 
 func skip_look(skip: Button) -> void:
 	skip.text = Lang.t("Пропустить вступление") + "  ›"
@@ -259,7 +292,8 @@ func already_played() -> void:
 	if not first_launch or login_from_intro:
 		return
 	login_from_intro = true
-	close_intro_overlay()
+	close_intro_controls()
+	close_intro_overlay(false)
 	ui.story_flow.remember_local("intro")
 	var intro: Node = ui.story_flow.intro
 	if intro != null and is_instance_valid(intro) and intro.has_method("skip"):
@@ -269,6 +303,8 @@ func already_played() -> void:
 	show_email("login")
 
 func intro_done(_skipped: bool) -> void:
+	close_intro_controls()
+	close_intro_overlay(false)
 	if not first_launch:
 		return
 	# The intro counts as seen on this computer (story_flow.gd local_seen): a new guest does not get

@@ -24,6 +24,7 @@ var kerb_pieces := 0
 var post_count := 0
 var lantern_count := 0
 var ground_cells := PackedByteArray()
+var ground_heights := ""
 var ground_builds := 0
 var near_segments: Array = []
 var near_lots: Array = []
@@ -47,10 +48,13 @@ func clear(keep_ground := false) -> void:
 	post_count = 0
 	lantern_count = 0
 
-func build(plan: TownPlan, height: Callable) -> void:
-	# The ground mesh only covers painted cells: reused while they are the same
-	# (an upgrade repaints the mask, not the cells).
-	var same_cells := is_instance_valid(ground) and ground_cells == plan.coarse
+## `heights` names the ground the mesh follows (landscape.gd: the building pads' signature).
+func build(plan: TownPlan, height: Callable, heights := "") -> void:
+	# The ground mesh only covers painted cells: reused while they and the ground under them are the
+	# same (an upgrade repaints the mask). An upgrade can also change the building's pad, and with it
+	# the ground under the yard: up to 1033 pc7 the old mesh stayed, up to 0.14 off the ground of a
+	# reload of the same city around the market after its I→II (QA 1033 pc7).
+	var same_cells := is_instance_valid(ground) and ground_cells == plan.coarse and ground_heights == heights
 	clear(same_cells)
 	if material == null:
 		material = ground_material()
@@ -61,6 +65,7 @@ func build(plan: TownPlan, height: Callable) -> void:
 	material.set_shader_parameter("mask", mask_texture)
 	if not same_cells:
 		ground_cells = plan.coarse.duplicate()
+		ground_heights = heights
 		ground = build_ground(plan, height)
 		ground_builds += 1
 		if ground != null:

@@ -23,8 +23,10 @@ const SPEAKER_PORTRAITS := {
 
 static var library_cache: Dictionary = {}   # rig prefix -> AnimationLibrary (retargeted copies)
 static var clips_meta: Dictionary = {}
-static var source_player: AnimationPlayer
-static var source_root: Node
+## The story clips of the library scene, [short name, Animation]. Up to 1033 pc7 the whole instanced
+## scene (rig, skeleton, mesh) was kept here outside the scene tree and was never freed (QA 1033 pc7
+## exit leak: lf_story_clips.glb «still in use»); only its animations are needed.
+static var source_clips: Array = []
 
 ## Registers the painted portrait of each speaker in `ids` on a StoryDialogue.
 static func add_portrait_speakers(dialogue: Node, ids: Array) -> void:
@@ -69,22 +71,26 @@ static func find_rig_prefix(rig: Rig) -> String:
 	return ""
 
 static func build_library(prefix: String) -> AnimationLibrary:
-	if source_player == null:
+	if source_clips.is_empty():
 		var scene: PackedScene = load(CLIPS_PATH)
 		if scene == null:
 			push_warning("StoryCast: story clip library missing")
 			return null
-		source_root = scene.instantiate()
+		var source_root := scene.instantiate()
 		var players := source_root.find_children("*", "AnimationPlayer", true, false)
-		source_player = players[0] if not players.is_empty() else null
-		if source_player == null:
+		if not players.is_empty():
+			var source_player: AnimationPlayer = players[0]
+			for clip_name in source_player.get_animation_list():
+				var short := String(clip_name).get_slice("/", String(clip_name).get_slice_count("/") - 1)
+				if short.begins_with("lf_story_"):
+					source_clips.append([short, source_player.get_animation(clip_name)])
+		source_root.free()
+		if source_clips.is_empty():
 			return null
 	var library := AnimationLibrary.new()
-	for clip_name in source_player.get_animation_list():
-		var short := String(clip_name).get_slice("/", String(clip_name).get_slice_count("/") - 1)
-		if not short.begins_with("lf_story_"):
-			continue
-		var animation: Animation = source_player.get_animation(clip_name).duplicate(true)
+	for entry: Array in source_clips:
+		var short: String = entry[0]
+		var animation: Animation = (entry[1] as Animation).duplicate(true)
 		for track in animation.get_track_count():
 			var path := String(animation.track_get_path(track))
 			if path.begins_with(CLIPS_PREFIX):

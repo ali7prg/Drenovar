@@ -577,6 +577,8 @@ func update_building_pads(jobs: Array, occupied: Dictionary, spots: Dictionary) 
 	var signature := JSON.stringify(pads.map(func(pad): return [pad[0].position.x, pad[0].position.y, pad[0].size.x, pad[0].size.y, snappedf(pad[2], 0.001)]))
 	if signature == pads_signature:
 		return
+	var old_pads := building_pads
+	var old_bounds := pads_bounds
 	pads_signature = signature
 	building_pads = pads
 	pads_bounds = Rect2()
@@ -585,6 +587,86 @@ func update_building_pads(jobs: Array, occupied: Dictionary, spots: Dictionary) 
 		pads_bounds = area if not pads_bounds.has_area() else pads_bounds.merge(area)
 	static_heights.clear()
 	apply_pads_to_ground()
+	relevel_ground_cover(old_pads, old_bounds)
+
+## The pads changed (a building's new level, a construction site): the ground cover and the understory
+## (city_ground_detail) stand on static_height, which follows the pads, so their instances in the old
+## and new pad areas move up or down with the ground under them. Up to 1033 pc7 they kept the height
+## of the pads they were made with until the next full ground rebuild: after the market's I→II, grass
+## clumps beside it stood 0.11 off the ground of a reload of the same city (QA 1033 pc7). Only heights
+## change (no instance is added, removed or moved sideways), so the ground cover is not rebuilt.
+func relevel_ground_cover(old_pads: Array, old_bounds: Rect2) -> void:
+	var area := pads_bounds
+	if old_bounds.has_area():
+		area = old_bounds if not area.has_area() else area.merge(old_bounds)
+	if not area.has_area():
+		return
+	for batch: Dictionary in render_batches:
+		var node: Variant = batch.node
+		if not is_instance_valid(node) or (node as Node).get_parent() != city_ground_detail:
+			continue
+		var offset: Transform3D = batch.get("offset", Transform3D.IDENTITY)
+		# placed = placement * offset: the placement's origin (where the height was sampled) is
+		# placed.origin - placed.basis * (offset.basis⁻¹ * offset.origin).
+		var back := offset.basis.inverse() * offset.origin
+		var clusters: Array[PackedFloat32Array] = batch.clusters
+		var low: PackedVector3Array = batch.low
+		var high: PackedVector3Array = batch.high
+		var origins: PackedVector3Array = batch.origins
+		var moved := false
+		var batch_low := 0.0
+		var batch_high := 0.0
+		for c in clusters.size():
+			if low[c].x > area.end.x or high[c].x < area.position.x or low[c].z > area.end.y or high[c].z < area.position.y:
+				continue
+			var buffer: PackedFloat32Array = clusters[c]
+			var shifted := 0.0
+			var lowest := INF
+			var highest := -INF
+			var changed := false
+			for slot in range(0, buffer.size(), 12):
+				var placed_basis := Basis(Vector3(buffer[slot], buffer[slot + 4], buffer[slot + 8]),
+					Vector3(buffer[slot + 1], buffer[slot + 5], buffer[slot + 9]), Vector3(buffer[slot + 2], buffer[slot + 6], buffer[slot + 10]))
+				var at := Vector3(buffer[slot + 3], buffer[slot + 7], buffer[slot + 11]) - placed_basis * back
+				if not area.has_point(Vector2(at.x, at.z)):
+					continue
+				var raw := raw_city_height(at.x, at.z)
+				var delta := sample_city(at.x, at.z) - padded_height_with(old_pads, at.x, at.z, raw)
+				if absf(delta) < 0.000001:
+					continue
+				buffer[slot + 7] += delta
+				shifted += delta
+				lowest = minf(lowest, delta)
+				highest = maxf(highest, delta)
+				changed = true
+			if not changed:
+				continue
+			clusters[c] = buffer
+			# The culling box and the cell centre follow (a box only grows: it stays conservative).
+			var box_low := low[c]
+			var box_high := high[c]
+			var centre := origins[c]
+			box_low.y += minf(lowest, 0.0)
+			box_high.y += maxf(highest, 0.0)
+			centre.y += shifted / maxf(1.0, buffer.size() / 12.0)
+			low[c] = box_low
+			high[c] = box_high
+			origins[c] = centre
+			batch_low = minf(batch_low, lowest)
+			batch_high = maxf(batch_high, highest)
+			moved = true
+		if moved:
+			var multi: MultiMesh = (node as MultiMeshInstance3D).multimesh
+			var box := multi.custom_aabb
+			box.position.y += batch_low
+			box.size.y += batch_high - batch_low
+			multi.custom_aabb = box
+			batch.low = low
+			batch.high = high
+			batch.origins = origins
+			batch.mask = PackedByteArray()   # uploaded again at the next update_visible_batches
+	if is_instance_valid(camera):
+		camera_dirty = true
 
 ## The level a building stands on: its pad's height when it has one (sample_city at its centre).
 func building_level(x: float, z: float) -> float:
@@ -1009,7 +1091,7 @@ func batch_mesh(parent: Node3D, mesh: Mesh, offset: Transform3D, cells: Dictiona
 	parent.add_child(node)
 	render_batches.append({"node":node, "clusters":clusters, "mask":PackedByteArray(),
 		"origins":origins_by_cell, "low":low_by_cell, "high":high_by_cell,
-		"total":count, "visible":0, "capacity":0, "layer":layer})
+		"total":count, "visible":0, "capacity":0, "layer":layer, "offset":offset})
 
 ## keep_shown (PC, a later update with the world layer): the canopy keeps drawing the current
 ## trees while the new instance buffers fill over the next frames (forest_world.build_city_forest),
@@ -1733,9 +1815,12 @@ func present_city(state: Dictionary, staged := false) -> void:
 	work_sites = plot_positions
 	if staged:
 		await yield_frame()
-	if geometries.get("town_built", "") != geometries.get("town_signature", "") or not is_instance_valid(city_road_mesh):
-		geometries["town_built"] = geometries.get("town_signature", "")
-		town.build(town_plan, static_height)
+	# The yards and streets follow the plan and the ground under them (the pads: an upgrade or a new
+	# construction site can level it anew without a new plan).
+	var town_key: String = str(geometries.get("town_signature", "")) + "|" + pads_signature
+	if geometries.get("town_built", "") != town_key or not is_instance_valid(city_road_mesh):
+		geometries["town_built"] = town_key
+		town.build(town_plan, static_height, pads_signature)
 		city_road_mesh = town.ground
 		town_rebuilds += 1
 	var ground_key := JSON.stringify([exclusions.map(func(r: Rect2): return [r.position.x, r.position.y, r.size.x, r.size.y]),
@@ -1937,9 +2022,10 @@ func add_city_detail(parent: Node3D, path: String, p: Vector3) -> void:
 		mesh.material_override = scenery_material
 
 func sync_parade(army: Dictionary, district: Variant) -> void:
-	# The parade site depends on building markers and standing trees as well as the army.
+	# The parade site depends on building markers and standing trees as well as the army, and the
+	# troops stand on the ground (sample_city): a building pad levelled anew moves them with it.
 	var key := JSON.stringify([army, district, geometries.get("vegetation_signature", ""),
-		place_markers.map(func(marker): return [marker.position.x, marker.position.z])])
+		place_markers.map(func(marker): return [marker.position.x, marker.position.z]), pads_signature])
 	if key == geometries.get("parade_signature", ""):
 		return
 	geometries.parade_signature = key

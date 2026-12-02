@@ -5,7 +5,7 @@ name: Windows check of DRENOVAR 1033 pc8 (the archive's own exe)
 # drenovar-game-test (synthetic realm, QA mailbox; never production): qa/windows-1033/pc8_check.py.
 on:
   push:
-    branches: ['claude/intelligent-ritchie-rumfo0']
+    branches: ['claude/intelligent-ritchie-rumfo0', 'claude/relaxed-goldberg-m3ezfs']
     paths: [qa/windows-1033/pc8.json]
   workflow_dispatch:
 

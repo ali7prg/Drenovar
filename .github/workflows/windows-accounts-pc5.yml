@@ -1,0 +1,53 @@
+name: Windows accounts of DRENOVAR 1033 pc5 (email codes, the archive's own exe)
+
+# The email-code accounts of the delivered pc5 archive, played by its own DRENOVAR.exe and autopilot
+# (--autoplay=accounts) on GitHub's windows-2022 (qa/windows-1033/accounts_pc5.py):
+#   ru, en    the PRODUCTION server with real email (disposable inboxes made by the job; only test
+#             settlements are created): first launch, save with a code, restart, sign-in on a clean
+#             install, wrong / resent / expired codes, an address in use, switching, signing out
+#   upgrade   1032 pc5 → 1033 pc5 on the TEST server (the key moves into DPAPI)
+on:
+  push:
+    branches: ['claude/epic-mayer-dah2rd']
+    paths: [qa/windows-1033/accounts-pc5.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  accounts:
+    runs-on: windows-2022
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [ru, en, upgrade]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /qa/windows-1033/
+            /godot/tools/qa-hosted-forwarder.py
+            /godot/tools/qa_mailtm.py
+            /godot/project/qa_write_session_1032.gd
+      - name: Machine and display
+        run: |
+          Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors
+          Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption,Version
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { Write-Host "Set-DisplayResolution: $_" }
+      - name: Play the scenario
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python qa/windows-1033/accounts_pc5.py ${{ matrix.scenario }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-accounts-pc5-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/accounts
+          retention-days: 14

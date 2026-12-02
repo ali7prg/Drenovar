@@ -45,8 +45,23 @@ def start_forwarder(inboxes):
             time.sleep(1)
     raise SystemExit('the forwarder did not start')
 
+def enable_dumps():
+    """Windows Error Reporting keeps a minidump of a crashed DRENOVAR.exe (the faulting module and
+    address); the game's own crash report goes to each step's console.txt."""
+    dumps = OUT / 'dumps'
+    dumps.mkdir(exist_ok=True)
+    key = r'HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\DRENOVAR.exe'
+    for name, kind, value in [('DumpFolder', 'REG_EXPAND_SZ', str(dumps)), ('DumpType', 'REG_DWORD', '1'), ('DumpCount', 'REG_DWORD', '10')]:
+        r = subprocess.run(['reg', 'add', key, '/v', name, '/t', kind, '/d', value, '/f'], capture_output=True, text=True)
+        log('LocalDumps', name, r.returncode, r.stdout.strip()[:80], r.stderr.strip()[:80])
+
 def main():
     OUT.mkdir(parents=True)
+    if SCENARIO not in REQ.get('scenarios', ['ru', 'en', 'upgrade']):
+        log('scenario not requested this time')
+        (OUT / 'summary.json').write_text(json.dumps({'scenario': SCENARIO, 'skipped': True}))
+        return
+    enable_dumps()
     rows = []
     language = 'en' if SCENARIO == 'en' else 'ru'
     archive, digest = fetch(REQ['archive']['url'], REQ['archive'].get('sha256', ''), 'new.zip')
@@ -96,9 +111,13 @@ def main():
                 '--autoplay-out=' + str(folder), '--autoplay-quit'] + email_args
         started = time.time()
         try:
-            code = subprocess.run(args, env=env, timeout=3600).returncode
+            with open(folder / 'console.txt', 'w', encoding='utf-8', errors='replace') as console:
+                code = subprocess.run(args, env=env, timeout=3600, stdout=console, stderr=subprocess.STDOUT).returncode
         except subprocess.TimeoutExpired:
             code = 'timeout'
+        if code not in (0, 3, 'timeout'):
+            tail = (folder / 'console.txt').read_text('utf-8', errors='replace')[-3000:]
+            log('CRASH console tail:', tail)
         report = {}
         path = folder / 'autoplay-accounts.json'
         if path.exists():

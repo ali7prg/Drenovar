@@ -1,5 +1,5 @@
 {
-  "note": "Email-code accounts of the delivered 1033 pc5 archive with its own DRENOVAR.exe on windows-2022: ru and en against the PRODUCTION server with real email (test settlements only), upgrade from 1032 pc5 against the TEST server.",
+  "note": "Crash hunt on Windows: the en path (first launch → «Later» → a guest plays → save from Menu → Account) on three clean installs of the delivered pc5, with console output and Windows crash dumps; production server, real email.",
   "archive": {
     "url": "https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1033-pc5/DRENOVAR-Windows-x64.zip",
     "sha256": "38c0e9f620e1f418419f0aa8219150e1c5ce49bf667f0cca5316dd870dc16f87"
@@ -11,7 +11,72 @@
   "server": "https://drenovar-game.ali069587.workers.dev",
   "test_server": "https://drenovar-game-test.ali069587.workers.dev",
   "plans": {
-    "ru": [["X", "first"], ["X", "save"], ["X", "restart"], ["Y", "fresh-login"], ["Z", "codes"], ["V", "expired"], ["W", "occupied"], ["W", "switch"], ["W", "logout"]],
-    "en": [["X", "first"], ["X", "later"], ["X", "restart"], ["Y", "fresh-login"]]
-  }
+    "ru": [
+      [
+        "X",
+        "first"
+      ],
+      [
+        "X",
+        "save"
+      ],
+      [
+        "X",
+        "restart"
+      ],
+      [
+        "Y",
+        "fresh-login"
+      ],
+      [
+        "Z",
+        "codes"
+      ],
+      [
+        "V",
+        "expired"
+      ],
+      [
+        "W",
+        "occupied"
+      ],
+      [
+        "W",
+        "switch"
+      ],
+      [
+        "W",
+        "logout"
+      ]
+    ],
+    "en": [
+      [
+        "X",
+        "first"
+      ],
+      [
+        "X",
+        "later"
+      ],
+      [
+        "X2",
+        "first"
+      ],
+      [
+        "X2",
+        "later"
+      ],
+      [
+        "X3",
+        "first"
+      ],
+      [
+        "X3",
+        "later"
+      ]
+    ]
+  },
+  "scenarios": [
+    "en"
+  ]
 }

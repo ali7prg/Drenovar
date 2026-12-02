@@ -4,5 +4,5 @@
   "platforms": [
     "windows"
   ],
-  "note": "Windows build 1033, revision 5: email-code accounts (no Google): the intro at once with «Played before? Sign in», «Save settlement» after it (an email and a one-time 6-digit code), sign-in by code, switch account, sign out."
+  "note": "Windows build 1033, revision 5: email-code accounts (no Google): the intro at once with «Played before? Sign in», «Save settlement» after it or later from Menu → Account (an email and a one-time 6-digit code), sign-in by code, switch account, sign out."
 }

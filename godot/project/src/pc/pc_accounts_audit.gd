@@ -11,6 +11,9 @@ extends RefCounted
 ##                 ID); progress (the lumber camp visited, its task claimed); the email → the code
 ##                 window (the address, «Change address», the resend countdown) → the code → saved; the
 ##                 nickname; the game ID and its progress are written to --autoplay-ids
+##   later         the next launch returns to the save window; «Later — play as a guest» → the guest plays
+##                 (progress: the lumber camp visited, its task claimed) → later Menu → Account → «Save
+##                 settlement» → the email → the code → the same game ID with its progress is saved
 ##   restart       the next launch opens the same game ID with the same progress by itself
 ##   fresh-login   a clean install: «Played before? Sign in» during the intro → the email → a new code →
 ##                 the same game ID and progress (no intro, no save window)
@@ -80,6 +83,8 @@ func run() -> void:
 			await first()
 		"save":
 			await save()
+		"later":
+			await later()
 		"restart":
 			await restart()
 		"fresh-login":
@@ -302,6 +307,49 @@ func save() -> void:
 	ids["saved_nickname"] = nick
 	ap.report["saved_progress"] = ids.saved_progress
 	await ap.shot("saved-settlement")
+
+func later() -> void:
+	ap.check(await wait_named("PlayLater", 180.0), "the next launch returns to the save window with «Later»")
+	await ap.click_named("PlayLater")
+	var playing: bool = await ap.until(func(): return opened() and not flow().vault.active().is_empty(), 120.0)
+	ap.check(playing, "«Later»: the guest is created and the settlement is open (%s)" % ui.player_id)
+	var guest := str(ui.player_id)
+	ids["saved"] = guest
+	ap.check(flow().is_guest(str(ui.session)) and flow().vault.stage() == "done", "a guest, not saved yet; no save window next time")
+	# The guest plays: the lumber camp visited and its task claimed (+45 wood).
+	var visited: bool = await ui.command({"kind": "v6collect"})
+	var claimed: bool = await ui.command({"kind": "starter71", "objectiveId": "wood"})
+	await ap.until(func(): return fingerprint().claimed.has("wood"), 30.0)
+	ap.check(visited and claimed and fingerprint().claimed.has("wood"), "the guest's progress: the lumber camp visited, its task claimed")
+	await ap.seconds(2.0)
+	var before := fingerprint()
+	await ap.shot("guest-playing")
+	await open_account()
+	ap.check(named("AccountSave") != null, "Menu → Account offers «Save settlement» to the guest")
+	await ap.shot("guest-account")
+	await ap.click_named("AccountSave")
+	var code := await send_and_read(email, "later")
+	if code.is_empty():
+		return
+	type_code(code)
+	ap.check(await ap.until(func(): return named("SavedLine") != null, 90.0), "the code saves the guest's settlement")
+	ap.check(str(ui.player_id) == guest and not flow().is_guest(str(ui.session)), "the same game ID, now a saved account (%s)" % ui.player_id)
+	var nick := "QA %s%d" % ["RU" if Lang.language == "ru" else "EN", int(Time.get_unix_time_from_system()) % 100000]
+	if named("NicknameField") != null:
+		(named("NicknameField") as LineEdit).text = nick
+		await ap.click_named("NicknameSave")
+		ap.check(await ap.until(func(): return str(ui.state.get("nickname", "")) == nick and not ui.modal.visible, 60.0), "the nickname is saved (%s)" % nick)
+	await ap.seconds(2.0)
+	var after := fingerprint()
+	before.nickname = after.nickname
+	ap.check(same_progress(after, before), "the guest's progress is kept after saving (buildings, tasks, resources)")
+	ids["saved_progress"] = after
+	ids["saved_nickname"] = nick
+	ap.report["saved_progress"] = after
+	await open_account()
+	ap.check(text_of("AccountSaveLine").contains(email.get_slice("@", 1)) or text_of("AccountSaveLine").contains("@"), "Menu → Account shows the address (%s)" % text_of("AccountSaveLine"))
+	await ap.shot("saved-account")
+	ui.close_modal()
 
 func restart() -> void:
 	var ok: bool = await ap.until(opened, 180.0)

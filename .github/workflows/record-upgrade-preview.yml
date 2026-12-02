@@ -34,25 +34,34 @@ jobs:
           Copy-Item "$($gl.Directory.FullName)/*.dll" -Destination (Split-Path $exe) -Force
           $env:GALLIUM_DRIVER='llvmpipe'
           $env:LP_NUM_THREADS='4'
-          $argsGame=@('--verbose','--windowed','--resolution','1280x720','--rendering-method','gl_compatibility','--rendering-driver','opengl3','--audio-driver','Dummy','--fixed-fps','16','--log-file',"$out/game.log",'-s',"$folder/preview.gd",'--',"$folder","$out")
-          $proc=Start-Process -FilePath $exe -ArgumentList $argsGame -WorkingDirectory (Split-Path $exe) -PassThru -RedirectStandardOutput "$out/stdout.log" -RedirectStandardError "$out/stderr.log"
-          for ($i=0;$i -lt 70;$i++) {
-            if ($proc.WaitForExit(10000)) { break }
-            if ($i % 3 -eq 2) { Write-Host "$((Get-ChildItem $out -Filter 'frame-*.jpg').Count) frames"; Get-Content "$out/game.log" -Tail 1 -ErrorAction SilentlyContinue }
-            if ($i -eq 16 -and !(Test-Path "$out/frame-000.jpg")) { break }
+          $bin=Split-Path $exe
+          $chrome=Get-ChildItem 'C:/Program Files/Google/Chrome','C:/Program Files (x86)/Microsoft/Edge' -Recurse -Filter vk_swiftshader_icd.json -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (!$chrome) {
+            gh release download v34.0.0 --repo electron/electron --pattern 'electron-v34.0.0-win32-x64.zip' --dir $env:RUNNER_TEMP
+            Expand-Archive "$env:RUNNER_TEMP/electron-v34.0.0-win32-x64.zip" "$env:RUNNER_TEMP/electron"
+            $chrome=Get-Item "$env:RUNNER_TEMP/electron/vk_swiftshader_icd.json"
           }
-          if (!$proc.HasExited) {
-            $proc.Refresh()
-            Write-Host "Window title: $($proc.MainWindowTitle)"
-            Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-            $r=[Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp=[Drawing.Bitmap]::new($r.Width,$r.Height)
-            $g=[Drawing.Graphics]::FromImage($bmp)
-            $g.CopyFromScreen($r.Location,[Drawing.Point]::Empty,$r.Size)
-            $bmp.Save("$out/problem.jpg",[Drawing.Imaging.ImageFormat]::Jpeg)
-            $proc.Kill()
+          Get-ChildItem $chrome.Directory.FullName | Where-Object { $_.Name -in 'vulkan-1.dll','vk_swiftshader.dll','vk_swiftshader_icd.json','libEGL.dll','libGLESv2.dll' } | Copy-Item -Destination $bin -Force
+          $icd=Get-ChildItem "$env:RUNNER_TEMP/mesa" -Recurse -Filter '*lvp*.json' | Where-Object { $_.FullName -match '[\\/]x64[\\/]' } | Select-Object -First 1
+          foreach ($mode in @('swift','lavapipe','angle','d3d12')) {
+            if ($mode -eq 'lavapipe' -and !$icd) {continue}
+            $method='mobile'
+            $driver='vulkan'
+            $env:VK_DRIVER_FILES="$bin/vk_swiftshader_icd.json"
+            if ($mode -eq 'lavapipe') {$env:VK_DRIVER_FILES=$icd.FullName}
+            if ($mode -eq 'angle') {$method='gl_compatibility';$driver='opengl3_angle'}
+            if ($mode -eq 'd3d12') {$driver='d3d12'}
+            $env:VK_ICD_FILENAMES=$env:VK_DRIVER_FILES
+            $gameArgs=@('--verbose','--windowed','--resolution','1280x720','--rendering-method',$method,'--rendering-driver',$driver,'--audio-driver','Dummy','--fixed-fps','16','--log-file',"$out/$mode.log",'-s',"$folder/preview.gd",'--',"$folder","$out")
+            $proc=Start-Process -FilePath $exe -ArgumentList $gameArgs -WorkingDirectory $bin -PassThru
+            for ($i=0;$i -lt 90;$i++) {
+              if ($proc.WaitForExit(5000)) {break}
+              if ($i -gt 11 -and !(Test-Path "$out/frame-000.jpg")) {break}
+            }
+            if (!$proc.HasExited) {$proc.Kill();$proc.WaitForExit()}
+            Get-Content "$out/$mode.log" -Tail 12 -ErrorAction SilentlyContinue
+            if (Test-Path "$out/verified.txt") {break}
           }
-          Get-Content "$out/game.log" -Tail 45
           if (!(Test-Path "$out/verified.txt")) {throw 'Mouse or 3D model validation failed'}
           python -m pip install -q imageio-ffmpeg==0.6.0
           $encoder=python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"

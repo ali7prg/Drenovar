@@ -28,8 +28,9 @@ func run() -> void:
 	if Lang.table.size() < 2000 or Lang.ru_table.is_empty() or Lang.patterns.is_empty(): failures.append("language tables missing from the pack")
 	var accounts = game.get("account_flow")
 	if accounts != null:
-		# Build 1033 (PC packs): a fresh install plays the intro first (its loading, then the story);
-		# the account choice follows it. No device key exists and nothing reaches the server before it.
+		# Build 1033 (PC packs): a fresh install plays the intro first (its loading, then the story) with
+		# «Skip intro» and «Played before? Sign in»; the save window follows it. No device key exists and
+		# nothing reaches the server before a choice.
 		var first_deadline := Time.get_ticks_msec() + 60000
 		while not game.launch_done and Time.get_ticks_msec() < first_deadline:
 			await process_frame
@@ -38,6 +39,8 @@ func run() -> void:
 		if not str(game.session).is_empty(): failures.append("a device key exists before the account choice")
 		if root.find_child("FirstLaunchIntro", true, false) == null and game.story_flow.intro == null: failures.append("the intro must open a fresh PC install")
 		if game.api.requests_total != 0: failures.append("the first launch must send nothing before the choice")
+		if root.find_child("AlreadyPlayed", true, false) == null: failures.append("«Played before? Sign in» must be on the first screen")
+		if root.find_child("SignInGoogle", true, false) != null or root.find_child("LinkGoogle", true, false) != null: failures.append("no Google sign-in in the PC build")
 	elif not game.modal.visible or game.modal_title.text != Lang.t("Аккаунт"): failures.append("account entry missing")
 	if not is_instance_valid(game.stage.combat_view): failures.append("combat presentation missing from main game")
 	# Build 1021: data read at run time by the march lanes and the town plan.

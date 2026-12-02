@@ -32,7 +32,7 @@ SERVED = set()
 if os.environ.get('QA_MAILTM_INBOX'):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import qa_mailtm as MAILTM
-    SERVED = {m['id'] for m in MAILTM.messages()}
+    SERVED = {m['id'] for entry in MAILTM.inboxes() for m in MAILTM.messages(entry['address'])}
 
 # QA_GOOGLE_NONCE_FILE=<file>: the game's polls for a Google sign-in (POST /api/auth/google/finish,
 # purpose "login") ask for the nonce in that file instead of the game's own, so a person can choose the
@@ -62,7 +62,9 @@ def auth_line(method, path, status, data):
 
 class Forward(BaseHTTPRequestHandler):
     def real_mail(self):
-        found = MAILTM.newest_after(SERVED, 12.0)
+        from urllib.parse import urlparse, parse_qs
+        address = (parse_qs(urlparse(self.path).query).get('email') or [''])[0]
+        found = MAILTM.newest_after(SERVED, 12.0, address or None)
         if found:
             SERVED.add(found['id'])
             sys.stderr.write('qa mail: %s from %s after the request\n' % (found['subject'].split(':')[0], found['from'].split('@')[-1]))

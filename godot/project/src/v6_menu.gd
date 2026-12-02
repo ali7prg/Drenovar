@@ -536,10 +536,10 @@ func account() -> void:
 	version_line()
 	last_open_usec = Time.get_ticks_usec() - started
 
-## PC builds (1033): the active profile of this computer — its ways in (link Google or email),
-## «Switch account», its names, the archive and another device by code. No ChatGPT sign-in is needed
-## (it stays only as the restore of a 1032 base in the sign-in window). Without an active profile the
-## choice window of the first launch opens.
+## PC builds (1033): the active profile of this computer — the address it is saved with (or «Save
+## settlement»), «Switch account», «Sign out», its names, the archive and another device by code. No
+## ChatGPT sign-in is needed (it stays only as the restore of a 1032 base in the email sign-in window).
+## Without an active profile the start window of the first launch opens.
 func pc_account() -> void:
 	var started := Time.get_ticks_usec()
 	if not ui.connected():

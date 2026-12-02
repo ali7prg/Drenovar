@@ -232,8 +232,6 @@ var story_flow: Node = preload("res://src/story/story_flow.gd").new()
 var account_flow: Node = null
 # A window that must be answered (the account choice): Esc and the close button do not dismiss it.
 var modal_required := false
-# QA through a local forwarder: the server the browser opens for the Google sign-in (--auth-browser=).
-var auth_browser_base := ""
 # The ChatGPT restore of a 1032 base from the sign-in window: the fresh device key import-old binds.
 var chatgpt_restore_session := ""
 # Bumped by every profile switch: an answer sent for an earlier profile is dropped (send_request).
@@ -379,8 +377,6 @@ func _ready() -> void:
 			staging_key = FileAccess.get_file_as_string(arg.trim_prefix("--staging-key-file=")).strip_edges()
 		if arg == "--smoke":
 			smoke = true
-		if arg.begins_with("--auth-browser=https://"):
-			auth_browser_base = arg.trim_prefix("--auth-browser=").trim_suffix("/")
 		if arg.begins_with("--diagnostics="):
 			diagnostics.path = arg.trim_prefix("--diagnostics=")
 	if hosted_override:
@@ -3091,6 +3087,9 @@ func place_modal(layout: String) -> void:
 		"dialog":
 			# Confirmations and the pairing code (stage 4b): a small centred window.
 			offsets = Rect2(-300, -190, 600, 380)
+		"account":
+			# PC accounts (src/pc/account_flow.gd): the email, code and saved windows, everything in view.
+			offsets = Rect2(-360, -292, 720, 584)
 		"strip":
 			# Construction strip (src/build_strip.gd): the whole screen, no panel; the blurred
 			# city (city_backdrop) is the window's background.
@@ -5867,9 +5866,10 @@ func reset_session(reason := "auth_401") -> void:
 		# the choice window opens instead.
 		profile_generation += 1
 		account_flow.vault.data.active = ""
+		account_flow.vault.set_stage("done")
 		account_flow.vault.save()
 		account_flow.first_launch = true
-		account_flow.show_choice.call_deferred(Lang.t("Сервер не принял сохранённый вход. Войдите снова или продолжите гостем."))
+		account_flow.show_choice.call_deferred(Lang.t("Сервер не принял сохранённый вход. Войдите по коду из письма или начните новое поселение."))
 	else:
 		SessionStore.forget()
 	session = ""

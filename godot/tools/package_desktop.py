@@ -40,10 +40,11 @@ Controls
 Settings: Menu > Smoothness on this device: full screen, graphics quality (High / Balanced),
 power saving. The game remembers the window size and the choices.
 
-Account: the first launch plays the intro, then asks how to continue: "Continue on this
-account" (a new settlement; link Google or email later) or "Sign in to an existing account"
-(Google or a one-time code by email). Menu > Account: link Google or email, Switch account.
-Sign-in keys are stored for your Windows user (DPAPI); updating keeps your settlement.
+Account: no email or password at the start. The first launch plays the intro at once;
+"Played before? Sign in" (top left) opens your settlement with a 6-digit code from an email.
+After the intro: "Save settlement" (enter your email, then the code we send: any email provider
+works) or "Sign in to an existing account". Menu > Account: Switch account, Sign out. Sign-in
+keys are stored for your Windows user (DPAPI); updating keeps your settlement.
 """
 
 START = {

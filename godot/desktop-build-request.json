@@ -1,8 +1,8 @@
 {
-  "revision": "4",
+  "revision": "5",
   "publish": true,
   "platforms": [
     "windows"
   ],
-  "note": "Windows build 1033, revision 4: pc3 plus the Google sign-in finishing at once when the browser comes back while a poll is still on its way (it waited for the next poll)."
+  "note": "Windows build 1033, revision 5: email-code accounts (no Google): the intro at once with «Played before? Sign in», «Save settlement» after it (an email and a one-time 6-digit code), sign-in by code, switch account, sign out."
 }

@@ -2089,9 +2089,41 @@ func near_standing_tree(p: Vector2, radius_squared: float) -> bool:
 					return true
 	return false
 
+## The parade's soldiers stand a few dozen pixels tall at the usual city zooms, but each is drawn from a
+## ~11 000-triangle model (×3: depth pre-pass, colour, sun shadow): ~50 soldiers were 750 000 of the
+## frame's 1.18 million primitives at zoom 70 (QA pc8, qa_frame_geometry_pc8.gd). Up to PARADE_FAR_LOD_PX
+## tall on the screen, the models' own coarser mesh LODs (imported with them) draw the same picture:
+## frames compared pixel for pixel at 1080p — zoom 50, 60, 70, 110 — differ in 0 pixels, with 30 %
+## fewer primitives (qa_parade_lod_pc8.gd). Larger on the screen (a closer zoom, a bigger window),
+## the full model as before.
+const PARADE_FAR_LOD_BIAS := 0.1
+const PARADE_FAR_LOD_PX := 30.0
+const PARADE_SOLDIER_SCREEN_M := 1.42   # 1.8 m tall, seen from the city camera's 38° elevation
+var parade_lod_bias := 1.0
+
+func parade_lod_wanted() -> float:
+	if map_name != "city" or not is_instance_valid(camera) or camera.projection != Camera3D.PROJECTION_ORTHOGONAL:
+		return 1.0
+	# The window's own pixels (the 3D is drawn at the window's size; the canvas is the 1366-wide layout).
+	var window_px := float(DisplayServer.window_get_size().y)
+	if window_px <= 0.0 and get_viewport() != null:
+		window_px = get_viewport().get_visible_rect().size.y * get_viewport().get_final_transform().get_scale().y
+	var soldier_px := PARADE_SOLDIER_SCREEN_M * window_px / maxf(1.0, camera.size)
+	return PARADE_FAR_LOD_BIAS if soldier_px <= PARADE_FAR_LOD_PX else 1.0
+
+func apply_parade_lod(actor: Node, bias: float) -> void:
+	for node in actor.find_children("*", "GeometryInstance3D", true, false):
+		(node as GeometryInstance3D).lod_bias = bias
+
 func present_parade() -> void:
 	if parade_slots.is_empty():
 		return
+	var lod := parade_lod_wanted()
+	if lod != parade_lod_bias:
+		parade_lod_bias = lod
+		for child in parade.get_children():
+			if str(child.name).begins_with("rank"):
+				apply_parade_lod(child, lod)
 	var made := 0
 	for i in range(parade_slots.size()):
 		var slot := parade_slots[i]
@@ -2103,6 +2135,8 @@ func present_parade() -> void:
 		elif visible_rank and made < 4 and data.unitModels.has(slot.id):
 			var actor := add_warrior(parade, data.unitModels[slot.id].field, Transform3D(Basis.IDENTITY, slot.position))
 			actor.name = "rank" + str(i)
+			if parade_lod_bias != 1.0:
+				apply_parade_lod(actor, parade_lod_bias)
 			play_animation(actor, "Idle", "", -1.0, fposmod(float(i) * 0.381966, 1.0))
 			made += 1
 

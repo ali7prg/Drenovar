@@ -1,0 +1,53 @@
+name: Windows check of DRENOVAR 1033 pc8 (the archive's own exe)
+
+# The published pc8 archive against pc7 with each archive's own DRENOVAR.exe and autopilot on
+# GitHub's windows-2022 (no graphics card: Microsoft Basic Render Driver), against the TEST server
+# drenovar-game-test (synthetic realm, QA mailbox; never production): qa/windows-1033/pc8_check.py.
+on:
+  push:
+    branches: ['claude/intelligent-ritchie-rumfo0']
+    paths: [qa/windows-1033/pc8.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-2022
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [skip, exit, accounts, gpu]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /qa/windows-1033/
+      - name: Machine and display
+        run: |
+          Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors
+          Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { Write-Host "Set-DisplayResolution: $_" }
+      - name: Play the scenario
+        shell: python
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          import json, runpy, sys
+          request = json.load(open('qa/windows-1033/pc8.json', encoding='utf-8'))
+          if '${{ matrix.scenario }}' not in request.get('scenarios', []):
+              print('scenario not requested this time'); raise SystemExit(0)
+          sys.argv = ['pc8_check.py', '${{ matrix.scenario }}']
+          runpy.run_path('qa/windows-1033/pc8_check.py', run_name='__main__')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-pc8-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/pc8
+          retention-days: 14

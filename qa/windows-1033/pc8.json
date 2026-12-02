@@ -1,0 +1,10 @@
+{
+  "note": "Windows check of 1033 pc8 (the published archive) against pc7 on windows-2022, against the TEST server drenovar-game-test (QA mailbox); scenarios: skip, exit, accounts, gpu (qa/windows-1033/pc8_check.py).",
+  "new": "desktop-v0.6.0-b1033-pc8",
+  "old": "desktop-v0.6.0-b1033-pc7",
+  "server": "https://drenovar-game-test.ali069587.workers.dev",
+  "skip_at": 20,
+  "login_at": [1, 6, 20],
+  "gpu_views": "city-70",
+  "scenarios": ["skip", "exit", "accounts", "gpu"]
+}

@@ -11,7 +11,7 @@ name: DRENOVAR PC builds (Windows, macOS, Linux)
 # archives become the assets of the pre-release desktop-v<version>-b<build>-pc<revision>.
 on:
   push:
-    branches: ['claude/drenovar-windows-x64-build-*', 'claude/drenovar-pc-*', 'claude/epic-mayer-dah2rd', 'claude/intelligent-ritchie-rumfo0']
+    branches: ['claude/drenovar-windows-x64-build-*', 'claude/drenovar-pc-*', 'claude/epic-mayer-dah2rd', 'claude/intelligent-ritchie-rumfo0', 'claude/relaxed-goldberg-m3ezfs']
     paths: [godot/desktop-build-request.json]
   workflow_dispatch:
     inputs:

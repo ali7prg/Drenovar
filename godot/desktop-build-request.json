@@ -1,9 +1,9 @@
 {
-  "revision": "9",
+  "revision": "1",
   "publish": true,
   "platforms": [
     "windows"
   ],
-  "note": "Windows build 1033, revision 9: pc8 plus the parade's soldiers drawn with their own coarser mesh LOD when 30 px tall or less (pixel-identical frames, 30 % fewer primitives in the settlement at zoom 70); graphics unchanged.",
-  "qa": "godot/runtime-audit-1033/QA-PC7-FIXES-RU.md"
+  "note": "Windows build 1034, revision 1: graphics «Auto» by default (balanced start, steps down to light on stutter), frames near 60 on the screen's beat, a four-way graphics choice; the quest medallion and window on the settlement screen with Claim (45 quests up to Town Hall V with the server's quests-1034); moving a building with the mouse instead of the plot list; minimise and exit buttons.",
+  "qa": "godot/runtime-audit-1034/QA-1034-RU.md"
 }

@@ -42,6 +42,9 @@ def ps(script, timeout=120):
     return subprocess.run(['powershell', '-NoProfile', '-Command', script], capture_output=True, text=True, timeout=timeout)
 
 def screenshot(name):
+    # The browser the game opened (nobody signs in on this machine) would cover the game's window.
+    subprocess.run(['taskkill', '/IM', 'msedge.exe', '/F'], capture_output=True)
+    time.sleep(20)
     path = OUT / name
     ps("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
        "$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); "

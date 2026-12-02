@@ -349,40 +349,76 @@ func account_status() -> String:
 			return label.text
 	return ""
 
+## The texts of the open window (its labels), for the report.
+func modal_texts() -> String:
+	var lines := PackedStringArray()
+	if ui.modal.visible:
+		for label: Node in ui.modal_body.find_children("*", "Label", true, false):
+			if (label as Label).visible and not (label as Label).text.is_empty():
+				lines.append((label as Label).text)
+	return " | ".join(lines)
+
+func google_linked() -> bool:
+	var methods: Array = flow().vault.profile(str(ui.session)).get("methods", [])
+	return methods.any(func(m): return m is Dictionary and m.get("kind", "") == "google")
+
+## A profile open on this computer: Menu → Account → «Link Google» (link mode); a fresh install on the
+## choice window: «Sign in to an existing account» → «Sign in with Google» (sign-in mode).
 func google_phone() -> void:
 	var nonce := FileAccess.get_file_as_string(google_nonce_file).strip_edges() if not google_nonce_file.is_empty() else ""
 	if not ap.check(nonce.length() == 64, "the nonce of the link made beforehand (--autoplay-google-nonce)"):
 		return
-	if not await to_sign_in():
+	var linking: bool = not flow().vault.active().is_empty()
+	var profile_id := ""
+	if linking:
+		var ready: bool = await ap.until(func(): return not str(ui.player_id).is_empty() and str(ui.player_id) != "first-launch" and not ui.restoring_session, 180.0)
+		profile_id = str(ui.player_id)
+		ap.check(ready, "the test profile opens (%s)" % profile_id)
+		ap.check(not google_linked(), "Google is not linked to it yet")
+	elif not await to_sign_in():
 		return
+	ap.report["google_mode"] = "link" if linking else "sign-in"
 	var timed_out := Lang.t("Время входа через Google истекло. Начните заново.")
 	var deadline := Time.get_ticks_msec() + int(google_minutes * 60000.0)
 	var rounds := 0
 	var outcome := ""
 	while Time.get_ticks_msec() < deadline:
-		if named("SignInGoogle") == null and named("SignInExisting") != null:
-			await ap.click_named("SignInExisting")
-			await wait_named("SignInGoogle", 10.0)
-		await ap.click_named("SignInGoogle")
+		if linking:
+			await open_account()
+			if not await ap.click_named("AccountLinkGoogle"):
+				ap.check(false, "«Link Google» in Menu → Account")
+				return
+		else:
+			if named("SignInGoogle") == null and named("SignInExisting") != null:
+				await ap.click_named("SignInExisting")
+				await wait_named("SignInGoogle", 10.0)
+			await ap.click_named("SignInGoogle")
 		if not await wait_named("GoogleWaiting", 15.0):
 			ap.check(false, "the game waits for the browser")
 			return
 		flow().google_nonce = nonce   # the link on the phone; the game's polls ask for it
 		rounds += 1
-		print("AUTOPLAY_NOTE google-phone: waiting (round %d)" % rounds)
+		print("AUTOPLAY_NOTE google-phone: waiting (%s, round %d)" % [ap.report.google_mode, rounds])
 		if rounds == 1:
 			await ap.shot("google-waiting")
 		await ap.until(func(): return named("GoogleWaiting") == null, flow().GOOGLE_WAIT_SECONDS + 30.0)
 		await ap.seconds(1.5)
 		outcome = account_status()
-		var opened: bool = not str(ui.player_id).is_empty() and str(ui.player_id) != "first-launch" and not ui.modal.visible
-		if opened or outcome != timed_out:
+		if outcome.is_empty():
+			outcome = modal_texts()
+		var opened: bool = not linking and not str(ui.player_id).is_empty() and str(ui.player_id) != "first-launch" and not ui.modal.visible
+		if opened or (linking and google_linked()) or account_status() != timed_out:
 			break
-	var opened_profile: bool = not str(ui.player_id).is_empty() and str(ui.player_id) != "first-launch" and not ui.modal.visible
+	var opened_profile: bool = not linking and not str(ui.player_id).is_empty() and str(ui.player_id) != "first-launch" and not ui.modal.visible
 	ap.report["google_outcome"] = outcome
-	ap.report["google_profile"] = str(ui.player_id) if opened_profile else ""
-	print("AUTOPLAY_NOTE google-phone outcome: %s | profile: %s" % [outcome, ap.report.google_profile])
+	ap.report["google_profile"] = str(ui.player_id) if opened_profile or linking else ""
+	ap.report["google_linked"] = linking and google_linked()
+	print("AUTOPLAY_NOTE google-phone outcome: %s | profile: %s | linked: %s" % [outcome, ap.report.google_profile, ap.report.google_linked])
 	await ap.shot("google-result")
+	if linking:
+		ap.check(google_linked(), "Google is linked to the test profile (%s)" % profile_id)
+		ap.check(str(ui.player_id) == profile_id, "the same game ID after linking")
+		return
 	ap.check(opened_profile or (not outcome.is_empty() and outcome != timed_out), "the game got Google's answer through the server")
 	if not opened_profile:
 		ap.check(flow().vault.profiles().is_empty() and str(ui.session).is_empty(), "nothing was created on this computer")

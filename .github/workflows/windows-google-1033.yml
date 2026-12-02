@@ -1,0 +1,59 @@
+name: Windows Google sign-in of DRENOVAR 1033 (the archive's own exe, production server)
+
+# A real «Войти через Google» in the delivered DRENOVAR.exe (1033 pc4) on GitHub's windows-2022,
+# against the PRODUCTION server, with a person choosing the Google account on a phone through the link
+# this job publishes as the artifact "google-link" once the game waits (qa/windows-1033/google_driver.py).
+# The local forwarder refuses guest creation and email codes, so nothing can be created by this job;
+# the profile that opens must be the test profile named in google.json (never the owner's).
+on:
+  push:
+    branches: ['claude/epic-mayer-dah2rd']
+    paths: [qa/windows-1033/google.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  google:
+    runs-on: windows-2022
+    timeout-minutes: 340
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /qa/windows-1033/
+            /godot/tools/qa-hosted-forwarder.py
+      - name: Machine and display
+        run: |
+          Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors
+          Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption,Version
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { Write-Host "Set-DisplayResolution: $_" }
+          python -m pip install --quiet pywinauto==0.6.9
+      - name: Clean install → «Войти через Google» (the game waits)
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python qa/windows-1033/google_driver.py prepare
+      - name: Publish the sign-in link
+        uses: actions/upload-artifact@v4
+        with:
+          name: google-link
+          path: |
+            ${{ runner.temp }}/google/link.txt
+            ${{ runner.temp }}/google/waiting.png
+          retention-days: 7
+      - name: Wait for the sign-in, check the opened profile and the restart
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python qa/windows-1033/google_driver.py finish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-google
+          path: ${{ runner.temp }}/google
+          retention-days: 14

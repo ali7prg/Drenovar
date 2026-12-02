@@ -4,5 +4,6 @@
   "platforms": [
     "windows"
   ],
-  "note": "Windows build 1033, revision 9: pc8 plus the parade's soldiers drawn with their own coarser mesh LOD when 30 px tall or less (pixel-identical frames, 30 % fewer primitives in the settlement at zoom 70); graphics unchanged."
+  "note": "Windows build 1033, revision 9: pc8 plus the parade's soldiers drawn with their own coarser mesh LOD when 30 px tall or less (pixel-identical frames, 30 % fewer primitives in the settlement at zoom 70); graphics unchanged.",
+  "qa": "godot/runtime-audit-1033/QA-PC7-FIXES-RU.md"
 }

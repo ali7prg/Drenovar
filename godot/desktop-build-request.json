@@ -1,8 +1,8 @@
 {
-  "revision": "7",
+  "revision": "8",
   "publish": true,
   "platforms": [
     "windows"
   ],
-  "note": "Windows build 1033, revision 7: email-code accounts (no Google) with the vault saves serialized (one writer and one DPAPI child at a time): pc5/pc6 crashed on Windows when two saves overlapped."
+  "note": "Windows build 1033, revision 8: pc7 QA fixes (skip intro without drawing the hidden city, one layer for «Skip intro»/«Played before? Sign in», ground and grass follow building pads after upgrades, windows freed at exit) and the --autoplay=gpu measurement route; graphics unchanged."
 }

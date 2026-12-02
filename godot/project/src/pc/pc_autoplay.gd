@@ -12,6 +12,7 @@ extends Node
 ##   live     the production server without an account: launch, account screen, camera, windows
 ##   tour     no server: launch, demo settlement, camera and windows only
 ##   accounts the windows of accounts-v1 (1033), one --autoplay-step per launch: src/pc/pc_accounts_audit.gd
+##   gpu      what each graphics setting costs this graphics card (settlement, world map): src/pc/pc_gpu_audit.gd
 ##   buttons  test realm: every window from the HUD, the buildings and the world map, every button
 ##            in it clicked with the mouse (reach, press, answer time, server time, layout); see
 ##            src/pc/pc_button_audit.gd
@@ -23,6 +24,7 @@ extends Node
 const Lang = preload("res://src/i18n/loc.gd")
 const ButtonAudit = preload("res://src/pc/pc_button_audit.gd")
 const AccountsAudit = preload("res://src/pc/pc_accounts_audit.gd")
+const GpuAudit = preload("res://src/pc/pc_gpu_audit.gd")
 
 var ui: Node
 var route := "full"
@@ -511,6 +513,8 @@ func run() -> void:
 			await ButtonAudit.new(self).run()
 		"accounts":
 			await AccountsAudit.new(self).run()
+		"gpu":
+			await GpuAudit.new(self).run()
 		"live", "tour":
 			# A new device on the production server opens on the account window, which holds the
 			# camera (keys and wheel act on the map only with no window open): read it, close it.

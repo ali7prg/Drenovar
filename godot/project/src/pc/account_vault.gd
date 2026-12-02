@@ -33,6 +33,11 @@ var changed := false
 var _mutex := Mutex.new()
 var _save_thread: Thread = null
 var _save_again := false
+var _saving := false
+var _last_save_ok := true
+## Child processes (DPAPI through PowerShell) one at a time: their input travels in a process-wide
+## environment variable.
+static var _child_mutex := Mutex.new()
 
 static func windows() -> bool:
 	return OS.get_name() == "Windows"
@@ -160,24 +165,31 @@ func recover_set_aside() -> void:
 # ------------------------------------------------------------------ save (sealed, atomic)
 
 ## Writes the record on a worker thread; `await vault.save()` returns once it is on disk.
+## One write at a time: a save asked for while another runs waits for it, and the running one writes
+## once more with the latest record (two writers at once raced on Windows: two DPAPI children, one
+## process-wide variable, one temporary file — build 1033 pc5 crashed there).
 func save() -> bool:
 	changed = false
-	var snapshot := JSON.stringify(data)
-	if _save_thread != null and _save_thread.is_alive():
+	if _saving:
 		_save_again = true
-		while _save_thread.is_alive():
+		while _saving:
 			await Engine.get_main_loop().process_frame
-	if _save_thread != null:
-		_save_thread.wait_to_finish()
-	_save_thread = Thread.new()
-	_save_thread.start(_write.bind(snapshot))
-	while _save_thread.is_alive():
-		await Engine.get_main_loop().process_frame
-	var ok: bool = _save_thread.wait_to_finish()
-	_save_thread = null
-	if _save_again:
+		return _last_save_ok
+	_saving = true
+	var ok := false
+	while true:
 		_save_again = false
-		return await save()
+		var thread := Thread.new()
+		_save_thread = thread
+		thread.start(_write.bind(JSON.stringify(data)))
+		while thread.is_alive():
+			await Engine.get_main_loop().process_frame
+		ok = thread.wait_to_finish()
+		_save_thread = null
+		if not _save_again:
+			break
+	_last_save_ok = ok
+	_saving = false
 	return ok
 
 ## The game is closing: a save still running finishes first (a thread must not outlive the game).
@@ -252,6 +264,12 @@ static func dpapi(protect: bool, base64: String) -> String:
 ## Runs `path` with `input` in its environment (DRENOVAR_VAULT_IN), reads its standard output without
 ## blocking and returns the last non-empty line; "" on a non-zero exit or after CHILD_TIMEOUT_MS.
 static func run_with_input(path: String, arguments: PackedStringArray, input: String) -> String:
+	_child_mutex.lock()
+	var answer := _run_with_input(path, arguments, input)
+	_child_mutex.unlock()
+	return answer
+
+static func _run_with_input(path: String, arguments: PackedStringArray, input: String) -> String:
 	OS.set_environment("DRENOVAR_VAULT_IN", input)
 	var pipe := OS.execute_with_pipe(path, arguments, false)
 	OS.unset_environment("DRENOVAR_VAULT_IN")

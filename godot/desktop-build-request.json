@@ -1,8 +1,8 @@
 {
-  "revision": "6",
+  "revision": "7",
   "publish": true,
   "platforms": [
     "windows"
   ],
-  "note": "Windows build 1033, revision 6: the game of pc5 (email-code accounts, no Google; same source) with its release notes describing it."
+  "note": "Windows build 1033, revision 7: email-code accounts (no Google) with the vault saves serialized (one writer and one DPAPI child at a time): pc5/pc6 crashed on Windows when two saves overlapped."
 }

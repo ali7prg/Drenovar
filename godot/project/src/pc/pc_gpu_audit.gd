@@ -97,7 +97,8 @@ func restore() -> void:
 	if light != null:
 		light.shadow_enabled = true
 	var view: Viewport = ui.get_viewport()
-	view.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	# The player's level decides the upscaler again («light» on a graphics card: FSR 1).
+	view.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if PcGraphics.level == "light" and not PcGraphics.cpu_drawn else Viewport.SCALING_3D_MODE_BILINEAR
 	ui.apply_frame_pacing()
 
 func sun() -> DirectionalLight3D:

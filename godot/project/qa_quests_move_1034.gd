@@ -178,6 +178,14 @@ func run() -> void:
 		check(is_instance_valid(game.stage.placement_ghost) and game.stage.placement_ghost.visible, "the ghost is drawn")
 		await shot("move_snap")
 		build.tap_city(screen)
+		if game.pc_profile == null:
+			# A touch screen: the tap puts the ghost on the plot and the floating confirm offers «Move here».
+			await frames(4)
+			var place = build.place
+			check(str(build.placing.get("plot", "")) == str(target.id) and place.bubble.visible, "a tap on a plot opens «Move here» (touch)")
+			check(not place.go.disabled and place.go.text == Lang.t("Переместить сюда"), "«Move here» is ready")
+			await shot("move_touch_offer")
+			place.go.emit_signal("pressed")
 		await wait_until(func(): return str(game.v6_panels.building("B09").get("plot", "")) == str(target.id), 15.0)
 		check(str(game.v6_panels.building("B09").get("plot", "")) == str(target.id),
 			"a click on the glowing plot moves the farm (%s → %s)" % [from_plot, game.v6_panels.building("B09").get("plot", "")])

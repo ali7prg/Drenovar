@@ -27,9 +27,31 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
           Expand-Archive "$env:RUNNER_TEMP/DRENOVAR-Windows-x64.zip" "$env:RUNNER_TEMP/build"
           $exe=(Get-ChildItem "$env:RUNNER_TEMP/build" -Filter DRENOVAR.exe -Recurse | Select-Object -First 1).FullName
-          $argsGame=@('--windowed','--resolution','1280x720','--rendering-method','mobile','--rendering-driver','d3d12','--audio-driver','Dummy','--fixed-fps','16','--log-file',"$out/game.log",'-s',"$folder/preview.gd",'--',"$folder","$out")
-          $proc=Start-Process -FilePath $exe -ArgumentList $argsGame -PassThru
-          if (-not $proc.WaitForExit(850000)) { $proc.Kill(); throw 'Game capture timed out' }
+          gh release download 26.3.1 --repo pal1000/mesa-dist-win --pattern 'mesa3d-26.3.1-release-msvc.7z' --dir $env:RUNNER_TEMP
+          & 7z x "$env:RUNNER_TEMP/mesa3d-26.3.1-release-msvc.7z" "-o$env:RUNNER_TEMP/mesa" -y | Out-Null
+          $gl=Get-ChildItem "$env:RUNNER_TEMP/mesa" -Recurse -Filter opengl32.dll | Where-Object { $_.FullName -match '[\\/]x64[\\/]' } | Select-Object -First 1
+          if (!$gl) { throw 'No x64 OpenGL renderer' }
+          Copy-Item "$($gl.Directory.FullName)/*.dll" -Destination (Split-Path $exe) -Force
+          $env:GALLIUM_DRIVER='llvmpipe'
+          $env:LP_NUM_THREADS='4'
+          $argsGame=@('--verbose','--windowed','--resolution','1280x720','--rendering-method','gl_compatibility','--rendering-driver','opengl3','--audio-driver','Dummy','--fixed-fps','16','--log-file',"$out/game.log",'-s',"$folder/preview.gd",'--',"$folder","$out")
+          $proc=Start-Process -FilePath $exe -ArgumentList $argsGame -WorkingDirectory (Split-Path $exe) -PassThru -RedirectStandardOutput "$out/stdout.log" -RedirectStandardError "$out/stderr.log"
+          for ($i=0;$i -lt 70;$i++) {
+            if ($proc.WaitForExit(10000)) { break }
+            if ($i % 3 -eq 2) { Write-Host "$((Get-ChildItem $out -Filter 'frame-*.jpg').Count) frames"; Get-Content "$out/game.log" -Tail 1 -ErrorAction SilentlyContinue }
+            if ($i -eq 16 -and !(Test-Path "$out/frame-000.jpg")) { break }
+          }
+          if (!$proc.HasExited) {
+            $proc.Refresh()
+            Write-Host "Window title: $($proc.MainWindowTitle)"
+            Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+            $r=[Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp=[Drawing.Bitmap]::new($r.Width,$r.Height)
+            $g=[Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($r.Location,[Drawing.Point]::Empty,$r.Size)
+            $bmp.Save("$out/problem.jpg",[Drawing.Imaging.ImageFormat]::Jpeg)
+            $proc.Kill()
+          }
           Get-Content "$out/game.log" -Tail 45
           if (!(Test-Path "$out/verified.txt")) {throw 'Mouse or 3D model validation failed'}
           python -m pip install -q imageio-ffmpeg==0.6.0
@@ -44,5 +66,6 @@ jobs:
             ${{ runner.temp }}/upgrade-capture/*.mp4
             ${{ runner.temp }}/upgrade-capture/*.txt
             ${{ runner.temp }}/upgrade-capture/*.log
+            ${{ runner.temp }}/upgrade-capture/frame-*.jpg
             ${{ runner.temp }}/upgrade-capture/problem.jpg
           retention-days: 7

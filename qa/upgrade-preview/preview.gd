@@ -40,12 +40,15 @@ func run():
 	ui.state.v6=fixture.v6;ui.state.economy_version=fixture.catalogue.economy_version
 	ui.v6_panels.catalogue=fixture.catalogue
 	ui.add_child(ui.hud);ui.build_ui()
+	root.msaa_3d=Viewport.MSAA_DISABLED
+	root.screen_space_aa=Viewport.SCREEN_SPACE_AA_DISABLED
 	await ui.v6_panels.inspect("B01")
 	var stage=ui.modal_hero.get_node_or_null("BuildingStage")
 	if not is_instance_valid(stage):
 		printerr("No native upgrade stage");quit(2);return
 	for n in 180:
 		await process_frame
+		if stage.viewport:stage.viewport.msaa_3d=Viewport.MSAA_DISABLED
 		if stage.models_placed>=2 and n>12:break
 	if stage.models_placed!=2:
 		root.get_texture().get_image().save_jpg(out.path_join("problem.jpg"));printerr("Missing models ",stage.models_placed," path ",stage.paths," vis ",stage.is_visible_in_tree()," proc ",stage.is_processing()," size ",stage.size," lv ",stage.levels," modal ",ui.modal.visible," hud ",ui.hud.visible);quit(3);return

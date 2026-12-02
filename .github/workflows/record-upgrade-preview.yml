@@ -1,0 +1,48 @@
+name: Record Windows building upgrade preview
+on:
+  push:
+    branches: [codex/windows-upgrade-preview-1033]
+    paths: ['qa/upgrade-preview/**', '.github/workflows/record-upgrade-preview.yml']
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: windows-2022
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: qa/upgrade-preview
+          persist-credentials: false
+      - name: Open the released Windows game and record the upgrade window
+        shell: pwsh
+        env:
+          DRENOVAR_LANGUAGE: en
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $folder=(Resolve-Path 'qa/upgrade-preview').Path
+          $out=New-Item -Type Directory -Path "$env:RUNNER_TEMP/upgrade-capture"
+          gh release download desktop-v0.6.0-b1033-pc7 --repo ali7prg/Drenovar --pattern 'DRENOVAR-Windows-x64.zip' --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          Expand-Archive "$env:RUNNER_TEMP/DRENOVAR-Windows-x64.zip" "$env:RUNNER_TEMP/build"
+          $exe=(Get-ChildItem "$env:RUNNER_TEMP/build" -Filter DRENOVAR.exe -Recurse | Select-Object -First 1).FullName
+          $argsGame=@('--windowed','--resolution','1280x720','--rendering-method','mobile','--rendering-driver','d3d12','--audio-driver','Dummy','--fixed-fps','16','--log-file',"$out/game.log",'-s',"$folder/preview.gd",'--',"$folder","$out")
+          $proc=Start-Process -FilePath $exe -ArgumentList $argsGame -PassThru
+          if (-not $proc.WaitForExit(850000)) { $proc.Kill(); throw 'Game capture timed out' }
+          Get-Content "$out/game.log" -Tail 45
+          if (!(Test-Path "$out/verified.txt")) {throw 'Mouse or 3D model validation failed'}
+          python -m pip install -q imageio-ffmpeg==0.6.0
+          $encoder=python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+          & $encoder -v error -y -framerate 16 -i "$out/frame-%03d.jpg" -vf 'scale=1280:720:flags=lanczos:out_range=tv,format=yuv420p' -c:v libx264 -preset medium -crf 17 -color_range tv -movflags +faststart "$out/DRENOVAR-Windows-Upgrade.mp4"
+          if ($LASTEXITCODE -ne 0) { throw 'Encode failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drenovar-windows-upgrade
+          path: |
+            ${{ runner.temp }}/upgrade-capture/*.mp4
+            ${{ runner.temp }}/upgrade-capture/*.txt
+            ${{ runner.temp }}/upgrade-capture/*.log
+            ${{ runner.temp }}/upgrade-capture/problem.jpg
+          retention-days: 7

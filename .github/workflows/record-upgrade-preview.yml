@@ -27,22 +27,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
           Expand-Archive "$env:RUNNER_TEMP/DRENOVAR-Windows-x64.zip" "$env:RUNNER_TEMP/build"
           $exe=(Get-ChildItem "$env:RUNNER_TEMP/build" -Filter DRENOVAR.exe -Recurse | Select-Object -First 1).FullName
-          gh release download 4.6.3-stable --repo godotengine/godot --pattern 'Godot_v4.6.3-stable_win64.exe.zip' --dir $env:RUNNER_TEMP
-          Expand-Archive "$env:RUNNER_TEMP/Godot_v4.6.3-stable_win64.exe.zip" "$env:RUNNER_TEMP/engine"
-          $engine=(Get-ChildItem "$env:RUNNER_TEMP/engine" -Filter 'Godot_v4.6.3-stable_win64.exe').FullName
           $bin=Split-Path $exe
-          foreach ($program in @($exe,$engine)) {
-            $gameArgs=@('--audio-driver','Dummy','--verbose','--windowed','--resolution','1280x720','--fixed-fps','16','--log-file',"$out/game.log",'-s',"$folder/preview.gd",'--',"$folder","$out")
-            if ($program -eq $engine) {$gameArgs=@('--main-pack',"$bin/DRENOVAR.pck")+$gameArgs}
-            $proc=Start-Process -FilePath $program -ArgumentList $gameArgs -WorkingDirectory $bin -PassThru
-            for ($i=0;$i -lt 120;$i++){
-              if ($proc.WaitForExit(5000)){break}
-              if ($i -gt 20 -and !(Test-Path "$out/frame-000.jpg")){break}
-            }
-            if (!$proc.HasExited){$proc.Kill();$proc.WaitForExit()}
-            Get-Content "$out/game.log" -Tail 20
-            if (Test-Path "$out/verified.txt"){Add-Content "$out/verified.txt" (Split-Path $program -Leaf);break}
+          $dir=$folder.Replace('\','/')
+          $script=(Get-Content -Raw "$folder/preview.gd").Replace('extends SceneTree','extends Node').Replace('func _initialize():','func _ready():').Replace('root.', 'get_tree().root.').Replace('await process_frame','await get_tree().process_frame').Replace('quit(', 'get_tree().quit(')
+          Set-Content "$folder/native.gd" $script -Encoding utf8NoBOM
+          $scene="[gd_scene load_steps=2 format=3]`n[ext_resource type=`"Script`" path=`"$dir/native.gd`" id=`"1`"]`n[node name=`"Capture`" type=`"Node`"]`nscript=ExtResource(`"1`")"
+          Set-Content "$folder/native.tscn" $scene -Encoding utf8NoBOM
+          Set-Content "$bin/override.cfg" "[application]`nrun/main_scene=`"$dir/native.tscn`"" -Encoding utf8NoBOM
+          $gameArgs=@('--verbose','--audio-driver','Dummy','--windowed','--resolution','1280x720','--rendering-method','mobile','--rendering-driver','d3d12','--fixed-fps','16','--log-file',"$out/game.log",'--',"$folder","$out")
+          $proc=Start-Process -FilePath $exe -ArgumentList $gameArgs -WorkingDirectory $bin -PassThru
+          for ($i=0;$i -lt 150;$i++){
+            if ($proc.WaitForExit(4000)){break}
+            if ($i -gt 35 -and !(Test-Path "$out/frame-000.jpg")){break}
           }
+          if (!$proc.HasExited){$proc.Kill();$proc.WaitForExit()}
+          Get-Content "$out/game.log" -Tail 20
           if (!(Test-Path "$out/verified.txt")) {throw 'Mouse or 3D model validation failed'}
           python -m pip install -q imageio-ffmpeg==0.6.0
           $encoder=python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"

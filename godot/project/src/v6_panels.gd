@@ -336,18 +336,9 @@ func economy() -> void:
 		return
 	economy_view.economy()
 
+## «Переместить здание» (1034): the building follows the mouse over the city (src/v6_build.gd begin_move).
 func move_building(b: Dictionary, environment: String) -> void:
-	begin_view()
-	ui.open_modal(Lang.t("Переместить здание"), "full", Lang.t("ПОДХОДЯЩИЕ УЧАСТКИ"), ui.v6_card(str(b.type)))
-	for plot: String in ui.state.get("v6_plots", {}):
-		if environment not in ui.state.v6_plots[plot]:
-			continue
-		var occupied := false
-		for other: Dictionary in ui.state.v6.buildings:
-			occupied = occupied or other.plot == plot
-		# A plot the city cannot show (it would land on an older building) is not offered.
-		if not occupied and build.plot_position(plot) != Vector3.INF:
-			ui.button(ui.modal_body, build.plot_name(plot), send.bind({"kind":"move", "building_id":b.id, "plot":plot}))
+	build.begin_move(b, environment)
 
 ## The construction strip (src/v6_build.gd): every type of the catalogue as a card over the
 ## blurred city. `plot`: an empty plot the player tapped (placement starts there).

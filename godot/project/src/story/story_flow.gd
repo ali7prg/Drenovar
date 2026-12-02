@@ -19,6 +19,7 @@ const UiKit = preload("res://src/ui_kit.gd")
 const KitMore = preload("res://src/kit_more.gd")
 const StoryIntro = preload("res://src/story/story_intro.gd")
 const StoryTalk = preload("res://src/story/story_talk.gd")
+const QuestBoard = preload("res://src/quest_board.gd")
 
 const ROMAN := ["I", "II", "III", "IV", "V"]
 const RESOURCE_EN := {"food": "Food", "wood": "Wood", "stone": "Stone", "iron": "Iron", "coins": "Coins"}
@@ -45,6 +46,9 @@ var current_card: Control = null
 var hall_pointer: Control
 var pointer_time := 0.0
 var last_gain := ""
+## 1034: the quest medallion and window of the starter quests (src/quest_board.gd); without the
+## story module on the server it takes the First Steps flag's place.
+var board: Node
 
 func attach(main: Node, outer: Container) -> void:
 	ui = main
@@ -101,6 +105,12 @@ func build_flag(outer: Container) -> void:
 	flag_count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	flag.add_child(flag_count)
 	flag.hide()
+	board = QuestBoard.new()
+	board.attach(ui, row)
+
+## An intro or the villagers' talk is on screen.
+func playing() -> bool:
+	return (intro != null and is_instance_valid(intro)) or (talk != null and is_instance_valid(talk))
 
 func draw_flag() -> void:
 	var box := Rect2(Vector2.ZERO, flag.size)
@@ -225,7 +235,11 @@ func starter_flag() -> bool:
 func refresh_flag() -> void:
 	if flag == null:
 		return
-	if story.is_empty() and starter_flag():
+	if board != null:
+		board.refresh()
+	if story.is_empty():
+		# 1034: the starter quests are on the quest medallion (src/quest_board.gd).
+		flag.visible = false
 		return
 	var goal := current_goal()
 	var playing := (intro != null and is_instance_valid(intro)) or (talk != null and is_instance_valid(talk))

@@ -228,6 +228,9 @@ var next_minimap_draw := 0
 var forest_game: Node # FOREST_RESCUE hook (null until the server offers the adventure)
 ## Story chapters for Town Hall I–V: quest flag, journal, the intro and the chapter II talk (build 1025).
 var story_flow: Node = preload("res://src/story/story_flow.gd").new()
+## PC (1034): minimise and exit in the top right corner (src/pc/window_controls.gd).
+const WindowControls = preload("res://src/pc/window_controls.gd")
+var window_controls: Node
 # PC builds (1033): the accounts of this computer (src/pc/account_flow.gd); null on the phone and offline QA.
 var account_flow: Node = null
 # A window that must be answered (the account choice): Esc and the close button do not dismiss it.
@@ -593,6 +596,16 @@ func build_ui() -> void:
 	bar.add_child(wallet)
 	for key in RESOURCE_NAMES:
 		add_resource_button(wallet, key)
+	if pc_profile != null:
+		# PC (1034): «–» and «×» in the screen's top right corner (src/pc/window_controls.gd); the
+		# counters keep clear of them.
+		var corner := Control.new()
+		corner.name = "WindowControlsRoom"
+		corner.custom_minimum_size = Vector2(40, 0)
+		corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.add_child(corner)
+		window_controls = WindowControls.new(self)
+		root.add_child(window_controls)
 	# One soft oak ribbon behind the counters (the counters themselves stay plate-less).
 	wallet.draw.connect(draw_wallet_band.bind(wallet))
 	wallet.sort_children.connect(wallet.queue_redraw)
@@ -967,19 +980,55 @@ func add_pc_settings(parent: Container) -> void:
 	screen.custom_minimum_size.y = 52
 	screen.toggled.connect(func(on: bool): pc_profile.set_fullscreen(on))
 	parent.add_child(screen)
-	var quality := CheckButton.new()
-	quality.name = "GraphicsHighSwitch"
-	quality.text = Lang.t("Высокое качество графики · сглаживание 4x, мягкие тени, затенение (выкл.: сбалансированное)")
-	quality.button_pressed = pc_profile.graphics.level == "high"
-	quality.focus_mode = Control.FOCUS_NONE
-	quality.custom_minimum_size.y = 52
-	quality.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	quality.toggled.connect(func(on: bool): pc_profile.graphics.set_level("high" if on else "balanced"))
-	parent.add_child(quality)
-	if pc_profile.graphics.level == "light":
-		row(parent, Lang.t("Видеокарта не используется (%s): включён лёгкий режим графики. Переключатель выше выбирает другой режим.") % RenderingServer.get_video_adapter_name())
+	# 1034: the graphics as a choice of four, «Авто» first (it was one switch, «Высокое» on by default).
+	var caption: Label = UiKit.label(parent, Lang.t("Качество графики"), 18, UiKit.INK, UiKit.LABEL_FONT, false)
+	caption.name = "GraphicsCaption"
+	var choices := HBoxContainer.new()
+	choices.name = "GraphicsChoices"
+	choices.add_theme_constant_override("separation", 8)
+	parent.add_child(choices)
+	var group := ButtonGroup.new()
+	var graphics: Node = pc_profile.graphics
+	for entry: Array in [["auto", Lang.t("Авто")], ["high", Lang.t("Высокое")], ["balanced", Lang.t("Сбалансированное")], ["light", Lang.t("Лёгкое")]]:
+		var option := Button.new()
+		option.name = "GraphicsChoice_" + entry[0]
+		option.text = entry[1]
+		option.toggle_mode = true
+		option.button_group = group
+		option.button_pressed = graphics.choice == entry[0]
+		option.focus_mode = Control.FOCUS_NONE
+		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UiKit.style_button(option, "primary" if graphics.choice == entry[0] else "tertiary", 16)
+		option.custom_minimum_size.y = 50
+		option.pressed.connect(func():
+			graphics.set_choice(entry[0])
+			for other in choices.get_children():
+				UiKit.style_button(other, "primary" if other == option else "tertiary", 16)
+				other.custom_minimum_size.y = 50
+			graphics_note.text = graphics_line())
+		choices.add_child(option)
+	graphics_note = UiKit.label(parent, graphics_line(), 15, UiKit.INK_MUTED)
+	graphics_note.name = "GraphicsNote"
 	for line: Array in PcProfile.control_lines():
 		row(parent, "%s: %s" % [line[0], line[1]])
+
+var graphics_note: Label
+
+## Under the graphics choice: what «Авто» does and the level drawn now.
+func graphics_line() -> String:
+	var graphics: Node = pc_profile.graphics
+	var names := {"high": Lang.t("высокое"), "balanced": Lang.t("сбалансированное"), "light": Lang.t("лёгкое")}
+	var now := str(names.get(graphics.level, graphics.level))
+	if graphics.choice == "auto":
+		var line := Lang.t("Рекомендуется. Игра сама держит плавность: если кадры идут рывками, качество снижается. Сейчас: %s.") % now
+		if graphics.cpu_drawn:
+			line += " " + Lang.t("Видеокарта не используется (%s).") % RenderingServer.get_video_adapter_name()
+		return line
+	if graphics.choice == "high":
+		return Lang.t("Сглаживание 4x, мягкие тени и затенение: для мощной видеокарты. Если игра идёт рывками, выберите «Авто».")
+	if graphics.choice == "light":
+		return Lang.t("Для слабых компьютеров: меньше эффектов, изображение мира чуть мягче.")
+	return Lang.t("Сглаживание 2x и мягкие тени: плавно на большинстве ноутбуков.")
 
 func save_setting(key: String, value: Variant) -> void:
 	var saved := ConfigFile.new()
@@ -7504,6 +7553,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not is_instance_valid(stage) or modal.visible or scene_loading:
 		return
+	# 1034: Esc leaves the placement of a building (a new one or one being moved) as it was.
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and v6_panels.build.placing_active():
+		v6_panels.build.cancel_placement()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	# PC: a press or a wheel turn over a visible window, panel or button never reaches the map, even
@@ -7556,6 +7610,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		pointer_distance += event.relative.length()
 		followed_army = ""
 		stage.drag_between(event.position - event.relative, event.position)
+	elif event is InputEventMouseMotion and v6_panels.build.placing_active():
+		# 1034: a building being moved follows the mouse (src/v6_build.gd hover_city).
+		v6_panels.build.hover_city(event.position)
 
 ## PC: is the mouse over a visible part of the interface? Walks up from the control under the
 ## pointer; plain layout containers (boxes, margins) do not count, anything that draws does

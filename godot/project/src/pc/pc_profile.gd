@@ -159,13 +159,27 @@ func background_fps() -> int:
 		return MINIMISED_FPS
 	return BACKGROUND_FPS
 
-## The frame limit in front: the refresh rate of the screen the window is on (+1); 0 when unknown
+## The frame limit in front (+1, so V-Sync stays the pacer where it works); 0 when the rate is unknown
 ## (V-Sync alone then, as in 1032).
+## 1034: about 60 frames a second, on an even beat of the screen: a 60-100 Hz screen gets every
+## refresh, 120 Hz every second (60), 144 Hz every second (72), 165 Hz every third (55), 240 Hz every
+## fourth (60). Up to 1033 the cap was the refresh rate itself: on the 144-165 Hz screens of new
+## laptops the game drew up to 165 frames a second of a settlement that barely moves, the graphics
+## at full load, hot and throttling, and the frames came unevenly (players called it stutter).
+## DRENOVAR_PC_FPS=refresh keeps the 1033 cap for measurements.
 func refresh_cap() -> int:
 	if DisplayServer.get_name() == "headless" or not is_inside_tree():
 		return 0
 	var rate := DisplayServer.screen_get_refresh_rate(get_window().current_screen)
-	return int(ceil(rate)) + 1 if rate >= 30.0 else 0
+	if rate < 30.0:
+		return 0
+	if OS.get_environment("DRENOVAR_PC_FPS") == "refresh":
+		return int(ceil(rate)) + 1
+	return int(ceil(rate / beat_divisor(rate))) + 1
+
+## How many refreshes of the screen one frame of the game stays on (see refresh_cap).
+static func beat_divisor(rate: float) -> int:
+	return maxi(1, floori(rate / 60.0 + 0.25))
 
 func front_changed(value: bool) -> void:
 	if value == in_front:

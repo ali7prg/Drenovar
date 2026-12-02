@@ -19,18 +19,11 @@ const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 const KitMore = preload("res://src/kit_more.gd")
+const QuestBook = preload("res://src/quest_book.gd")
 const ROMAN := ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"]
 const TRADED := ["wood", "food", "stone", "iron"]
 ## Base coin prices of the balance (spec 05, policy.trade_base_coin_prices): display only.
 const BASE_PRICES := {"wood": 2, "food": 2, "stone": 3, "iron": 4}
-## What each starter objective asks, in the player's words, and where it is done.
-const OBJECTIVE_HINTS := {
-	"wood": ["Коснитесь лагеря лесорубов в городе и соберите добычу.", "kit_emb_sheaf"],
-	"train": ["Обучите любой отряд в казармах и дождитесь конца обучения.", "kit_emb_inf"],
-	"hall": ["Улучшите ратушу до второго уровня.", "kit_emb_town"],
-	"build": ["Постройте каменоломню на участке у скал.", "kit_emb_craft"],
-	"hunt": ["Соберите отряд и победите Тенериса у поселения.", "kit_emb_sword"],
-}
 
 var panels
 var ui
@@ -217,62 +210,113 @@ func economy() -> void:
 
 func objectives() -> void:
 	var started := Time.get_ticks_usec()
-	ui.open_modal(Lang.t("Цели поселения"), "full", Lang.t("НАГРАДЫ"))
-	var steps: Array = v6().get("starter", [])
-	var done := steps.filter(func(o): return o.get("claimed", false)).size()
-	var current := {}
-	for step: Dictionary in steps:
-		if not step.get("claimed", false):
-			current = step
-			break
+	ui.open_modal(Lang.t("Задания поселения"), "full", Lang.t("НАГРАДЫ"))
+	var steps: Array = QuestBook.steps_of(ui.state)
+	var done := QuestBook.claimed_count(steps)
+	var picked: Array = QuestBook.shown(steps, 1)
+	var current: Dictionary = picked[0] if not picked.is_empty() else {}
 	var oak := KitMore.ProfileCard.new()
-	oak.emblem = UiKit.tex("kit_emb_award")
-	oak.title = Lang.t("Первые шаги")
+	oak.emblem = UiKit.tex("kit_emb_scroll")
+	oak.title = Lang.t("Задания")
 	oak.banner = Color("#9a6a1a")
 	oak.pill = Lang.t("%d из %d наград") % [done, steps.size()]
 	oak.lines = [[Lang.t("Получено"), "%d" % done, null], [Lang.t("Осталось"), "%d" % (steps.size() - done), null]]
 	if not current.is_empty():
-		oak.lines.append([Lang.t("Сейчас"), str(current.get("title", "")), null])
-	oak.note = Lang.t("Награды приходят в запасы сразу.") if not steps.is_empty() else ""
+		oak.lines.append([Lang.t("Сейчас"), QuestBook.title(current), null])
+	oak.note = Lang.t("Задания ведут от первой ратуши до пятой: подсказка в каждом говорит, что нажать. Награды приходят в запасы сразу.") if not steps.is_empty() else ""
 	panels.menu_view.oak_column(oak, 0.3)
 	if steps.is_empty():
 		UiKit.label(ui.modal_body, Lang.t("Все первые цели этого поселения пройдены. Новые цели появятся вместе с новыми зданиями."), 17, UiKit.INK_MUTED)
 		return
-	UiKit.section_header(ui.modal_body, Lang.t("Цели и награды"))
-	for index in steps.size():
-		var step: Dictionary = steps[index]
+	var first_card: Control = null
+	var chapter := 0
+	for step: Dictionary in steps:
 		var id := str(step.get("id", ""))
+		if int(step.get("chapter", 1)) != chapter:
+			chapter = int(step.get("chapter", 1))
+			var in_chapter := steps.filter(func(s): return int(s.get("chapter", 1)) == chapter)
+			UiKit.section_header(ui.modal_body, "%s · %s   %d/%d" % [QuestBook.ROMAN[clampi(chapter, 1, 5) - 1], QuestBook.chapter_name(chapter),
+				QuestBook.claimed_count(in_chapter), in_chapter.size()])
 		var card := KitMore.Card.new()
 		card.name = "Objective_" + id
-		card.icon = UiKit.tex(OBJECTIVE_HINTS.get(id, ["", "kit_emb_award"])[1])
+		card.icon = QuestBook.emblem(step)
 		card.icon_mode = "disc"
-		card.title = "%s. %s" % [ROMAN[index], str(step.get("title", ""))]
-		card.subtitle = Lang.t(str(OBJECTIVE_HINTS.get(id, ["", ""])[0]))
-		card.custom_minimum_size.y = 112
-		for resource: String in step.get("reward", {}):
-			card.chips.append([icon(resource), "+%s" % ui.format_balance(int(step.reward[resource])), UiKit.GOOD])
+		card.title = QuestBook.title(step)
+		# The hint in two lines (its first sentence, then the rest): a card draws single lines.
+		var hint := QuestBook.hint(step)
+		var cut := -1
+		var keep := 0
+		for mark: String in [". ", " — ", ": "]:
+			cut = hint.find(mark)
+			if cut >= 0:
+				keep = 1 if mark == ". " or mark == ": " else 0
+				card.subtitle = hint.substr(0, cut + keep)
+				var rest := hint.substr(cut + mark.length())
+				card.line = rest.substr(0, 1).to_upper() + rest.substr(1) if mark != ". " else rest
+				break
+		if cut < 0:
+			card.subtitle = hint
+			card.line = ""
+		card.line_colour = UiKit.INK_MUTED
+		card.tooltip_text = hint
+		card.custom_minimum_size.y = 128 if cut >= 0 else 118
+		var progress := QuestBook.progress_text(step)
+		if not progress.is_empty() and not step.get("claimed", false):
+			card.bar = QuestBook.progress_ratio(step)
+			card.bar_green = step.get("ready", false)
+			card.bar_text = progress
+		for resource: String in QuestBook.RESOURCES:
+			var amount := int(step.get("reward", {}).get(resource, 0))
+			if amount > 0:
+				card.chips.append([icon(resource), "+%s" % ui.format_balance(amount), UiKit.GOOD])
 		ui.modal_body.add_child(card)
 		if step.get("claimed", false):
 			card.ribbon = Lang.t("Получено")
 			card.ribbon_colour = Color("#5d6b4a")
 			card.plate = "dim"
-		elif step == current and step.get("ready", false):
+		elif step.get("claimable", false):
 			card.ribbon = Lang.t("Готово")
 			card.ribbon_colour = UiKit.GOOD
 			card.plate = "gold"
-			var claim: Button = card.add_action(Lang.t("Получить награду"), "green", Vector2(230, 54))
+			var claim: Button = card.add_action(Lang.t("Забрать"), "green", Vector2(200, 54))
 			claim.name = "ClaimReward"
 			claim.pressed.connect(claim_reward.bind(step, claim))
-		elif step == current:
-			card.ribbon = Lang.t("Сейчас")
-			card.ribbon_colour = Color("#2a5d93")
-			var how: Button = card.add_action(Lang.t("Как выполнить"), "tertiary", Vector2(200, 50))
-			how.name = "HowTo"
-			how.pressed.connect(go_to.bind(id))
-		else:
-			card.ribbon = Lang.t("Готово · после текущей") if step.get("ready", false) else Lang.t("Впереди")
+			if first_card == null:
+				first_card = card
+		elif step.get("ready", false):
+			card.ribbon = Lang.t("Готово · после текущей")
 			card.ribbon_colour = Color("#7a6a52")
+		elif step.get("locked", false):
+			card.ribbon = QuestBook.locked_line(step)
+			card.ribbon_colour = Color("#7a6a52")
+			card.plate = "dim"
+		else:
+			card.ribbon = Lang.t("Сейчас") if step == current else Lang.t("Открыто")
+			card.ribbon_colour = Color("#2a5d93") if step == current else Color("#7a6a52")
+			var how: Button = card.add_action(Lang.t("Перейти"), "primary" if step == current else "tertiary", Vector2(170, 50))
+			how.name = "HowTo"
+			how.pressed.connect(func(): QuestBook.go(ui, step))
+			if first_card == null:
+				first_card = card
+	if first_card != null:
+		scroll_to(first_card)
 	last_open_usec = Time.get_ticks_usec() - started
+
+## The list opens on the first quest that waits for the player (the claimed ones are above it).
+func scroll_to(card: Control) -> void:
+	var scroll: ScrollContainer = null
+	var node: Node = card.get_parent()
+	while node != null and scroll == null:
+		scroll = node as ScrollContainer
+		node = node.get_parent()
+	if scroll == null:
+		return
+	await ui.get_tree().process_frame
+	await ui.get_tree().process_frame
+	if not is_instance_valid(scroll) or not is_instance_valid(card) or scroll.get_child_count() == 0:
+		return
+	var content := scroll.get_child(0) as Control
+	scroll.scroll_vertical = maxi(0, int(card.global_position.y - content.global_position.y - 90.0 * card.get_global_transform().get_scale().y))
 
 func claim_reward(step: Dictionary, control: Button) -> void:
 	if control.disabled:
@@ -280,28 +324,21 @@ func claim_reward(step: Dictionary, control: Button) -> void:
 	control.disabled = true
 	control.text = Lang.t("Получаем…")
 	var parts: PackedStringArray = []
-	for resource: String in step.get("reward", {}):
-		parts.append("%s +%s" % [ui.RESOURCE_NAMES.get(resource, resource), ui.format_balance(int(step.reward[resource]))])
+	for resource: String in QuestBook.RESOURCES:
+		var amount := int(step.get("reward", {}).get(resource, 0))
+		if amount > 0:
+			parts.append("+%s %s" % [ui.format_balance(amount), ui.RESOURCE_NAMES.get(resource, resource)])
 	var accepted: bool = await ui.command({"kind":"starter71", "objectiveId":str(step.id)}, panels.objectives)
 	if accepted:
-		ui.message.text = Lang.t("Готово: награда получена · ") + ", ".join(parts)
+		Sound.ui("reward")
+		ui.message.text = Lang.t("Награда получена: %s") % ", ".join(parts)
 
 ## Where an objective is done.
 func go_to(id: String) -> void:
-	match id:
-		"wood":
-			ui.close_modal()
-			var camp: Dictionary = panels.building("B02")
-			if not camp.is_empty():
-				panels.inspect("B02")
-		"train":
-			panels.services("B11")
-		"hall":
-			panels.inspect("B01")
-		"build":
-			panels.catalog()
-		_:
-			ui.show_city_hunt()
+	for step: Dictionary in QuestBook.steps_of(ui.state):
+		if str(step.get("id", "")) == id:
+			QuestBook.go(ui, step)
+			return
 
 # ------------------------------------------------------------------ archive
 

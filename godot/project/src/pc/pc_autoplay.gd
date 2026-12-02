@@ -755,22 +755,20 @@ func settings_checks() -> void:
 	if not await click_named("Tile_gauge", 15.0):
 		check(false, "the menu offers «Smoothness on this device»")
 		return
-	if not check(await until(func(): return named("GraphicsHighSwitch") != null, 15.0), "the smoothness window shows the PC settings"):
+	if not check(await until(func(): return named("GraphicsChoice_auto") != null, 15.0), "the smoothness window shows the PC settings"):
 		return
 	await seconds(1.0)
 	await shot("settings-pc")
 	var graphics: Node = ui.pc_profile.graphics
-	var before: String = graphics.level
-	await click_named("GraphicsHighSwitch")
+	var before_choice: String = graphics.choice
+	await click_named("GraphicsChoice_high")
 	await seconds(1.0)
-	check(graphics.level != before, "the graphics switch changes the level (%s → %s)" % [before, graphics.level])
-	await click_named("GraphicsHighSwitch")
+	check(graphics.choice == "high" and graphics.level == "high", "«High» draws the high level (%s / %s)" % [graphics.choice, graphics.level])
+	await click_named("GraphicsChoice_auto")
 	await seconds(1.0)
-	# (a software rasterizer starts in «light»; the switch toggles «high» / «balanced»)
-	var back := before if before != "light" else "balanced"
-	check(graphics.level == back, "the graphics switch returns to %s" % back)
-	if before == "light":
-		graphics.set_level("light")
+	check(graphics.choice == "auto" and graphics.level in ["balanced", "light"], "«Auto» starts below «High» (%s)" % graphics.level)
+	if before_choice != "auto":
+		graphics.set_choice(before_choice)
 	for node in ui.modal.find_children("*", "ScrollContainer", true, false):
 		var list := node as ScrollContainer
 		var bar := list.get_v_scroll_bar()

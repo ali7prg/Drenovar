@@ -477,6 +477,9 @@ func leave_strip() -> void:
 func tap_city(screen: Vector2) -> void:
 	if placing.is_empty() or not is_instance_valid(ui.stage):
 		return
+	if placing.get("mode", "") == "move":
+		tap_move(screen)
+		return
 	var best := ""
 	var gap := 64.0
 	for plot: Dictionary in placing.plots:
@@ -532,6 +535,9 @@ func quote_ready() -> bool:
 ## «Построить»: the quoted terms are sent; the city shows the scaffolding on the plot at once
 ## (a forecast that the server's order takes over, or that goes if the server refuses).
 func confirm_build() -> void:
+	if placing.get("mode", "") == "move":
+		confirm_move(str(placing.get("plot", "")))
+		return
 	if placing.is_empty() or placing.quote.is_empty():
 		return
 	var intent := {"kind": "construction", "building": placing.type, "target": 1, "plot": placing.plot,
@@ -554,6 +560,117 @@ func confirm_build() -> void:
 	if accepted:
 		ui.message.text = Lang.t("Строительство началось: %s") % title
 
+# ------------------------------------------------------------------ moving a building (1034)
+
+## «Переместить здание» (the building window's link and the ring's «Переместить»): no plot list any
+## more. The free plots of the building's terrain glow; on a computer the building's ghost follows
+## the mouse, snaps to the glowing plot under it, and a click there moves the building at once; on
+## a touch screen a tap puts the ghost on a plot and the floating confirm offers «Переместить сюда».
+## Esc or «Отмена» leaves the building where it is. The server's rule is the same as before
+## ({kind: "move", building_id, plot}: free, instant, a free plot of the right terrain).
+func begin_move(b: Dictionary, environment: String) -> void:
+	if b.is_empty() or ui.map_name != "city" or not is_instance_valid(ui.stage):
+		return
+	var type := str(b.get("type", ""))
+	var plots: Array = []
+	for id: String in free_plots(environment):
+		var at := plot_position(id)
+		if id != str(b.get("plot", "")) and at != Vector3.INF:
+			plots.append({"id": id, "position": at})
+	if plots.is_empty():
+		ui.message.text = Lang.t("Нет свободного участка для этого здания: освободите участок или улучшите ратушу.")
+		return
+	panels.begin_view()
+	if is_open():
+		leave_strip()
+	else:
+		ui.close_modal()
+	cancel_placement()
+	var level := maxi(1, int(b.get("level", 1)))
+	var row: Dictionary = panels.row_for(type, level)
+	var visual := BuildingStage.level_visual(ui.data, BuildingStage.runtime_type(ui.data, type), level)
+	placing = {"mode": "move", "type": type, "row": row, "building": b, "plots": plots, "plot": "", "quote": {}, "pending": false, "hover": ""}
+	var rings: Array = []
+	for plot: Dictionary in plots:
+		rings.append({"position": plot.position, "cleared": true})
+	ui.stage.show_plot_glow(str(visual[0]) if not visual.is_empty() else "", float(visual[1]) if not visual.is_empty() else 1.0, rings)
+	# The camera stays on the building and pulls back enough to show the free plots around it.
+	var from := plot_position(str(b.get("plot", "")))
+	if from != Vector3.INF:
+		ui.stage.target = from
+	ui.stage.zoom = clampf(ui.stage.zoom, 46.0, 72.0)
+	ensure_place()
+	place.begin_move(str(row.get("name_ru", type)), plots.size(), ui.pc_profile != null)
+	if ui.pc_profile != null:
+		hover_city(ui.get_viewport().get_mouse_position())
+
+## The glowing plot nearest a screen point, within `reach` pixels ({} when none).
+func plot_near(screen: Vector2, reach: float) -> Dictionary:
+	var best := {}
+	var gap := reach
+	for plot: Dictionary in placing.get("plots", []):
+		if ui.stage.camera.is_position_behind(plot.position):
+			continue
+		var distance: float = ui.stage.camera.unproject_position(plot.position).distance_to(screen)
+		if distance < gap:
+			gap = distance
+			best = plot
+	return best
+
+const MOVE_SNAP_PX := 80.0
+
+## PC: the mouse moved over the city while a building is being moved.
+func hover_city(screen: Vector2) -> void:
+	if placing.get("mode", "") != "move" or not is_instance_valid(ui.stage) or not str(placing.get("plot", "")).is_empty():
+		return
+	if is_instance_valid(place) and place.covers(screen):
+		return
+	var plot := plot_near(screen, MOVE_SNAP_PX)
+	if plot.is_empty():
+		var at: Vector3 = ui.stage.ground_at(screen)
+		at.y = ui.stage.sample_city(at.x, at.z)
+		ui.stage.move_placement(at, "blocked", true)
+		ui.stage.highlight_plot_glow(Vector3.INF)
+		placing.hover = ""
+		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+	else:
+		ui.stage.move_placement(plot.position, "ready", false)
+		ui.stage.highlight_plot_glow(plot.position)
+		placing.hover = plot.id
+		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND)
+	place.show_move_hint(placing.hover, plot_name(str(placing.hover)) if not str(placing.hover).is_empty() else "")
+
+func tap_move(screen: Vector2) -> void:
+	var plot := plot_near(screen, MOVE_SNAP_PX if ui.pc_profile != null else 64.0)
+	if plot.is_empty():
+		ui.message.text = Lang.t("Выберите светящийся участок")
+		return
+	if ui.pc_profile != null:
+		# The mouse: the click on a glowing plot is the choice.
+		confirm_move(str(plot.id))
+		return
+	placing.plot = str(plot.id)
+	ui.stage.move_placement(plot.position, "ready", false)
+	ui.stage.highlight_plot_glow(plot.position)
+	place.show_move_offer(plot.position, plot_name(str(plot.id)))
+
+func confirm_move(id: String) -> void:
+	if placing.get("mode", "") != "move" or id.is_empty():
+		return
+	var b: Dictionary = placing.building
+	var title := str(placing.row.get("name_ru", placing.type))
+	var at := Vector3.INF
+	for plot: Dictionary in placing.plots:
+		if plot.id == id:
+			at = plot.position
+	cancel_placement()
+	if at != Vector3.INF:
+		ui.stage.target = at
+	var accepted: bool = await ui.command({"kind": "v6", "intent": {"kind": "move", "building_id": str(b.id), "plot": id, "economy_version": VERSION}})
+	if accepted:
+		Sound.ui("confirm")
+		ui.message.text = Lang.t("%s теперь на участке: %s") % [title, plot_name(id)]
+
 ## The plot list of the type (the inspector's «Участок N» buttons): the fallback to tapping
 ## a plot in the city.
 func plot_list() -> void:
@@ -566,6 +683,8 @@ func cancel_placement() -> void:
 	quote_serial += 1
 	if placing.is_empty():
 		return
+	if placing.get("mode", "") == "move":
+		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	placing = {}
 	if is_instance_valid(ui.stage):
 		ui.stage.clear_placement()

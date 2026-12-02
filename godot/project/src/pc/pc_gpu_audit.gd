@@ -35,6 +35,8 @@ func run() -> void:
 	if not ap.check(graphics != null, "the PC graphics profile is on"):
 		return
 	original_level = graphics.level
+	# «auto» must not step down while the levels are switched on purpose.
+	graphics.governor_hold = true
 	var rid: RID = ui.get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(rid, true)
 	ap.report["gpu_device"] = {"adapter": RenderingServer.get_video_adapter_name(), "vendor": RenderingServer.get_video_adapter_vendor(),
@@ -89,6 +91,8 @@ func quiet_scene() -> void:
 func restore() -> void:
 	PcGraphics.level = ""
 	graphics.set_level(original_level)
+	graphics.governor_hold = false
+	graphics.reset_watch()
 	var light := sun()
 	if light != null:
 		light.shadow_enabled = true

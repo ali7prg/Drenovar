@@ -175,7 +175,7 @@ func open() -> void:
 		for step: Dictionary in ui.state.v6.get("starter", []):
 			if step.get("ready", false) and not step.get("claimed", false):
 				ready += 1
-	tile(home, Lang.t("Цели поселения"), "kit_emb_award", panels.objectives if v6 else ui.show_starter_goals, "", str(ready) if ready > 0 else "", "green")
+	tile(home, Lang.t("Задания"), "kit_emb_scroll", panels.objectives if v6 else ui.show_starter_goals, "", str(ready) if ready > 0 else "", "green")
 	tile(home, Lang.t("Армия"), "kit_emb_sword", ui.show_armies)
 	var unread: String = ui.nav_buttons.reports.badge if ui.nav_buttons.has("reports") else ""
 	tile(home, Lang.t("Летопись сражений"), "kit_emb_scroll", ui.show_reports, "", unread, "red")
@@ -209,6 +209,9 @@ func open() -> void:
 	tile(about, "Language · Язык", "kit_emb_globe", language_settings, str(Lang.NAMES.get(Lang.language, ""))).name = "Tile_language"
 	tile(about, Lang.t("Плавность на устройстве"), "kit_emb_gauge", ui.show_performance)
 	tile(about, Lang.t("О приложении"), "kit_emb_info", ui.show_application)
+	if ui.window_controls != null:
+		# PC (1034): leaving the game from the menu too (the same question as the «×» in the corner).
+		tile(about, Lang.t("Выйти из игры"), "kit_emb_exit", ui.window_controls.ask_exit).name = "Tile_exit_game"
 	last_open_usec = Time.get_ticks_usec() - started
 
 ## The settings under the profile card: premium switches on the oak.

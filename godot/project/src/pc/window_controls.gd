@@ -57,7 +57,15 @@ func make_button(node_name: String, glyph: String, tip: String, action: Callable
 	return control
 
 func minimise() -> void:
-	get_window().mode = Window.MODE_MINIMIZED
+	var window := get_window()
+	# macOS: a window in its own full-screen Space cannot go to the Dock directly; it leaves full
+	# screen first (an animation of about half a second), then minimises.
+	if OS.get_name() == "macOS" and window.mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]:
+		window.mode = Window.MODE_WINDOWED
+		await get_tree().create_timer(0.9).timeout
+		if not is_instance_valid(window):
+			return
+	window.mode = Window.MODE_MINIMIZED
 
 ## «Выйти из игры?»: the settlement is kept on the server; «Выйти» closes the game.
 func ask_exit() -> void:

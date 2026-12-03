@@ -45,23 +45,23 @@ clips = [
     {"name": "tree_falls", "src": "tree2", "from": 322, "to": 378},
     {"name": "claim", "src": "tree2", "from": 392, "to": 445},
     # what an upgrade gives
-    {"name": "hall_ring", "src": "upgrade", "from": 114, "to": 178},
+    {"name": "hall_ring", "src": "upgrade", "from": 114, "to": 168},
     {"name": "hall_window", "src": "upgrade", "from": 192, "to": 262},
-    {"name": "hall_confirm", "src": "upgrade", "from": 292, "to": 352},
+    {"name": "hall_confirm", "src": "upgrade", "from": 292, "to": 346},
     {"name": "hall_site", "src": "upgrade", "from": 450, "to": 480},
     {"name": "hall_done", "src": "upgrade", "from": 594, "to": 633, "dissolve": 8},
     # from settlers to soldiers
-    {"name": "barracks_ring", "src": "train", "from": 130, "to": 192},
+    {"name": "barracks_ring", "src": "train", "from": 130, "to": 183},
     {"name": "barracks_window", "src": "train", "from": 204, "to": 296},
     {"name": "barracks_timer", "src": "train", "from": 418, "to": 452, "dissolve": 8},
-    {"name": "parade", "src": "parade", "from": take("parade", "train_parade", "from") + 30, "fill_until": ENTRY - (march_click - 330) / FPS},
+    {"name": "parade", "src": "parade", "from": take("parade", "train_parade", "from") + 12, "fill_until": ENTRY - (march_click - 330) / FPS},
     # the first hunt
     {"name": "hunt_ui", "src": "hunt", "from": 330, "to": march_click + 5},
     {"name": "march", "src": "hunt", "from": 566, "to": 620},
     {"name": "hunt_clash", "src": "hunt", "from": 772, "to": 842},
     {"name": "pounce", "src": "kill", "from": 1104, "to": 1136},
     {"name": "beast_down", "src": "kill", "from": 1158, "to": 1196},
-    {"name": "victory", "src": "kill", "from": victory - 2, "to": victory + 63, "zoom": [[0.5, 0.5, 1.0], [0.5, 0.5, 1.2]]},
+    {"name": "victory", "src": "kill", "from": victory - 2, "to": victory + 63, "zoom": [[0.5, 0.5, 1.0], [0.5, 0.5, 1.1]]},
     # what comes later
     {"name": "late_town", "src": "world", "from": map_click - 44, "to": map_click + 11},
     {"name": "world_map", "src": "world", "from": take("world", "world_map", "from") + 28, "to": take("world", "world_map", "from") + 110},
@@ -92,12 +92,14 @@ for c in clips:
 
 # The narrator: line -> (clip, seconds after the clip starts).
 anchors = {
-    "l1": ("clash", 1.45), "l2a": ("tree_click", 0.85), "l2b": ("chop_close", 1.3),
-    "l3a": ("hall_ring", 0.2), "l3b": ("hall_window", 0.15), "l3c": ("hall_confirm", 0.1),
+    "l1": ("clash", 1.2), "l2a": ("tree_click", 1.13), "l2b": ("chop_close", 1.3),
+    "l3a": ("hall_ring", 0.05), "l3b": ("hall_window", 0.1), "l3c": ("hall_confirm", 0.3),
     "l4a": ("barracks_ring", 0.6), "l4b": ("parade", -0.25),
     "l5a": ("hunt_ui", 0.1), "l5b": ("hunt_ui", (march_click - 330) / FPS - 0.95),
-    "l6": ("victory", -0.35), "l7": ("late_town", 0.1), "l8": ("end", 2.4),
+    "l6": ("victory", -0.55), "l7": ("late_town", 0.25), "l8": ("end", 2.4),
 }
+# Cues that would sit on a button the player is about to press are moved clear of it.
+CUE_Y = {"l5a": 735, "l6": 990}
 spoken = json.load(open(os.path.join(VOICE, "voice.json")))
 voice, subs = [], []
 for line in spoken["lines"]:
@@ -108,6 +110,8 @@ for line in spoken["lines"]:
     for i, cue in enumerate(cues):
         end = cues[i + 1]["start"] - 0.04 if i + 1 < len(cues) else line["seconds"] + 0.3
         subs.append({"start": round(start + (cue["start"] if i else 0.0), 3), "end": round(start + end, 3), "text": cue["text"]})
+        if line["id"] in CUE_Y:
+            subs[-1]["y"] = CUE_Y[line["id"]]
 for a, b in zip(voice, voice[1:]):
     length = next(l["seconds"] for l in spoken["lines"] if l["id"] == a["id"])
     if a["at"] + length > b["at"] - 0.12:

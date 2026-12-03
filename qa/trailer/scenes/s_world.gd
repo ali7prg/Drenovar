@@ -26,7 +26,8 @@ func run(d: Node) -> void:
 	# ---------------------------------------------------------------- the town, and «Map»
 	var map_button: Control = game.nav_buttons.world
 	d.show_pointer(d.center_of(map_button) + Vector2(-330, -210))
-	await d.take("late_town")
+	if d.env("WORLD_STYLE", "") != "city":
+		await d.take("late_town")
 	d.camera_to(town, 46.0, 2.4, "out", false)
 	await d.secs(1.3)
 	await d.click_control(map_button, Vector2(0, -8))
@@ -47,10 +48,30 @@ func run(d: Node) -> void:
 	d.say("home on the map %s; start target %s zoom %s" % [home, s.target, s.zoom])
 	d.camera_set(home + Vector3(float(d.env("W_DX", "26")), 0, float(d.env("W_DZ", "18"))), float(d.env("W_Z0", "190")))
 	await d.secs(0.8)
-	await d.take("world_map")
+	var city_only: bool = d.env("WORLD_STYLE", "") == "city"
+	if not city_only:
+		await d.take("world_map")
 	d.camera_to(home + Vector3(2, 0, 3), float(d.env("W_Z1", "62")), 4.2, "inout", false)
 	await d.secs(5.0)
-	d.cut()
+	if not city_only:
+		d.cut()
+	else:
+		# The landmark: the player's own settlement, tapped on the map.
+		var mine := Vector3.ZERO
+		for m in s.place_markers:
+			if str(m.get("kind", "")) == "settlement" and str(m.get("item", {}).get("id", "")) == game.player_id:
+				mine = m.position
+		d.show_pointer(d.screen_of(mine) + Vector2(230, 150))
+		await d.take("world_city")
+		await d.secs(0.5)
+		await d.click(d.screen_of(mine), 0.7)
+		d.mark("city_pressed")
+		await d.until(func(): return game.modal.visible, 5.0)
+		await d.secs(0.4)
+		d.dump(40)
+		await d.secs(2.4)
+		d.cut()
+		return
 
 	# ---------------------------------------------------------------- back in town: the last wide look
 	await game.show_scene("city")

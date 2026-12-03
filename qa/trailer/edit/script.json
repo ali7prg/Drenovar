@@ -1,0 +1,103 @@
+{
+ "voice": "bm_george",
+ "speed": 0.95,
+ "lines": [
+  {
+   "id": "l1",
+   "text": "That beast at the tree line? Your first hunt starts back in town.",
+   "subs": [
+    "That beast at the tree line?",
+    "Your first hunt starts back in town."
+   ]
+  },
+  {
+   "id": "l2a",
+   "text": "Tap a tree at the settlement's edge.",
+   "subs": [
+    "Tap a tree at the settlement’s edge."
+   ]
+  },
+  {
+   "id": "l2b",
+   "text": "Your builder brings it down: wood for everything you build.",
+   "subs": [
+    "Your builder brings it down:",
+    "wood for everything you build."
+   ]
+  },
+  {
+   "id": "l3a",
+   "text": "Open the Town Hall.",
+   "subs": [
+    "Open the Town Hall."
+   ]
+  },
+  {
+   "id": "l3b",
+   "text": "Check the next level and its cost,",
+   "subs": [
+    "Check the next level and its cost,"
+   ]
+  },
+  {
+   "id": "l3c",
+   "text": "then press Upgrade.",
+   "subs": [
+    "then press Upgrade."
+   ]
+  },
+  {
+   "id": "l4a",
+   "text": "In the Barracks, choose Spearmen and press Train.",
+   "subs": [
+    "In the Barracks,",
+    "choose Spearmen and press Train."
+   ]
+  },
+  {
+   "id": "l4b",
+   "text": "Now you have a squad to hunt with.",
+   "subs": [
+    "Now you have a squad to hunt with."
+   ]
+  },
+  {
+   "id": "l5a",
+   "text": "Open Hunt targets and choose Tenerys.",
+   "say": "Open Hunt targets and choose Tenneriss.",
+   "subs": [
+    "Open Hunt targets and choose Tenerys."
+   ]
+  },
+  {
+   "id": "l5b",
+   "text": "Then march.",
+   "subs": [
+    "Then march."
+   ]
+  },
+  {
+   "id": "l6",
+   "text": "Victory brings food and trophies.",
+   "subs": [
+    "Victory brings food and trophies."
+   ]
+  },
+  {
+   "id": "l7",
+   "text": "Those were your first minutes. Later, at Town Hall Three, the world map opens.",
+   "subs": [
+    "Those were your first minutes.",
+    "Later, at Town Hall III,",
+    "the world map opens."
+   ]
+  },
+  {
+   "id": "l8",
+   "text": "Drenovar.",
+   "subs": [
+    "Drenovar."
+   ]
+  }
+ ]
+}

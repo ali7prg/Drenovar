@@ -2,7 +2,8 @@ extends RefCounted
 ## The first hunt: «Hunt targets» → Tenerys → the squad marches out → the fight in the glade →
 ## «Victory». Two versions of the same play (HUNT_STYLE):
 ##   play   the HUD on, the player's clicks, the march, the fight and the result (the climax);
-##   open   no HUD, close on the beast as the squad reaches it (the cold open of the trailer).
+##   open   no HUD, close on the beast as the squad reaches it (the cold open of the trailer);
+##   kill   the same play, recorded from the last blows to the result window opening by itself.
 const C = preload("common.gd")
 
 func beast_marker(d: Node, id: String) -> Vector3:
@@ -45,6 +46,8 @@ func run(d: Node) -> void:
 	d.show_pointer(Vector2(820, 470))
 	if style == "play":
 		await d.take("hunt_ui")
+		await d.secs(0.45)
+	else:
 		await d.secs(0.45)
 	await d.click_control(open_button)
 	await d.until(func(): return d.button_with("Attack") != null, 10.0)
@@ -90,19 +93,33 @@ func run(d: Node) -> void:
 	if style == "open":
 		d.hud(false)
 	d.camera_set(spot + offset, fight_zoom + (3.0 if style == "play" else 2.0))
-	await d.take("hunt_fight" if style == "play" else "open_beast")
+	if style != "kill":
+		await d.take("hunt_fight" if style == "play" else "open_beast")
 	d.camera_to(spot + offset, fight_zoom, 3.0, "out", false)
 	await d.until(func(): return not game.state.armies.is_empty() and game.state.armies[0].status == "fighting", 20.0)
 	d.mark("fight_start")
 	var ends_ms := float(game.state.armies[0].get("battleEndsAt", game.server_time() + 6000.0))
 	d.say("fight: %.1f s" % ((ends_ms - float(game.state.armies[0].battleAt)) / 1000.0))
-	await d.until(func(): return game.server_time() >= ends_ms, 30.0)
-	d.mark("fight_end")
-	await d.secs(2.2)
-	d.cut()
 	if style == "open":
+		# The cold open needs the charge and the first clash only.
+		await d.secs(3.4)
+		d.cut()
 		d.hud(true)
 		return
+	await d.until(func(): return game.server_time() >= ends_ms, 30.0)
+	d.mark("fight_end")
+	if style == "kill":
+		# The picture of the fight runs on after the realm has settled it: the last blows, the beast
+		# down, the squad turning home, and the result window opening by itself.
+		await d.secs(float(d.env("KILL_LEAD", "3.6")))
+		await d.take("hunt_kill")
+		await d.until(func(): return game.modal.visible and game.modal_title.text == "Victory", 30.0)
+		d.mark("victory_opens")
+		await d.secs(3.4)
+		d.cut()
+		return
+	await d.secs(2.2)
+	d.cut()
 
 	# ---------------------------------------------------------------- the result
 	await d.until(func(): return game.modal.visible and game.modal_title.text == "Victory", 30.0)

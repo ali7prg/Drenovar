@@ -8,6 +8,10 @@ extends Node
 ## blade, shield and body hits, deaths, the reward stinger, the fog's swish, the puzzle's right and
 ## wrong, and one interface sound for every adventure button (button_pressed). The forest's wind and
 ## birds are the hub's forest ambience (and its music theme) while wind_on is true.
+## Build 1035: a guardian with its own voice (assets/audio/sfx/creature/<species>/) roars, warns, strikes,
+## cries out and falls with it; the boss and any other creature keep the forest's roar and growl.
+
+const CreatureVisuals := preload("res://src/creature_visuals.gd")
 
 const DIR := "res://assets/forest_rescue/audio/"
 const VOICES := 4
@@ -62,25 +66,49 @@ func on_roar(site_id: String, species: String) -> void:
 	# The boss and a guardian in its lair roar; in a fight the attack's warning is a growl.
 	var fight: Dictionary = game.client.battle()
 	var fighting := not fight.is_empty() and String(fight.get("siteId", "")) == site_id and String(fight.get("outcome", "pending")) == "pending"
+	var own := own_voice(species, "attack" if fighting else "roar")
+	if not own.is_empty():
+		recorded(own)
+		return
 	recorded("forest/growl" if fighting and species != "ancient_maw" else "forest/roar")
+
+## The guardian's own sound for `role` ("" when the species has none in the bank).
+func own_voice(species: String, role: String) -> String:
+	var sound := hub()
+	var stem := "creature/%s/%s" % [CreatureVisuals.shown_species(species), role]
+	return stem if sound != null and sound.Bank.VARIANTS.has(stem) else ""
+
+func fight_species() -> String:
+	var fight: Dictionary = game.client.battle() if game != null and game.get("client") != null else {}
+	return String(fight.get("species", ""))
 
 func on_fight_hit(_site_id: String, attacker: String, target: String) -> void:
 	fight_count += 1
+	var species := fight_species()
 	match attacker:
 		"squad":
 			recorded("combat/clash" if fight_count % 3 != 0 else "combat/flesh", -2.0)
 			if fight_count % 3 == 1:
-				recorded("combat/creature_hurt", -3.0)
+				var hurt := own_voice(species, "hurt")
+				recorded(hurt if not hurt.is_empty() else "combat/creature_hurt", -3.0)
 		"guardian":
 			recorded("combat/shield" if fight_count % 2 == 0 else "combat/flesh", -2.0)
+			# The guardian's own bite or blow lands under the soldier's shield and body.
+			var blow := own_voice(species, "bite")
+			if blow.is_empty():
+				blow = own_voice(species, "impact")
+			if not blow.is_empty():
+				recorded(blow, -3.0)
 			if fight_count % 3 == 0:
 				recorded("voice/soldier_hurt", -2.0)
 		"death":
+			var own_death := own_voice(species, "death") if target == "guardian" else ""
+			var own_fall := own_voice(species, "fall") if target == "guardian" else ""
 			if target == "guardian":
-				recorded("combat/creature_death")
+				recorded(own_death if not own_death.is_empty() else "combat/creature_death")
 			else:
 				recorded("voice/soldier_death")
-			recorded("combat/fall", -2.0)
+			recorded(own_fall if not own_fall.is_empty() else "combat/fall", -2.0)
 
 func stream(id: String) -> AudioStream:
 	if streams.has(id):

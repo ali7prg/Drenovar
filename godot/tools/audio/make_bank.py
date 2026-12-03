@@ -79,8 +79,85 @@ FREESOUND = {
     "708223": ("Arrow_Hit_1", "Mythmazter"), "715784": ("Magic Whoosh", "DustyWind"),
     "734841": ("dyingBeast", "QuantumFellow"), "85568": ("DRAGON_ROAR.wav", "JoelAudio"),
 }
+# Build 1035, the creatures' own voices (audio_master.CREATURE). CC0 1.0, checked on each sound's page:
+FREESOUND.update({
+    "122183": ("Dog Growling Snarling Grumbling", "qubodup"),
+    "139952": ("A Tree Falling Down.wav", "ecfike"),
+    "157285": ("ANIMAL_PUG_DOG_YELP_MOAN_CRY_MONSTER_CREATURE_H4N_NTG3_20120528.wav", "samueljustice00"),
+    "157804": ("rock falls with cracking.mp3", "SoundCollectah"),
+    "183450": ("Wood Crack 5", "utsuru"),
+    "183452": ("Wood Crack 2", "utsuru"),
+    "183453": ("Wood Crack 1", "utsuru"),
+    "192146": ("Bone Crunch Fast.wav", "BrassKnucklesFilms"),
+    "199803": ("Quake Short.wav", "TheMinkman"),
+    "210867": ("Falling In Dirt.wav", "FocusBay"),
+    "222521": ("Cracking Earthquake (cracking soil, cracking stone)", "uagadugu"),
+    "233148": ("Pig - Snort 10 - 96kHz.wav", "JarredGibb"),
+    "233149": ("Pig - Scream 4 - 96kHz.wav", "JarredGibb"),
+    "233151": ("Pig - Scream 5 - 96kHz.wav", "JarredGibb"),
+    "233152": ("Pig - Scream 2 - 96kHz.wav", "JarredGibb"),
+    "233153": ("Pig - Scream 3 - 96kHz.wav", "JarredGibb"),
+    "233155": ("Pig - Scream 1 - 96kHz.wav", "JarredGibb"),
+    "233158": ("Pig - Snort 9 - 96kHz.wav", "JarredGibb"),
+    "234547": ("Big Swoosh", "Electroviolence"),
+    "365574": ("Blunt Force Trauma (Clean and Juicy)", "TheFilmLook"),
+    "385966": ("Large Swede Stab with Whoosh.wav", "minituffy"),
+    "407631": ("Bellowing deer - Animal - Nature - Hirsch - Röhren - Tiere - Wald", "IchBinChrist"),
+    "408141": ("Cinematic Low Pitch Impact", "Jofae"),
+    "438343": ("G26-24-Tree Crashes.wav", "craigsmith"),
+    "439280": ("Angry tiger.wav", "schots"),
+    "456814": ("Creaking Wood", "Breviceps"),
+    "475135": ("FX - Swoosh - Low Pitch", "bolkmar"),
+    "479722": ("R13-50-Horse Heavy Gallop.wav", "craigsmith"),
+    "479825": ("R19-13-Bear Roaring.wav", "craigsmith"),
+    "481936": ("R29-30-Breaking Wooden Poles.wav", "craigsmith"),
+    "483190": ("Growling Dog 2.wav", "SpaceJoe"),
+    "486263": ("R22-44-Tree Falls and Hits Ground.wav", "craigsmith"),
+    "500646": ("Cooper Creek 20160313_014852 solitary wolf howl very clear.wav", "betchkal"),
+    "501302": ("Cracking wood", "JappeHallunken"),
+    "501303": ("Cracking wood 2", "JappeHallunken"),
+    "504626": ("BODY FALL - V HVY - DIRT", "leonelmail"),
+    "506665": ("Wood Creak Single V10", "Rudmer_Rotteveel"),
+    "512243": ("Rock Smash", "NeoSpica"),
+    "515313": ("timber tree falling 1", "matt_beer"),
+    "521675": ("Impact: Wood 10 - Log Impact", "Sheyvan"),
+    "584891": ("big log on dirt throwing.wav", "KrystianPawlowski"),
+    "612995": ("Wild boars", "felix.blume"),
+    "620080": ("LONG_Pig_Grunt_01.flac", "wwstudioswastaken"),
+    "630594": ("bone break_5.wav", "Vinni_R"),
+    "675728": ("S09-15 Falling rock & dirt debris.wav", "craigsmith"),
+    "675969": ("S35-06 Battering ram bangs against heavy door.wav", "craigsmith"),
+    "707535": ("Shovel in dirt (angry).wav", "LiezelDippenaar"),
+    "726217": ("Tree creaks", "Sacha.Julien"),
+    "754421": ("DSGNImpt_Deep Cinematic Impact 2_ZAZZ", "zazz.sound.design"),
+    "779805": ("Meaty Damage Impact", "modusmogulus"),
+    "784768": ("DeathCrunch Gore SFX Blood and Bone", "AKkingStudio"),
+    "827111": ("Bovines - Cattle; Loud Bellow from Hereford Bull", "TheKingOfGeeks360"),
+    "827539": ("Dog Long Greeting Yelp", "qubodup"),
+    "830093": ("Jaw or teeth bite at air", "Wigglesworth"),
+    "842313": ("Swine - Pig; Dinosaur-like Grunt", "TheKingOfGeeks360"),
+    "867549": ("Bovines - American Bison; Nasal Huffs, Close Perspective", "TheKingOfGeeks360"),
+    "869103": ("Tall dead tree splintering then falling to ground with crashing Impact", "ozymandias37"),
+    "877977": ("Whoosh Deep Heavy", "Qvantor"),
+    "879263": ("Boom with Rumble", "Qvantor"),
+    "879268": ("Heavy Slam Impact", "Qvantor"),
+    "826543": ("Malinois Dog Sounds", "qubodup"),
+    "827541": ("Barking and Yelping", "qubodup"),
+})
+# CC-BY sources, checked on each sound's page: id -> (title, author, licence)
+FREESOUND_BY = {
+    "163280": ("DogYelp.wav", "TobiasKosmos", BY4),
+    "338674": ("wolf-growl.wav", "newagesoup", BY4),
+    "547368": ("Wolf & Dog Aggressive", "EminYILDIRIM", BY4),
+    "547369": ("Wolf & Dog Angry Bark", "EminYILDIRIM", BY4),
+    "757773": ("Red Deer Stag Bellowing", "naturenotesuk", BY4),
+    "776204": ("Red Deer bugles and roars, Northern Scotland. Time compressed. October 1, 2024",
+               "Robert Crosley (freesound user Robert.Crosley) and freesound.org", BY4),
+}
 for fid, (title, author) in FREESOUND.items():
     SOURCES["fs_" + fid] = (title, author, "https://freesound.org/s/%s/" % fid, CC0)
+for fid, (title, author, licence) in FREESOUND_BY.items():
+    SOURCES["fs_" + fid] = (title, author, "https://freesound.org/s/%s/" % fid, licence)
 
 THEME_OF = {"city_irelands_coast": "city", "city_woodland_fantasy": "city", "world_heroic_demise": "world",
             "forest_mystery_forest": "forest", "battle_defying_commodus": "battle"}
@@ -96,6 +173,24 @@ def recipe_changes(key, entry):
     if kind == "ambient":
         return "loop excerpt %.0f s with a crossfaded seam, -20 LUFS, OGG q3" % entry["duration"]
     stem, index = key[4:-4].rsplit("_", 1)
+    if stem in audio_master.CREATURE:
+        d = audio_master.CREATURE[stem][int(index)]
+        parts = []
+        for layer in d["layers"]:
+            if "sub" in layer:
+                parts.append("synthesised sub thump %d->%d Hz (made here, no source)" % layer["sub"][:2])
+                continue
+            text = "%s %.2f-%.2f s" % (layer["lic"], layer.get("t", 0.0), layer.get("t", 0.0) + (layer.get("dur") or 0.0))
+            if layer.get("st"):
+                text += " pitch %+d st" % layer["st"]
+            if layer.get("pst"):
+                text += " then %+d st at the same timing (rubberband)" % layer["pst"]
+            for key in ("af", "paf"):
+                if layer.get(key):
+                    text += " " + layer[key].replace("=f=", " ")
+            parts.append(text)
+        return ("layered design: %s; summed, saturated, compressed, transient-limited, peak -3 dBFS, mono OGG q4"
+                % "; ".join(parts))
     v = audio_master.SFX[stem][int(index)]
     parts = []
     if "seg" in v:
@@ -136,7 +231,8 @@ def main():
     for lic in sorted(uses):
         title, author, url, licence = SOURCES[lic]
         if licence != CC0:
-            lines.append("- \"%s\" by %s, %s, licensed %s (%s). Edited: looped/excerpted and mastered." % (title, author, url, licence, LICENCE_URL[licence]))
+            edited = "excerpted, pitch-shifted, layered and mastered" if lic.startswith("fs_") else "looped/excerpted and mastered"
+            lines.append("- \"%s\" by %s, %s, licensed %s (%s). Edited: %s." % (title, author, url, licence, LICENCE_URL[licence], edited))
     lines += ["", "## Sources", "", "| Key | Title | Author | Source | Licence | Files |", "|---|---|---|---|---|---|"]
     for lic in sorted(uses):
         title, author, url, licence = SOURCES[lic]

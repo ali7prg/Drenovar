@@ -2332,6 +2332,11 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 		var v2 := CreatureVisuals.owns(actor)
 		var attack_w := bite
 		var motion := Vector2.ZERO
+		# Build 1035: the fight and the server time (ms) the creature's clip is anchored to; its voice
+		# (combat_audio.creature_clip) cues each manifest event of the clip once under that anchor.
+		var voice_army := ""
+		var voice_anchor := 0.0
+		var voice_special := false
 		if approaches.has(id) and not plan.is_empty():
 			# The army halts in front of it: the creature turns to face it and roars.
 			var halt_at := float(plan.get("halt_at", INF))
@@ -2341,6 +2346,8 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				if server_ms >= halt_at and server_ms < halt_at + ROAR_MS:
 					clip = "Roar"
 					clip_phase = (server_ms - halt_at) / ROAR_MS
+					voice_army = str(approaches[id].id)
+					voice_anchor = halt_at
 			if server_ms >= halt_at and not corpse:
 				# The fight has begun on screen before the server's battle arrives
 				# (present_armies `engaging`): the crowd swings, the creature fights back
@@ -2351,7 +2358,8 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				if not announced_fights.has(army.id):
 					announced_fights[army.id] = true
 					fight_started.emit(str(army.id), p)
-					combat_audio.fight_begins(str(army.id), p, species)
+					# A creature with its own voice roars when its roar clip opens its mouth.
+					combat_audio.fight_begins(str(army.id), p, species, combat_audio.roar_delay(species) if v2 and v010 else 0.0)
 				fight_positions[id] = p
 				fight_cores[id] = float(plan.get("clear", 0.0))
 				if clip != "Roar":
@@ -2367,6 +2375,8 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 							if v010:
 								v010_clip = &"attack_a"
 								v010_time = (elapsed - float(feint.at) + bite.x) / 1000.0
+							voice_army = str(army.id)
+							voice_anchor = server_ms - elapsed + float(feint.at)
 							break
 					if clip != "Attack" and v010:
 						v010_clip = &"combat_idle"
@@ -2386,6 +2396,7 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 			var victim := ""
 			var striker := ""
 			var hit_span := 480.0 if v010 else 420.0
+			voice_army = str(army.id)
 			for reaction in battle_timeline(army, encounter, events).reactions:
 				if float(reaction[0]) > elapsed:
 					break
@@ -2418,6 +2429,7 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				clip = "Death"
 				clip_phase = clampf((elapsed - fallen_at) / 1200.0, 0.0, 1.0)
 				v010_time = (elapsed - fallen_at) / 1000.0
+				voice_anchor = float(army.battleAt) + fallen_at
 				# The corpse that follows plays on the same fall (server time of the killing blow).
 				actor.set_meta("fell_at", float(army.battleAt) + fallen_at)
 			elif attack > -INF:
@@ -2433,6 +2445,8 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 					# One authored strike from windup to recovery; contact = event.at.
 					v010_clip = &"attack_b" if charge else &"attack_a"
 					v010_time = (elapsed - attack + attack_w.x) / 1000.0
+				voice_anchor = float(army.battleAt) + attack
+				voice_special = charge
 				if v2:
 					# The clip is in place; its manifest says how far the presenter carries the body
 					# (charge, pounce): one source of motion, no extra lunge on top.
@@ -2452,12 +2466,14 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 					var shower := strike_shower(route, hit, striker.get_slice(":", 0), int(striker.get_slice(":", 1)))
 					v010_clip = CombatV010.creature_hit_clip(actor, route.get("member_at", {}).get(shower), heading)
 					v010_time = (elapsed - hit) / 1000.0
+				voice_anchor = float(army.battleAt) + hit
 				cues[id] = true
 				show_battle_cue(id, p, Color("#f3d789"), clip_phase)
 			elif elapsed < ROAR_MS and float(plan.get("halt_at", INF)) > float(army.battleAt) - 200.0:
 				# No halt before the battle (army met it at once): the roar opens the fight.
 				clip = "Roar"
 				clip_phase = maxf(0.0, elapsed) / ROAR_MS
+				voice_anchor = float(army.battleAt)
 		elif corpse:
 			# The slain creature lies where it fell, then sinks into the ground.
 			var age := server_ms - float(leaving[id].get("returnStartsAt", server_ms))
@@ -2476,6 +2492,8 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				if fell < float(leaving[id].get("battleAt", -INF)):
 					fell = ended # a mark from an earlier fight of this actor
 				v010_time = maxf(0.0, server_ms - fell) / 1000.0
+				voice_army = str(leaving[id].id)
+				voice_anchor = fell
 			p.y -= smoothstep(CORPSE_MS - 2400.0, CORPSE_MS, age) * 2.6 * actor.scale.y
 		if turning and not battles.has(id) and not approaches.has(id) and not corpse:
 			# The patrol's turn-about: the yaw of the turn clip itself, frame for frame.
@@ -2506,6 +2524,9 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				v010_time = INF # corpse: hold the grounded last frame
 			elif clip == "Roar":
 				v010_time = clip_phase * ROAR_MS / 1000.0
+			if v2 and not voice_army.is_empty():
+				# Build 1035: the clip voices the creature (roar, windup snarl, bite/impact, hurt cry, death, fall).
+				combat_audio.creature_clip(actor, species, voice_army, voice_anchor, v010_clip, v010_time, p, voice_special)
 			var tempo := 1.0
 			if v2 and clip == "Walk" and ground_speed > 0.0:
 				# Walk tempo follows the patrol's real ground speed: hooves and paws stay planted.

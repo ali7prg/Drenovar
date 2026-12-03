@@ -39,31 +39,84 @@ const LEVEL := {"ui/press": -7.0, "ui/slider": -14.0, "ui/toggle": -6.0, "ui/tab
 	"combat/armor": -6.0, "combat/shield": -6.0, "combat/wood": -7.0, "combat/bow": -6.0, "combat/crossbow": -6.0,
 	"combat/arrow_hit": -8.0, "combat/javelin": -8.0, "combat/fall": -5.0, "combat/creature_hurt": -5.0,
 	"combat/creature_roar": -2.0, "combat/creature_death": -2.0, "combat/horn": -4.0,
-	"voice/war_cry": -6.0, "voice/soldier_hurt": -9.0, "voice/soldier_death": -6.0,
+	"voice/war_cry": -1.0, "voice/soldier_hurt": -9.0, "voice/soldier_death": -6.0,
 	"forest/horse_neigh": -6.0, "forest/horse_snort": -8.0, "forest/horse_fear": -4.0, "forest/roar": -1.0,
-	"forest/growl": -4.0, "forest/fog_reveal": -9.0, "forest/howl": -12.0, "forest/owl": -13.0}
+	"forest/growl": -4.0, "forest/fog_reveal": -9.0, "forest/howl": -12.0, "forest/owl": -13.0,
+	# build 1035: the creatures' own voices (combat_audio.creature_clip)
+	"creature/tenerys/attack": -1.0, "creature/tenerys/bite": 2.5, "creature/tenerys/death": 2.5,
+	"creature/tenerys/fall": 1.5, "creature/tenerys/hurt": -3.5, "creature/tenerys/roar": 3.0,
+	"creature/tenerys/special": 1.5, "creature/tenerys/whoosh": -9.0,
+	"creature/kamneklyk/attack": -1.0, "creature/kamneklyk/death": 0.0, "creature/kamneklyk/fall": 0.0,
+	"creature/kamneklyk/hurt": -3.5, "creature/kamneklyk/impact": 2.5, "creature/kamneklyk/roar": 1.5,
+	"creature/kamneklyk/scrape": -7.0, "creature/kamneklyk/special": 0.0, "creature/kamneklyk/whoosh": -9.5,
+	"creature/velkor/attack": -2.0, "creature/velkor/death": -1.5, "creature/velkor/fall": 0.0,
+	"creature/velkor/hurt": -3.0, "creature/velkor/impact": 0.5, "creature/velkor/roar": 0.0,
+	"creature/velkor/special": -0.5, "creature/velkor/whoosh": -8.5,
+	"creature/kornelom/attack": -2.5, "creature/kornelom/death": 0.0, "creature/kornelom/fall": 0.0,
+	"creature/kornelom/hurt": -4.5, "creature/kornelom/impact": 0.0, "creature/kornelom/roar": 0.5,
+	"creature/kornelom/roots": -4.0, "creature/kornelom/special": 0.0, "creature/kornelom/whoosh": -9.0}
 ## Stealing priority (a full pool gives a voice to an equal or more important sound).
 const PRIORITY := {"combat/foot": 0, "combat/hoof": 1, "city/hammer": 1, "city/axe": 1, "forest/owl": 1, "forest/howl": 1,
 	"combat/swing": 2, "combat/arrow_hit": 2, "combat/bow": 2, "combat/crossbow": 2, "combat/javelin": 2, "combat/wood": 2,
 	"forest/fog_reveal": 2, "forest/horse_snort": 2, "combat/clash": 3, "combat/flesh": 3, "combat/armor": 3,
 	"combat/shield": 3, "voice/soldier_hurt": 3, "voice/war_cry": 4, "combat/fall": 4, "voice/soldier_death": 4,
 	"forest/horse_neigh": 4, "forest/horse_fear": 5, "combat/creature_hurt": 4, "city/tree_fall": 4, "city/build_done": 5,
-	"combat/horn": 5, "forest/growl": 5, "combat/creature_roar": 6, "combat/creature_death": 6, "forest/roar": 6}
+	"combat/horn": 5, "forest/growl": 5, "combat/creature_roar": 6, "combat/creature_death": 6, "forest/roar": 6,
+	# build 1035: the creatures' own voices (combat_audio.creature_clip)
+	"creature/tenerys/attack": 4, "creature/tenerys/bite": 4, "creature/tenerys/death": 6, "creature/tenerys/fall": 5,
+	"creature/tenerys/hurt": 4, "creature/tenerys/roar": 6, "creature/tenerys/special": 5, "creature/tenerys/whoosh": 2,
+	"creature/kamneklyk/attack": 4, "creature/kamneklyk/death": 6, "creature/kamneklyk/fall": 5,
+	"creature/kamneklyk/hurt": 4, "creature/kamneklyk/impact": 4, "creature/kamneklyk/roar": 6,
+	"creature/kamneklyk/scrape": 2, "creature/kamneklyk/special": 5, "creature/kamneklyk/whoosh": 2,
+	"creature/velkor/attack": 4, "creature/velkor/death": 6, "creature/velkor/fall": 5, "creature/velkor/hurt": 4,
+	"creature/velkor/impact": 4, "creature/velkor/roar": 6, "creature/velkor/special": 5, "creature/velkor/whoosh": 2,
+	"creature/kornelom/attack": 4, "creature/kornelom/death": 6, "creature/kornelom/fall": 5, "creature/kornelom/hurt": 4,
+	"creature/kornelom/impact": 4, "creature/kornelom/roar": 6, "creature/kornelom/roots": 4,
+	"creature/kornelom/special": 5, "creature/kornelom/whoosh": 2}
 ## At most this many copies of one sound at once (default 3); the Voice bus has VOICE_LIMIT in total.
 const LIMIT := {"combat/foot": 3, "combat/hoof": 3, "city/hammer": 2, "city/axe": 1, "city/tree_fall": 1,
 	"combat/creature_roar": 1, "combat/creature_death": 1, "combat/horn": 1, "forest/roar": 1, "forest/growl": 1,
 	"forest/howl": 1, "forest/owl": 1, "forest/horse_fear": 1, "forest/horse_neigh": 1, "voice/war_cry": 2,
-	"voice/soldier_death": 2, "voice/soldier_hurt": 2}
+	"voice/soldier_death": 2, "voice/soldier_hurt": 2,
+	# build 1035: the creatures' own voices (combat_audio.creature_clip)
+	"creature/tenerys/attack": 2, "creature/tenerys/bite": 2, "creature/tenerys/death": 1, "creature/tenerys/fall": 1,
+	"creature/tenerys/hurt": 1, "creature/tenerys/roar": 1, "creature/tenerys/special": 1, "creature/tenerys/whoosh": 2,
+	"creature/kamneklyk/attack": 2, "creature/kamneklyk/death": 1, "creature/kamneklyk/fall": 1,
+	"creature/kamneklyk/hurt": 1, "creature/kamneklyk/impact": 2, "creature/kamneklyk/roar": 1,
+	"creature/kamneklyk/scrape": 1, "creature/kamneklyk/special": 1, "creature/kamneklyk/whoosh": 2,
+	"creature/velkor/attack": 2, "creature/velkor/death": 1, "creature/velkor/fall": 1, "creature/velkor/hurt": 1,
+	"creature/velkor/impact": 2, "creature/velkor/roar": 1, "creature/velkor/special": 1, "creature/velkor/whoosh": 2,
+	"creature/kornelom/attack": 2, "creature/kornelom/death": 1, "creature/kornelom/fall": 1, "creature/kornelom/hurt": 1,
+	"creature/kornelom/impact": 2, "creature/kornelom/roar": 1, "creature/kornelom/roots": 1,
+	"creature/kornelom/special": 1, "creature/kornelom/whoosh": 2}
 const VOICE_LIMIT := 3
 ## Minimum seconds between two starts of one sound.
 const MIN_GAP := {"combat/foot": 0.06, "combat/hoof": 0.07, "city/hammer": 0.14, "city/axe": 0.3, "combat/clash": 0.05,
 	"combat/flesh": 0.05, "voice/soldier_hurt": 0.35, "voice/war_cry": 1.5, "combat/creature_roar": 2.0, "forest/roar": 2.0,
 	"forest/growl": 1.2, "forest/horse_snort": 1.5, "forest/horse_neigh": 3.0, "forest/horse_fear": 2.0,
-	"forest/fog_reveal": 1.5, "combat/horn": 4.0}
+	"forest/fog_reveal": 1.5, "combat/horn": 4.0,
+	# build 1035: the creatures' own voices (combat_audio.creature_clip)
+	"creature/tenerys/attack": 0.3, "creature/tenerys/bite": 0.1, "creature/tenerys/death": 2.0,
+	"creature/tenerys/fall": 0.5, "creature/tenerys/hurt": 1.4, "creature/tenerys/roar": 2.0,
+	"creature/tenerys/special": 0.8, "creature/tenerys/whoosh": 0.2,
+	"creature/kamneklyk/attack": 0.3, "creature/kamneklyk/death": 2.0, "creature/kamneklyk/fall": 0.5,
+	"creature/kamneklyk/hurt": 1.4, "creature/kamneklyk/impact": 0.1, "creature/kamneklyk/roar": 2.0,
+	"creature/kamneklyk/scrape": 0.2, "creature/kamneklyk/special": 0.8, "creature/kamneklyk/whoosh": 0.2,
+	"creature/velkor/attack": 0.3, "creature/velkor/death": 2.0, "creature/velkor/fall": 0.5, "creature/velkor/hurt": 1.4,
+	"creature/velkor/impact": 0.1, "creature/velkor/roar": 2.0, "creature/velkor/special": 0.8,
+	"creature/velkor/whoosh": 0.2,
+	"creature/kornelom/attack": 0.3, "creature/kornelom/death": 2.0, "creature/kornelom/fall": 0.5,
+	"creature/kornelom/hurt": 1.4, "creature/kornelom/impact": 0.1, "creature/kornelom/roar": 2.0,
+	"creature/kornelom/roots": 0.5, "creature/kornelom/special": 0.8, "creature/kornelom/whoosh": 0.2}
 ## Sounds that lower the music a little while they ring (dB, seconds).
 const DUCK := {"combat/creature_roar": [-5.0, 1.6], "forest/roar": [-5.0, 1.8], "combat/creature_death": [-5.0, 1.4],
 	"combat/horn": [-5.0, 2.0], "voice/war_cry": [-4.0, 1.2], "city/tree_fall": [-4.0, 1.4], "ui/reward": [-4.0, 0.9],
-	"ui/collect": [-4.0, 0.7], "ui/purchase": [-4.0, 0.6], "ui/march": [-4.0, 1.6]}
+	"ui/collect": [-4.0, 0.7], "ui/purchase": [-4.0, 0.6], "ui/march": [-4.0, 1.6],
+	# build 1035: the creatures' own voices (combat_audio.creature_clip)
+	"creature/tenerys/death": [-5.0, 1.6], "creature/tenerys/roar": [-5.0, 1.8],
+	"creature/kamneklyk/death": [-5.0, 1.6], "creature/kamneklyk/roar": [-5.0, 1.8],
+	"creature/velkor/death": [-5.0, 1.6], "creature/velkor/roar": [-5.0, 1.8],
+	"creature/kornelom/death": [-5.0, 1.6], "creature/kornelom/roar": [-5.0, 1.8]}
 
 const CITY_PLAYLIST := ["city_irelands_coast", "city_woodland_fantasy"]
 const THEME_TRACK := {"world": "world_heroic_demise", "forest": "forest_mystery_forest", "battle": "battle_defying_commodus"}

@@ -417,7 +417,9 @@ func sound_preview(key: String) -> void:
 		"ui":
 			Sound.ui("press")
 		"voice":
-			Sound.sfx("voice/war_cry", null, -3.0)
+			# The war cry is 5 dB louder in fights since the creature voices (sound.gd); the settings sample
+			# keeps its old level.
+			Sound.sfx("voice/war_cry", null, -8.0)
 		"master":
 			Sound.ui("reward")
 

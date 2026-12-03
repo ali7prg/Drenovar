@@ -6,10 +6,10 @@ Measured by `godot/tools/audio/loudness_report.py` (ffmpeg ebur128, true peak).
 |---|---|---|---|---|---|
 | ambient | 5 | 1.86 | -21.0..-20.1 | -1.4 | 0.0 |
 | music | 5 | 13.31 | -16.2..-16.0 | -1.2 | 8.4 |
-| sfx | 119 | 1.25 | -32.0..-11.5 | -1.7 | 2.0 |
+| sfx | 201 | 2.32 | -32.0..-10.0 | -1.1 | 2.0 |
 | stingers | 4 | 0.43 | -16.3..-15.9 | -4.3 | 4.8 |
 
-Total: 16.85 MB in 133 files (limit 25 MB). Failures: 0.
+Total: 17.93 MB in 215 files (limit 25 MB). Failures: 0.
 
 | File | LUFS | LRA | True peak | Lead ms | KB |
 |---|---|---|---|---|---|

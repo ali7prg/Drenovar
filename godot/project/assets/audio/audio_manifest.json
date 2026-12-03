@@ -953,6 +953,1431 @@
   "bytes": 7917,
   "channels": 1
  },
+ "sfx/creature/kamneklyk/attack_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_233148",
+  "lic_all": [
+   "fs_233148",
+   "fs_842313"
+  ],
+  "src": "fs_233148/233148_4056007-hq.ogg",
+  "duration": 0.62,
+  "lead_ms": 0.82,
+  "true_peak": -2.8,
+  "lufs": -12.7,
+  "bytes": 9234,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/attack_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_233148",
+  "lic_all": [
+   "fs_233148",
+   "fs_233151"
+  ],
+  "src": "fs_233148/233148_4056007-hq.ogg",
+  "duration": 0.62,
+  "lead_ms": 2.0,
+  "true_peak": -2.3,
+  "lufs": -13.3,
+  "bytes": 10834,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/attack_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_612995",
+  "lic_all": [
+   "fs_233158",
+   "fs_612995",
+   "fs_842313"
+  ],
+  "src": "fs_612995/612995_1661766-hq.ogg",
+  "duration": 0.62,
+  "lead_ms": 0.66,
+  "true_peak": -2.4,
+  "lufs": -11.2,
+  "bytes": 9574,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/death_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_233155",
+  "lic_all": [
+   "fs_233155",
+   "fs_479825",
+   "fs_842313"
+  ],
+  "src": "fs_233155/233155_4056007-hq.ogg",
+  "duration": 2.6,
+  "lead_ms": 1.72,
+  "true_peak": -2.1,
+  "lufs": -12.3,
+  "bytes": 24190,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/death_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_233152",
+  "lic_all": [
+   "fs_233152",
+   "fs_620080"
+  ],
+  "src": "fs_233152/233152_4056007-hq.ogg",
+  "duration": 2.8,
+  "lead_ms": 2.0,
+  "true_peak": -2.3,
+  "lufs": -12.1,
+  "bytes": 26896,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/fall_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_504626",
+  "lic_all": [
+   "fs_504626",
+   "fs_512243",
+   "fs_584891",
+   "fs_675969"
+  ],
+  "src": "fs_504626/504626_4437257-hq.ogg",
+  "duration": 1.0,
+  "lead_ms": 1.38,
+  "true_peak": -2.2,
+  "lufs": -13.6,
+  "bytes": 13495,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/fall_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_210867",
+  "lic_all": [
+   "fs_210867",
+   "fs_512243",
+   "fs_584891",
+   "fs_675969"
+  ],
+  "src": "fs_210867/210867_1901640-hq.ogg",
+  "duration": 0.787,
+  "lead_ms": 1.9,
+  "true_peak": -2.3,
+  "lufs": -12.5,
+  "bytes": 11094,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/hurt_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_233153",
+  "lic_all": [
+   "fs_233153",
+   "fs_842313"
+  ],
+  "src": "fs_233153/233153_4056007-hq.ogg",
+  "duration": 0.55,
+  "lead_ms": 0.66,
+  "true_peak": -2.3,
+  "lufs": -11.9,
+  "bytes": 8612,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/hurt_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_233149",
+  "lic_all": [
+   "fs_233148",
+   "fs_233149"
+  ],
+  "src": "fs_233149/233149_4056007-hq.ogg",
+  "duration": 0.55,
+  "lead_ms": 1.32,
+  "true_peak": -2.8,
+  "lufs": -13.1,
+  "bytes": 8749,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/hurt_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_612995",
+  "lic_all": [
+   "fs_612995",
+   "fs_620080"
+  ],
+  "src": "fs_612995/612995_1661766-hq.ogg",
+  "duration": 0.55,
+  "lead_ms": 0.77,
+  "true_peak": -2.8,
+  "lufs": -11.9,
+  "bytes": 8216,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/impact_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_512243",
+  "lic_all": [
+   "fs_385966",
+   "fs_512243",
+   "fs_675969",
+   "fs_784768"
+  ],
+  "src": "fs_512243/512243_7704891-hq.ogg",
+  "duration": 0.519,
+  "lead_ms": 1.54,
+  "true_peak": -2.5,
+  "lufs": -15.4,
+  "bytes": 9016,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/impact_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_512243",
+  "lic_all": [
+   "fs_192146",
+   "fs_365574",
+   "fs_512243",
+   "fs_675969"
+  ],
+  "src": "fs_512243/512243_7704891-hq.ogg",
+  "duration": 0.499,
+  "lead_ms": 1.38,
+  "true_peak": -2.3,
+  "lufs": -13.1,
+  "bytes": 9722,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/impact_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_512243",
+  "lic_all": [
+   "fs_512243",
+   "fs_630594",
+   "fs_675969",
+   "fs_779805"
+  ],
+  "src": "fs_512243/512243_7704891-hq.ogg",
+  "duration": 0.504,
+  "lead_ms": 1.16,
+  "true_peak": -2.1,
+  "lufs": -12.7,
+  "bytes": 9705,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/roar_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_233155",
+  "lic_all": [
+   "fs_233155",
+   "fs_479825",
+   "fs_754421",
+   "fs_842313"
+  ],
+  "src": "fs_233155/233155_4056007-hq.ogg",
+  "duration": 2.4,
+  "lead_ms": 2.02,
+  "true_peak": -2.4,
+  "lufs": -11.4,
+  "bytes": 23135,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/roar_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_620080",
+  "lic_all": [
+   "fs_233152",
+   "fs_479825",
+   "fs_620080",
+   "fs_754421"
+  ],
+  "src": "fs_620080/620080_13582756-hq.ogg",
+  "duration": 2.4,
+  "lead_ms": 1.61,
+  "true_peak": -2.7,
+  "lufs": -13.5,
+  "bytes": 22973,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/roar_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_612995",
+  "lic_all": [
+   "fs_233148",
+   "fs_612995",
+   "fs_754421",
+   "fs_842313"
+  ],
+  "src": "fs_612995/612995_1661766-hq.ogg",
+  "duration": 2.088,
+  "lead_ms": 0.86,
+  "true_peak": -2.4,
+  "lufs": -13.7,
+  "bytes": 21784,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/scrape_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_233148",
+  "lic_all": [
+   "fs_233148",
+   "fs_707535"
+  ],
+  "src": "fs_233148/233148_4056007-hq.ogg",
+  "duration": 0.6,
+  "lead_ms": 1.07,
+  "true_peak": -3.1,
+  "lufs": -15.1,
+  "bytes": 10109,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/scrape_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_210867",
+  "lic_all": [
+   "fs_210867",
+   "fs_233158"
+  ],
+  "src": "fs_210867/210867_1901640-hq.ogg",
+  "duration": 0.6,
+  "lead_ms": 1.93,
+  "true_peak": -2.6,
+  "lufs": -15.8,
+  "bytes": 9617,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/special_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_233151",
+  "lic_all": [
+   "fs_233148",
+   "fs_233151",
+   "fs_479722"
+  ],
+  "src": "fs_233151/233151_4056007-hq.ogg",
+  "duration": 1.2,
+  "lead_ms": 2.0,
+  "true_peak": -2.9,
+  "lufs": -13.1,
+  "bytes": 16726,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/special_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_233149",
+  "lic_all": [
+   "fs_233149",
+   "fs_479722",
+   "fs_867549"
+  ],
+  "src": "fs_233149/233149_4056007-hq.ogg",
+  "duration": 1.2,
+  "lead_ms": 0.59,
+  "true_peak": -2.6,
+  "lufs": -11.3,
+  "bytes": 13668,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/whoosh_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_475135",
+  "lic_all": [
+   "fs_475135"
+  ],
+  "src": "fs_475135/475135_2927958-hq.ogg",
+  "duration": 0.45,
+  "lead_ms": 1.27,
+  "true_peak": -2.6,
+  "lufs": -12.8,
+  "bytes": 7414,
+  "channels": 1
+ },
+ "sfx/creature/kamneklyk/whoosh_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_234547",
+  "lic_all": [
+   "fs_234547"
+  ],
+  "src": "fs_234547/234547_4238641-hq.ogg",
+  "duration": 0.5,
+  "lead_ms": 1.79,
+  "true_peak": -2.3,
+  "lufs": -11.7,
+  "bytes": 7219,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/attack_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_506665",
+  "lic_all": [
+   "fs_456814",
+   "fs_506665"
+  ],
+  "src": "fs_506665/506665_4921277-hq.ogg",
+  "duration": 0.9,
+  "lead_ms": 0.57,
+  "true_peak": -2.1,
+  "lufs": -11.2,
+  "bytes": 11799,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/attack_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_456814",
+  "lic_all": [
+   "fs_456814",
+   "fs_506665"
+  ],
+  "src": "fs_456814/456814_9159316-hq.ogg",
+  "duration": 0.9,
+  "lead_ms": 0.57,
+  "true_peak": -2.4,
+  "lufs": -11.5,
+  "bytes": 11313,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/death_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_456814",
+  "lic_all": [
+   "fs_456814",
+   "fs_479825",
+   "fs_481936",
+   "fs_515313"
+  ],
+  "src": "fs_456814/456814_9159316-hq.ogg",
+  "duration": 2.1,
+  "lead_ms": 0.95,
+  "true_peak": -2.5,
+  "lufs": -12.6,
+  "bytes": 22259,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/death_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_726217",
+  "lic_all": [
+   "fs_139952",
+   "fs_183452",
+   "fs_456814",
+   "fs_726217"
+  ],
+  "src": "fs_726217/726217_14889307-hq.ogg",
+  "duration": 2.1,
+  "lead_ms": 1.04,
+  "true_peak": -1.1,
+  "lufs": -12.1,
+  "bytes": 22078,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/fall_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_869103",
+  "lic_all": [
+   "fs_584891",
+   "fs_675728",
+   "fs_675969",
+   "fs_754421",
+   "fs_869103"
+  ],
+  "src": "fs_869103/869103_11162537-hq.ogg",
+  "duration": 1.594,
+  "lead_ms": 1.34,
+  "true_peak": -2.6,
+  "lufs": -13.5,
+  "bytes": 17508,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/fall_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_438343",
+  "lic_all": [
+   "fs_408141",
+   "fs_438343",
+   "fs_481936",
+   "fs_486263",
+   "fs_675969"
+  ],
+  "src": "fs_438343/438343_2524442-hq.ogg",
+  "duration": 1.65,
+  "lead_ms": 1.47,
+  "true_peak": -2.0,
+  "lufs": -12.9,
+  "bytes": 18369,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/hurt_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_183452",
+  "lic_all": [
+   "fs_183452",
+   "fs_506665",
+   "fs_521675"
+  ],
+  "src": "fs_183452/183452_418644-hq.ogg",
+  "duration": 0.55,
+  "lead_ms": 2.0,
+  "true_peak": -1.9,
+  "lufs": -11.0,
+  "bytes": 9108,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/hurt_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_501302",
+  "lic_all": [
+   "fs_456814",
+   "fs_501302",
+   "fs_521675"
+  ],
+  "src": "fs_501302/501302_10865671-hq.ogg",
+  "duration": 0.55,
+  "lead_ms": 0.52,
+  "true_peak": -2.5,
+  "lufs": -13.2,
+  "bytes": 8407,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/hurt_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_481936",
+  "lic_all": [
+   "fs_481936",
+   "fs_506665",
+   "fs_521675"
+  ],
+  "src": "fs_481936/481936_2524442-hq.ogg",
+  "duration": 0.55,
+  "lead_ms": 1.5,
+  "true_peak": -1.7,
+  "lufs": -10.0,
+  "bytes": 8764,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/impact_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_481936",
+  "lic_all": [
+   "fs_481936",
+   "fs_584891",
+   "fs_675969",
+   "fs_754421"
+  ],
+  "src": "fs_481936/481936_2524442-hq.ogg",
+  "duration": 0.995,
+  "lead_ms": 1.97,
+  "true_peak": -2.2,
+  "lufs": -13.0,
+  "bytes": 11953,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/impact_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_183453",
+  "lic_all": [
+   "fs_183453",
+   "fs_512243",
+   "fs_521675",
+   "fs_584891",
+   "fs_675969"
+  ],
+  "src": "fs_183453/183453_418644-hq.ogg",
+  "duration": 0.736,
+  "lead_ms": 2.0,
+  "true_peak": -1.5,
+  "lufs": -14.3,
+  "bytes": 11151,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/impact_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_869103",
+  "lic_all": [
+   "fs_675969",
+   "fs_754421",
+   "fs_869103"
+  ],
+  "src": "fs_869103/869103_11162537-hq.ogg",
+  "duration": 0.994,
+  "lead_ms": 1.38,
+  "true_peak": -2.0,
+  "lufs": -13.2,
+  "bytes": 13128,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/roar_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_456814",
+  "lic_all": [
+   "fs_199803",
+   "fs_456814",
+   "fs_479825",
+   "fs_506665",
+   "fs_754421"
+  ],
+  "src": "fs_456814/456814_9159316-hq.ogg",
+  "duration": 2.45,
+  "lead_ms": 1.02,
+  "true_peak": -2.1,
+  "lufs": -11.4,
+  "bytes": 27041,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/roar_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_456814",
+  "lic_all": [
+   "fs_456814",
+   "fs_479825",
+   "fs_726217",
+   "fs_754421",
+   "fs_879263"
+  ],
+  "src": "fs_456814/456814_9159316-hq.ogg",
+  "duration": 2.45,
+  "lead_ms": 0.57,
+  "true_peak": -2.4,
+  "lufs": -11.4,
+  "bytes": 22628,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/roots_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_501303",
+  "lic_all": [
+   "fs_456814",
+   "fs_501303",
+   "fs_707535"
+  ],
+  "src": "fs_501303/501303_10865671-hq.ogg",
+  "duration": 0.8,
+  "lead_ms": 0.36,
+  "true_peak": -2.4,
+  "lufs": -13.2,
+  "bytes": 12467,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/roots_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_481936",
+  "lic_all": [
+   "fs_481936",
+   "fs_506665",
+   "fs_707535"
+  ],
+  "src": "fs_481936/481936_2524442-hq.ogg",
+  "duration": 0.8,
+  "lead_ms": 0.61,
+  "true_peak": -1.8,
+  "lufs": -13.2,
+  "bytes": 11374,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/special_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_222521",
+  "lic_all": [
+   "fs_222521",
+   "fs_481936",
+   "fs_512243",
+   "fs_675969",
+   "fs_879263"
+  ],
+  "src": "fs_222521/222521_255863-hq.ogg",
+  "duration": 1.598,
+  "lead_ms": 1.25,
+  "true_peak": -1.9,
+  "lufs": -12.0,
+  "bytes": 18626,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/special_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_222521",
+  "lic_all": [
+   "fs_157804",
+   "fs_222521",
+   "fs_408141",
+   "fs_481936",
+   "fs_501303",
+   "fs_675969"
+  ],
+  "src": "fs_222521/222521_255863-hq.ogg",
+  "duration": 1.6,
+  "lead_ms": 0.48,
+  "true_peak": -2.1,
+  "lufs": -12.6,
+  "bytes": 21160,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/whoosh_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_877977",
+  "lic_all": [
+   "fs_877977"
+  ],
+  "src": "fs_877977/877977_19512113-hq.ogg",
+  "duration": 0.5,
+  "lead_ms": 0.5,
+  "true_peak": -2.9,
+  "lufs": -13.2,
+  "bytes": 6495,
+  "channels": 1
+ },
+ "sfx/creature/kornelom/whoosh_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_234547",
+  "lic_all": [
+   "fs_234547"
+  ],
+  "src": "fs_234547/234547_4238641-hq.ogg",
+  "duration": 0.5,
+  "lead_ms": 2.0,
+  "true_peak": -2.1,
+  "lufs": -12.2,
+  "bytes": 6963,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/attack_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_547368",
+  "lic_all": [
+   "fs_122183",
+   "fs_338674",
+   "fs_439280",
+   "fs_547368"
+  ],
+  "src": "fs_547368/547368_10912485-hq.ogg",
+  "duration": 0.62,
+  "lead_ms": 1.18,
+  "true_peak": -2.2,
+  "lufs": -11.0,
+  "bytes": 9111,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/attack_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_547369",
+  "lic_all": [
+   "fs_122183",
+   "fs_338674",
+   "fs_439280",
+   "fs_547369"
+  ],
+  "src": "fs_547369/547369_10912485-hq.ogg",
+  "duration": 0.6,
+  "lead_ms": 0.48,
+  "true_peak": -2.6,
+  "lufs": -11.2,
+  "bytes": 8767,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/attack_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_483190",
+  "lic_all": [
+   "fs_122183",
+   "fs_483190",
+   "fs_547369"
+  ],
+  "src": "fs_483190/483190_6150892-hq.ogg",
+  "duration": 0.62,
+  "lead_ms": 0.45,
+  "true_peak": -2.6,
+  "lufs": -11.0,
+  "bytes": 8991,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/bite_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_830093",
+  "lic_all": [
+   "fs_385966",
+   "fs_547369",
+   "fs_584891",
+   "fs_675969",
+   "fs_754421",
+   "fs_784768",
+   "fs_830093"
+  ],
+  "src": "fs_830093/830093_6775466-hq.ogg",
+  "duration": 0.5,
+  "lead_ms": 1.61,
+  "true_peak": -2.4,
+  "lufs": -11.2,
+  "bytes": 9061,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/bite_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_830093",
+  "lic_all": [
+   "fs_192146",
+   "fs_365574",
+   "fs_547368",
+   "fs_584891",
+   "fs_675969",
+   "fs_754421",
+   "fs_830093"
+  ],
+  "src": "fs_830093/830093_6775466-hq.ogg",
+  "duration": 0.5,
+  "lead_ms": 1.75,
+  "true_peak": -2.4,
+  "lufs": -10.8,
+  "bytes": 9709,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/bite_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_830093",
+  "lic_all": [
+   "fs_512243",
+   "fs_547369",
+   "fs_584891",
+   "fs_630594",
+   "fs_675969",
+   "fs_754421",
+   "fs_830093"
+  ],
+  "src": "fs_830093/830093_6775466-hq.ogg",
+  "duration": 0.499,
+  "lead_ms": 1.41,
+  "true_peak": -2.0,
+  "lufs": -10.7,
+  "bytes": 8870,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/death_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_547369",
+  "lic_all": [
+   "fs_157285",
+   "fs_338674",
+   "fs_439280",
+   "fs_547369",
+   "fs_826543"
+  ],
+  "src": "fs_547369/547369_10912485-hq.ogg",
+  "duration": 1.508,
+  "lead_ms": 1.68,
+  "true_peak": -2.5,
+  "lufs": -13.4,
+  "bytes": 15055,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/death_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_547368",
+  "lic_all": [
+   "fs_122183",
+   "fs_338674",
+   "fs_547368",
+   "fs_827539"
+  ],
+  "src": "fs_547368/547368_10912485-hq.ogg",
+  "duration": 2.6,
+  "lead_ms": 1.52,
+  "true_peak": -2.1,
+  "lufs": -12.9,
+  "bytes": 27340,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/fall_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_504626",
+  "lic_all": [
+   "fs_504626",
+   "fs_584891",
+   "fs_675969"
+  ],
+  "src": "fs_504626/504626_4437257-hq.ogg",
+  "duration": 0.9,
+  "lead_ms": 1.88,
+  "true_peak": -2.4,
+  "lufs": -12.8,
+  "bytes": 12527,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/fall_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_210867",
+  "lic_all": [
+   "fs_210867",
+   "fs_365574",
+   "fs_584891",
+   "fs_675969",
+   "fs_754421"
+  ],
+  "src": "fs_210867/210867_1901640-hq.ogg",
+  "duration": 0.896,
+  "lead_ms": 1.47,
+  "true_peak": -1.6,
+  "lufs": -11.9,
+  "bytes": 11252,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/hurt_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_157285",
+  "lic_all": [
+   "fs_122183",
+   "fs_157285"
+  ],
+  "src": "fs_157285/157285_2123163-hq.ogg",
+  "duration": 0.5,
+  "lead_ms": 0.43,
+  "true_peak": -2.1,
+  "lufs": -10.5,
+  "bytes": 8574,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/hurt_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_163280",
+  "lic_all": [
+   "fs_122183",
+   "fs_163280",
+   "fs_826543"
+  ],
+  "src": "fs_163280/163280_2183018-hq.ogg",
+  "duration": 0.5,
+  "lead_ms": 0.45,
+  "true_peak": -2.3,
+  "lufs": -11.1,
+  "bytes": 8065,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/hurt_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_827541",
+  "lic_all": [
+   "fs_439280",
+   "fs_826543",
+   "fs_827541"
+  ],
+  "src": "fs_827541/827541_71257-hq.ogg",
+  "duration": 0.5,
+  "lead_ms": 1.13,
+  "true_peak": -2.2,
+  "lufs": -10.3,
+  "bytes": 7909,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/roar_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_338674",
+  "lic_all": [
+   "fs_199803",
+   "fs_338674",
+   "fs_439280",
+   "fs_547368",
+   "fs_584891",
+   "fs_754421"
+  ],
+  "src": "fs_338674/338674_4067257-hq.ogg",
+  "duration": 2.432,
+  "lead_ms": 1.11,
+  "true_peak": -2.6,
+  "lufs": -13.2,
+  "bytes": 25664,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/roar_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_547369",
+  "lic_all": [
+   "fs_199803",
+   "fs_338674",
+   "fs_439280",
+   "fs_500646",
+   "fs_547369",
+   "fs_584891",
+   "fs_754421"
+  ],
+  "src": "fs_547369/547369_10912485-hq.ogg",
+  "duration": 2.441,
+  "lead_ms": 1.34,
+  "true_peak": -2.2,
+  "lufs": -11.4,
+  "bytes": 25414,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/roar_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_547368",
+  "lic_all": [
+   "fs_199803",
+   "fs_439280",
+   "fs_483190",
+   "fs_547368",
+   "fs_584891",
+   "fs_754421"
+  ],
+  "src": "fs_547368/547368_10912485-hq.ogg",
+  "duration": 2.296,
+  "lead_ms": 0.66,
+  "true_peak": -2.3,
+  "lufs": -11.7,
+  "bytes": 24860,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/special_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_338674",
+  "lic_all": [
+   "fs_122183",
+   "fs_338674",
+   "fs_439280",
+   "fs_547368"
+  ],
+  "src": "fs_338674/338674_4067257-hq.ogg",
+  "duration": 1.1,
+  "lead_ms": 0.39,
+  "true_peak": -2.2,
+  "lufs": -12.1,
+  "bytes": 13082,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/special_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_483190",
+  "lic_all": [
+   "fs_122183",
+   "fs_338674",
+   "fs_439280",
+   "fs_483190",
+   "fs_547369"
+  ],
+  "src": "fs_483190/483190_6150892-hq.ogg",
+  "duration": 1.1,
+  "lead_ms": 0.25,
+  "true_peak": -2.5,
+  "lufs": -11.5,
+  "bytes": 12990,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/whoosh_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_234547",
+  "lic_all": [
+   "fs_234547"
+  ],
+  "src": "fs_234547/234547_4238641-hq.ogg",
+  "duration": 0.45,
+  "lead_ms": 1.52,
+  "true_peak": -2.0,
+  "lufs": -11.6,
+  "bytes": 7113,
+  "channels": 1
+ },
+ "sfx/creature/tenerys/whoosh_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_877977",
+  "lic_all": [
+   "fs_877977"
+  ],
+  "src": "fs_877977/877977_19512113-hq.ogg",
+  "duration": 0.4,
+  "lead_ms": 0.45,
+  "true_peak": -2.4,
+  "lufs": -70.0,
+  "bytes": 6278,
+  "channels": 1
+ },
+ "sfx/creature/velkor/attack_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_407631",
+  "lic_all": [
+   "fs_407631",
+   "fs_867549"
+  ],
+  "src": "fs_407631/407631_3216899-hq.ogg",
+  "duration": 0.64,
+  "lead_ms": 0.54,
+  "true_peak": -2.6,
+  "lufs": -11.1,
+  "bytes": 10086,
+  "channels": 1
+ },
+ "sfx/creature/velkor/attack_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_407631",
+  "lic_all": [
+   "fs_407631",
+   "fs_437111"
+  ],
+  "src": "fs_407631/407631_3216899-hq.ogg",
+  "duration": 0.632,
+  "lead_ms": 0.29,
+  "true_peak": -2.6,
+  "lufs": -11.9,
+  "bytes": 9215,
+  "channels": 1
+ },
+ "sfx/creature/velkor/attack_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_407631",
+  "lic_all": [
+   "fs_407631",
+   "fs_867549"
+  ],
+  "src": "fs_407631/407631_3216899-hq.ogg",
+  "duration": 0.7,
+  "lead_ms": 0.54,
+  "true_peak": -2.6,
+  "lufs": -11.3,
+  "bytes": 10197,
+  "channels": 1
+ },
+ "sfx/creature/velkor/death_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_757773",
+  "lic_all": [
+   "fs_757773",
+   "fs_827111"
+  ],
+  "src": "fs_757773/757773_7455632-hq.ogg",
+  "duration": 2.8,
+  "lead_ms": 1.16,
+  "true_peak": -2.3,
+  "lufs": -11.3,
+  "bytes": 26944,
+  "channels": 1
+ },
+ "sfx/creature/velkor/death_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_776204",
+  "lic_all": [
+   "fs_776204",
+   "fs_827111"
+  ],
+  "src": "fs_776204/776204_14006003-hq.ogg",
+  "duration": 2.8,
+  "lead_ms": 0.93,
+  "true_peak": -2.4,
+  "lufs": -10.6,
+  "bytes": 27749,
+  "channels": 1
+ },
+ "sfx/creature/velkor/fall_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_504626",
+  "lic_all": [
+   "fs_481936",
+   "fs_504626",
+   "fs_584891",
+   "fs_675969"
+  ],
+  "src": "fs_504626/504626_4437257-hq.ogg",
+  "duration": 0.896,
+  "lead_ms": 0.98,
+  "true_peak": -2.1,
+  "lufs": -13.2,
+  "bytes": 12538,
+  "channels": 1
+ },
+ "sfx/creature/velkor/fall_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_210867",
+  "lic_all": [
+   "fs_210867",
+   "fs_584891",
+   "fs_675969",
+   "fs_754421"
+  ],
+  "src": "fs_210867/210867_1901640-hq.ogg",
+  "duration": 0.995,
+  "lead_ms": 1.61,
+  "true_peak": -1.7,
+  "lufs": -12.4,
+  "bytes": 11901,
+  "channels": 1
+ },
+ "sfx/creature/velkor/hurt_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_407631",
+  "lic_all": [
+   "fs_407631",
+   "fs_867549"
+  ],
+  "src": "fs_407631/407631_3216899-hq.ogg",
+  "duration": 0.5,
+  "lead_ms": 0.57,
+  "true_peak": -2.5,
+  "lufs": -12.3,
+  "bytes": 9257,
+  "channels": 1
+ },
+ "sfx/creature/velkor/hurt_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_407631",
+  "lic_all": [
+   "fs_407631"
+  ],
+  "src": "fs_407631/407631_3216899-hq.ogg",
+  "duration": 0.5,
+  "lead_ms": 2.0,
+  "true_peak": -2.5,
+  "lufs": -13.3,
+  "bytes": 8732,
+  "channels": 1
+ },
+ "sfx/creature/velkor/hurt_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_407631",
+  "lic_all": [
+   "fs_407631",
+   "fs_437111"
+  ],
+  "src": "fs_407631/407631_3216899-hq.ogg",
+  "duration": 0.493,
+  "lead_ms": 0.29,
+  "true_peak": -2.5,
+  "lufs": -12.0,
+  "bytes": 8046,
+  "channels": 1
+ },
+ "sfx/creature/velkor/impact_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_183452",
+  "lic_all": [
+   "fs_183452",
+   "fs_584891",
+   "fs_675969",
+   "fs_779805"
+  ],
+  "src": "fs_183452/183452_418644-hq.ogg",
+  "duration": 0.476,
+  "lead_ms": 1.29,
+  "true_peak": -1.5,
+  "lufs": -11.6,
+  "bytes": 8581,
+  "channels": 1
+ },
+ "sfx/creature/velkor/impact_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_183450",
+  "lic_all": [
+   "fs_183450",
+   "fs_365574",
+   "fs_521675",
+   "fs_584891",
+   "fs_675969"
+  ],
+  "src": "fs_183450/183450_418644-hq.ogg",
+  "duration": 0.471,
+  "lead_ms": 1.81,
+  "true_peak": -1.6,
+  "lufs": -12.0,
+  "bytes": 8011,
+  "channels": 1
+ },
+ "sfx/creature/velkor/impact_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_481936",
+  "lic_all": [
+   "fs_365574",
+   "fs_481936",
+   "fs_584891",
+   "fs_675969"
+  ],
+  "src": "fs_481936/481936_2524442-hq.ogg",
+  "duration": 0.49,
+  "lead_ms": 1.56,
+  "true_peak": -2.0,
+  "lufs": -10.4,
+  "bytes": 8064,
+  "channels": 1
+ },
+ "sfx/creature/velkor/roar_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_757773",
+  "lic_all": [
+   "fs_199803",
+   "fs_754421",
+   "fs_757773",
+   "fs_827111"
+  ],
+  "src": "fs_757773/757773_7455632-hq.ogg",
+  "duration": 2.45,
+  "lead_ms": 1.11,
+  "true_peak": -2.4,
+  "lufs": -11.6,
+  "bytes": 27290,
+  "channels": 1
+ },
+ "sfx/creature/velkor/roar_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_776204",
+  "lic_all": [
+   "fs_199803",
+   "fs_754421",
+   "fs_776204",
+   "fs_827111"
+  ],
+  "src": "fs_776204/776204_14006003-hq.ogg",
+  "duration": 2.45,
+  "lead_ms": 1.18,
+  "true_peak": -2.2,
+  "lufs": -10.7,
+  "bytes": 27168,
+  "channels": 1
+ },
+ "sfx/creature/velkor/roar_2.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_776204",
+  "lic_all": [
+   "fs_199803",
+   "fs_754421",
+   "fs_757773",
+   "fs_776204"
+  ],
+  "src": "fs_776204/776204_14006003-hq.ogg",
+  "duration": 2.45,
+  "lead_ms": 1.16,
+  "true_peak": -2.5,
+  "lufs": -10.9,
+  "bytes": 26683,
+  "channels": 1
+ },
+ "sfx/creature/velkor/special_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_776204",
+  "lic_all": [
+   "fs_479722",
+   "fs_776204",
+   "fs_827111"
+  ],
+  "src": "fs_776204/776204_14006003-hq.ogg",
+  "duration": 1.25,
+  "lead_ms": 0.63,
+  "true_peak": -2.4,
+  "lufs": -11.2,
+  "bytes": 15145,
+  "channels": 1
+ },
+ "sfx/creature/velkor/special_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_757773",
+  "lic_all": [
+   "fs_479722",
+   "fs_757773",
+   "fs_827111"
+  ],
+  "src": "fs_757773/757773_7455632-hq.ogg",
+  "duration": 1.25,
+  "lead_ms": 0.66,
+  "true_peak": -2.3,
+  "lufs": -12.0,
+  "bytes": 14826,
+  "channels": 1
+ },
+ "sfx/creature/velkor/whoosh_0.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_234547",
+  "lic_all": [
+   "fs_234547"
+  ],
+  "src": "fs_234547/234547_4238641-hq.ogg",
+  "duration": 0.4,
+  "lead_ms": 1.7,
+  "true_peak": -2.2,
+  "lufs": -70.0,
+  "bytes": 6546,
+  "channels": 1
+ },
+ "sfx/creature/velkor/whoosh_1.ogg": {
+  "kind": "sfx",
+  "recipe": "creature",
+  "lic": "fs_877977",
+  "lic_all": [
+   "fs_877977"
+  ],
+  "src": "fs_877977/877977_19512113-hq.ogg",
+  "duration": 0.4,
+  "lead_ms": 0.45,
+  "true_peak": -2.6,
+  "lufs": -70.0,
+  "bytes": 6143,
+  "channels": 1
+ },
  "sfx/forest/fog_reveal_0.ogg": {
   "kind": "sfx",
   "lic": "fs_715784",

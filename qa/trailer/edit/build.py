@@ -145,7 +145,8 @@ def main():
             image = image.resize((W, H), Image.LANCZOS)
         if "zoom" in c:
             z0, z1 = c["zoom"]
-            t = smooth(k / max(1, c["n"] - 1))
+            t = k / max(1, c["n"] - 1)
+            t = {"in": t * t * t, "out": 1 - (1 - t) ** 3, "linear": t}.get(c.get("ease", ""), smooth(t))
             image = crop_zoom(image, [z0[j] + (z1[j] - z0[j]) * t for j in range(3)])
         return image
 

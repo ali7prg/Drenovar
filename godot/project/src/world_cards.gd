@@ -15,6 +15,12 @@ const Lang = preload("res://src/i18n/loc.gd")
 const UiKit = preload("res://src/ui_kit.gd")
 const KitMore = preload("res://src/kit_more.gd")
 const CreatureVisuals = preload("res://src/creature_visuals.gd")
+const BeastCard = preload("res://src/beast_card.gd")
+## Trophies of a hunt (server catalog `item`) and the rare crystal (`rare`): icon and name.
+const TROPHIES := {"claws": "Когти", "antlers": "Ветвистые рога", "bones": "Кости", "heartwood": "Сердцевина дуба",
+	"horns": "Рога", "fangs": "Клыки", "scales": "Чешуя", "armor_plates": "Пластины"}
+const CRYSTALS := {"dusk_crystal": ["crystal_dusk", "Сумеречный кристалл"], "forest_crystal": ["crystal_forest", "Лесной кристалл"],
+	"stone_crystal": ["crystal_stone", "Каменный кристалл"], "ember_crystal": ["crystal_stone", "Огненный кристалл"]}
 const ROMAN := ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"]
 const MATERIALS := {"claws":"когтей", "horns":"рогов", "fangs":"клыков", "scales":"чешуи", "antlers":"рогов", "bones":"костей",
 	"armor_plates":"пластин", "heartwood":"сердцевины дуба"}
@@ -88,6 +94,10 @@ func action(parent: Container, caption: String, callback: Callable, enabled := t
 
 func creature_portrait(encounter: Dictionary) -> Texture2D:
 	var species := str(encounter.get("species", encounter.spec.get("id", "velkor")))
+	# The head from the creature's key art (godot/tools/creature_art), as on its card.
+	var head_art := BeastCard.art(CreatureVisuals.shown_species(species), "head")
+	if head_art != null:
+		return head_art
 	var portraits: Array = CreatureVisuals.entry(species).get("portraits", []) if CreatureVisuals.active(species) else []
 	var path := str(portraits[clampi(int(encounter.level), 1, 3) - 1]) if portraits.size() == 3 else ""
 	if not path.is_empty() and ResourceLoader.exists(path):
@@ -105,98 +115,110 @@ func encounter(encounter: Dictionary) -> void:
 	var city_hunt: bool = ui.map_name == "city"
 	var spec: Dictionary = encounter.spec
 	var level := int(spec.get("requiredHall", 1))
+	var tier := clampi(int(encounter.level), 1, 3)
+	var species := CreatureVisuals.shown_species(species_of(encounter))
 	var available: bool = encounter.status != "defeated" and int(encounter.hp) > 0
-	ui.open_modal(spec.name if city_hunt else ui.encounter_title(encounter), "city_target" if city_hunt else "right",
-		Lang.t("ДИКИЕ ЗЕМЛИ") if city_hunt else Lang.t("ДРЕНОВАР · ДИКИЕ ЗЕМЛИ"))
-	var details: Container = ui.modal_body
-	if city_hunt:
-		# The live creature on the left of the city window (as before), in an ink-washed frame.
-		var card := HBoxContainer.new()
-		card.add_theme_constant_override("separation", 14)
-		ui.modal_body.add_child(card)
-		var frame := PanelContainer.new()
-		frame.name = "CreatureFrame"
-		frame.add_theme_stylebox_override("panel", UiKit.nine("kit_strip", Vector4(26, 14, 26, 14), Vector4(10, 10, 10, 10)))
-		frame.custom_minimum_size.x = 150
-		frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		card.add_child(frame)
-		details = VBoxContainer.new()
-		details.add_theme_constant_override("separation", 8)
-		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.add_child(details)
-		var portrait := VBoxContainer.new()
-		frame.add_child(portrait)
-		var preview: Control = ui.create_unit_preview(portrait, 145)
-		var species: String = encounter.get("species", spec.get("id", ""))
-		if ui.data.creatureModels.has(species):
-			var tier := clampi(int(encounter.level), 1, 3)
-			var model: String = CreatureVisuals.model_path(species, tier, ui.data.creatureModels[species][tier - 1])
-			ui.load_unit_preview.call_deferred(preview, {"preview":model, "drill":"idle", "creature":species, "level":tier}, 0.63)
-		var badge: Label = UiKit.label(portrait, Lang.t("УРОВЕНЬ %s") % roman(int(encounter.level)), 15, UiKit.GOLD, UiKit.LABEL_FONT, false)
-		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	else:
-		var where := coordinates(encounter.get("position", {}))
-		head(creature_portrait(encounter), ui.encounter_title(encounter),
-			Lang.t("Дикие земли · %s") % where, roman(int(encounter.level)), Color("#56624a"))
-	var tiers := HBoxContainer.new()
-	tiers.name = "Tiers"
-	tiers.add_theme_constant_override("separation", 8)
-	details.add_child(tiers)
-	var tier_caption: Label = UiKit.label(tiers, Lang.t("Уровень"), 16, UiKit.INK_MUTED, UiKit.LABEL_FONT, false)
-	tier_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var encounters: Array = ui.state.get("encounters", []) if city_hunt else nearest_first(ui.state.world.encounters)
-	# One button per level: this creature for its own level, the nearest lair for the others. Since
-	# the world creatures (kornelom-world-v1: 12 oaks, 12 Velkors) a row of every lair (I II III I …)
-	# grew wider than the screen and pushed the docked window, «Gather a squad» with it, off its edge.
-	# World creatures carry their kind in spec.id (city creatures in "species"): a Velkor window
-	# lists Velkors, a Rootbreaker window Rootbreakers.
-	var by_level := {int(encounter.level): encounter}
-	var kind := species_of(encounter)
-	for other: Dictionary in encounters:
-		if species_of(other) == kind and not by_level.has(int(other.level)):
-			by_level[int(other.level)] = other
-	var levels := by_level.keys()
-	levels.sort()
-	for level_key: int in levels:
-		var other: Dictionary = by_level[level_key]
-		var tier: Button = ui.button(tiers, roman(int(other.level)), ui.inspect_current_encounter.bind(other.id))
-		tier.accessibility_name = ui.encounter_title(other)
-		styled(tier, "primary" if other.id == encounter.id else "tertiary", 44)
-		tier.custom_minimum_size.x = 58
-	var health := KitMore.Card.new()
-	health.name = "Health"
-	health.icon = UiKit.tex("kit_emb_shield")
-	health.icon_mode = "disc"
-	health.title = Lang.t("Здоровье")
-	health.bar = (float(encounter.hp) / float(maxi(1, int(spec.hp)))) if available else 0.0
-	health.bar_green = true
-	health.bar_text = "%d / %d" % [int(encounter.hp) if available else 0, int(spec.hp)]
-	health.custom_minimum_size.y = 84
-	details.add_child(health)
-	var rewards: Dictionary = spec.get("rewards", {})
-	var reward_chips: Array = []
-	if not rewards.is_empty():
-		reward_chips.append([ui.resource_icons.get("food"), Lang.t("+%d еды") % int(rewards.get("food", 0)), UiKit.GOLD])
-		reward_chips.append([UiKit.tex("kit_emb_chest"), "%d %s" % [int(rewards.get("material", 0)), Lang.t(MATERIALS.get(spec.get("item", ""), "трофеев"))], UiKit.GOLD])
-		reward_chips.append([UiKit.tex("kit_emb_up"), Lang.t("%d опыта") % int(spec.get("xp", 0)), UiKit.GOLD])
+	# The owner's Viking Rise reference: a card beside the creature, its key art bursting out of the
+	# top, the name on a ribbon, what the hunt can bring, the squad it asks for, two actions.
+	ui.open_modal(ui.encounter_title(encounter), "beast")
+	ui.modal_tools.show()
+	var head := VBoxContainer.new()
+	head.name = "BeastHead"
+	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_theme_constant_override("separation", 0)
+	ui.modal_tools.add_child(head)
+	var where := ""
 	if not city_hunt:
-		reward_chips.append([UiKit.tex("kit_emb_march"), distance(encounter.get("position", {})), Color("#f6e2b8")])
-	if not reward_chips.is_empty():
-		var row := KitMore.ChipRow.new()
-		row.name = "Rewards"
-		row.chips = reward_chips.filter(func(entry): return not str(entry[1]).is_empty())
-		details.add_child(row)
-	if city_hunt:
-		var dossier := VBoxContainer.new()
-		var about_button: Button = styled(ui.button(details, Lang.t("О существе"), func(): dossier.visible = not dossier.visible), "tertiary", 44)
-		about_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		about_button.custom_minimum_size.x = 180
-		details.add_child(dossier)
-		dossier.hide()
-		UiKit.label(dossier, Lang.t("Мощь %d · Атака %d · Защита %d") % [int(spec.strength), int(spec.attack), int(spec.defense)], 16, UiKit.INK)
-	else:
-		var about := str(CreatureVisuals.entry(str(encounter.get("species", spec.get("id", "")))).get("description", ""))
-		UiKit.label(details, about if not about.is_empty() else Lang.t("Рывком бьёт по передней линии. Копейщики могут принять удар, пока стрелки ведут огонь."), 16, UiKit.INK_MUTED)
+		where = coordinates(encounter.get("position", {}))
+		var away := distance(encounter.get("position", {}))
+		if not away.is_empty():
+			where += " · " + away
+	var card := BeastCard.new(species, tier, roman(tier), where)
+	card.accessibility_name = ui.encounter_title(encounter)
+	head.add_child(card)
+	var ribbon := PanelContainer.new()
+	ribbon.name = "BeastRibbon"
+	ribbon.add_theme_stylebox_override("panel", UiKit.nine("kit_strip", Vector4(26, 14, 26, 14), Vector4(18, 4, 8, 4)))
+	head.add_child(ribbon)
+	var ribbon_row := HBoxContainer.new()
+	ribbon_row.add_theme_constant_override("separation", 6)
+	ribbon.add_child(ribbon_row)
+	var left_space := Control.new()
+	left_space.custom_minimum_size.x = 40
+	left_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ribbon_row.add_child(left_space)
+	var title := Label.new()
+	title.name = "BeastTitle"
+	title.text = ui.encounter_title(encounter)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.add_theme_font_override("font", UiKit.TITLE_FONT)
+	title.add_theme_font_size_override("font_size", UiKit.fit_size(UiKit.TITLE_FONT, title.text, 262.0, 23, 14))
+	title.add_theme_color_override("font_color", UiKit.GOLD)
+	title.add_theme_color_override("font_outline_color", Color("#1a0f06"))
+	title.add_theme_constant_override("outline_size", 6)
+	ribbon_row.add_child(title)
+	var close := UiKit.close_button(ui.close_modal)
+	close.name = "BeastClose"
+	close.custom_minimum_size = Vector2(40, 40)
+	ribbon_row.add_child(close)
+	var details: Container = ui.modal_body
+	details.add_theme_constant_override("separation", 7)
+	# Health, thin, under the ribbon.
+	var health := HBoxContainer.new()
+	health.name = "Health"
+	health.add_theme_constant_override("separation", 10)
+	details.add_child(health)
+	var health_caption: Label = UiKit.label(health, Lang.t("Здоровье"), 16, UiKit.INK_MUTED, UiKit.LABEL_FONT, false)
+	health_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var bar := UiKit.progress_bar(health, (float(encounter.hp) / float(maxi(1, int(spec.hp)))) if available else 0.0, true)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.custom_minimum_size = Vector2(80, 18)
+	var health_value: Label = UiKit.label(health, "%s / %s" % [UiKit.compact(int(encounter.hp) if available else 0), UiKit.compact(int(spec.hp))], 16, UiKit.INK, UiKit.LABEL_FONT, false)
+	health_value.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# What the hunt brings: the reference's «Можно доп. получить» row of item tiles.
+	var loot := PanelContainer.new()
+	loot.name = "Rewards"
+	loot.add_theme_stylebox_override("panel", UiKit.flat(Color("#efe2c6"), Color("#c9a76a"), 10, Vector2(10, 6), 1))
+	details.add_child(loot)
+	var loot_column := VBoxContainer.new()
+	loot_column.add_theme_constant_override("separation", 4)
+	loot.add_child(loot_column)
+	var loot_caption: Label = UiKit.label(loot_column, Lang.t("Можно получить"), 15, UiKit.INK_MUTED, UiKit.LABEL_FONT, false)
+	loot_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var tiles := HBoxContainer.new()
+	tiles.name = "RewardTiles"
+	tiles.alignment = BoxContainer.ALIGNMENT_CENTER
+	tiles.add_theme_constant_override("separation", 8)
+	loot_column.add_child(tiles)
+	for entry: Array in reward_entries(species, spec):
+		tiles.add_child(reward_tile(entry[0], entry[1], entry[2], entry[3]))
+	# The dossier the second action opens in place of the rewards.
+	var dossier := VBoxContainer.new()
+	dossier.name = "Dossier"
+	dossier.add_theme_constant_override("separation", 6)
+	dossier.hide()
+	details.add_child(dossier)
+	var about := str(CreatureVisuals.entry(species).get("description", ""))
+	UiKit.label(dossier, about if not about.is_empty() else Lang.t("Рывком бьёт по передней линии. Копейщики могут принять удар, пока стрелки ведут огонь."), 16, UiKit.INK)
+	UiKit.label(dossier, Lang.t("Мощь %d · Атака %d · Защита %d") % [int(spec.strength), int(spec.attack), int(spec.defense)], 16, UiKit.BRONZE, UiKit.LABEL_FONT)
+	# The squad it asks for (the creature's displayed power), then where it lives.
+	var power := HBoxContainer.new()
+	power.name = "Recommended"
+	power.alignment = BoxContainer.ALIGNMENT_CENTER
+	power.add_theme_constant_override("separation", 8)
+	details.add_child(power)
+	var power_icon := TextureRect.new()
+	power_icon.texture = UiKit.tex("kit_ic_power")
+	power_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	power_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	power_icon.custom_minimum_size = Vector2(24, 24)
+	power_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	power.add_child(power_icon)
+	UiKit.label(power, Lang.t("Рекомендуемая сила отряда: %s") % format_power(int(spec.get("strength", 0))), 17, UiKit.INK, UiKit.LABEL_FONT, false)
 	if encounter.status == "reserved":
 		UiKit.label(details, Lang.t("Эту цель уже преследует другой отряд."), 16, UiKit.WARN)
 	elif not available:
@@ -218,14 +240,112 @@ func encounter(encounter: Dictionary) -> void:
 		ui.stage.target = ui.stage.ground_point(p)
 		ui.stage.zoom = minf(ui.stage.zoom, 42.0 if city_hunt else 85.0)
 	ui.modal_footer.show()
+	# The attack stays the footer's first child (the march tests press it there); the footer runs
+	# right to left so it stands on the right, as the reference's red «АТК», the dossier on the left.
 	var attack: Button = ui.panel_action(ui.modal_footer, Lang.t("Атаковать") if city_hunt else Lang.t("Собрать отряд"),
 		ui.compose_march.bind("city" if city_hunt else ui.world_kind(encounter), encounter.id, ui.encounter_title(encounter)),
-		not ui.player_id.is_empty() and available and encounter.status == "alive" and ui.hall_level() >= level)
+		not ui.player_id.is_empty() and available and encounter.status == "alive" and ui.hall_level() >= level, true)
+	attack.name = "BeastAttack"
+	attack.custom_minimum_size = Vector2(0, 52)
 	attack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	attack.icon = UiKit.tex("kit_emb_sword")
 	attack.expand_icon = true
-	attack.add_theme_constant_override("icon_max_width", 30)
+	attack.add_theme_constant_override("icon_max_width", 28)
+	var about_button: Button = ui.button(ui.modal_footer, Lang.t("О звере"), func() -> void:
+		dossier.visible = not dossier.visible
+		loot.visible = not dossier.visible)
+	about_button.name = "BeastAbout"
+	UiKit.style_button(about_button, "secondary", 19)
+	about_button.custom_minimum_size = Vector2(0, 52)
+	about_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.modal_footer.layout_direction = Control.LAYOUT_DIRECTION_RTL
+	for control: Control in [attack, about_button]:
+		control.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	ui.modal_footer.add_theme_constant_override("separation", 12)
 	last_open_usec = Time.get_ticks_usec() - started
+
+## Power as the reference prints it: 46 500 (thin space between thousands).
+static func format_power(value: int) -> String:
+	var digits := str(absi(value))
+	var out := ""
+	for i in digits.length():
+		if i > 0 and (digits.length() - i) % 3 == 0:
+			out += " "
+		out += digits[i]
+	return out
+
+## The hunt's rewards as item tiles: [icon, count, rarity colour, name].
+func reward_entries(species: String, spec: Dictionary) -> Array:
+	var rewards: Dictionary = spec.get("rewards", {})
+	var rows: Array = []
+	if rewards.is_empty():
+		return rows
+	rows.append([ui.resource_icons.get("food"), UiKit.compact(int(rewards.get("food", 0))), UiKit.TIERS[1], Lang.t("Еда")])
+	if int(rewards.get("hides", 0)) > 0:
+		rows.append([item_icon("hide_" + species), str(int(rewards.hides)), UiKit.TIERS[2], Lang.t("Шкуры")])
+	var item := str(spec.get("item", ""))
+	if int(rewards.get("material", 0)) > 0:
+		rows.append([item_icon(item), str(int(rewards.material)), UiKit.TIERS[3], Lang.t(TROPHIES.get(item, "Трофеи"))])
+	var rare := str(spec.get("rare", ""))
+	if CRYSTALS.has(rare) and float(rewards.get("rareChance", 0.0)) > 0.0:
+		rows.append([item_icon(CRYSTALS[rare][0]), "%d%%" % roundi(float(rewards.rareChance) * 100.0), UiKit.TIERS[4], Lang.t(CRYSTALS[rare][1])])
+	rows.append([UiKit.tex("kit_emb_up"), str(int(spec.get("xp", 0))), Color("#5b6f86"), Lang.t("Опыт")])
+	return rows
+
+static func item_icon(id: String) -> Texture2D:
+	var path := "res://assets/ui/creatures/item_%s.webp" % id
+	return load(path) if ResourceLoader.exists(path) else UiKit.tex("kit_emb_chest")
+
+## One item tile: a rarity-coloured enamel square, the item, its count in the corner.
+func reward_tile(icon: Texture2D, count: String, rarity: Color, caption: String) -> Control:
+	var tile := PanelContainer.new()
+	tile.name = "Reward_" + caption
+	tile.tooltip_text = "%s · %s" % [caption, count]
+	tile.accessibility_name = tile.tooltip_text
+	tile.custom_minimum_size = Vector2(58, 58)
+	var box := StyleBoxFlat.new()
+	box.bg_color = rarity.darkened(0.35)
+	box.border_color = rarity.lightened(0.35)
+	box.set_border_width_all(2)
+	box.set_corner_radius_all(8)
+	box.anti_aliasing = true
+	box.shadow_color = Color(0, 0, 0, 0.25)
+	box.shadow_size = 2
+	tile.add_theme_stylebox_override("panel", box)
+	var shine := TextureRect.new()
+	var gradient := Gradient.new()
+	gradient.colors = PackedColorArray([Color(rarity.lightened(0.25), 0.85), Color(rarity.darkened(0.45), 0.0)])
+	var fill := GradientTexture2D.new()
+	fill.gradient = gradient
+	fill.fill_from = Vector2(0.5, 0.0)
+	fill.fill_to = Vector2(0.5, 1.0)
+	fill.width = 8
+	fill.height = 32
+	shine.texture = fill
+	shine.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shine.stretch_mode = TextureRect.STRETCH_SCALE
+	shine.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.add_child(shine)
+	var picture := TextureRect.new()
+	picture.texture = icon
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.add_child(picture)
+	var amount := Label.new()
+	amount.name = "RewardCount"
+	amount.text = count
+	amount.add_theme_font_override("font", UiKit.LABEL_FONT)
+	amount.add_theme_font_size_override("font_size", 15)
+	amount.add_theme_color_override("font_color", UiKit.IVORY)
+	amount.add_theme_color_override("font_outline_color", Color("#120a04"))
+	amount.add_theme_constant_override("outline_size", 5)
+	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	amount.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	amount.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.add_child(amount)
+	tile.mouse_filter = Control.MOUSE_FILTER_PASS
+	return tile
 
 ## World hunts nearest to the player's town first: Древний Корнелом alone grows on 18 sites all
 ## over the map (server patch kornelom-world-v1). Distance to the lair (the first patrol point),

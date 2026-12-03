@@ -8,6 +8,7 @@ const Lang = preload("res://src/i18n/loc.gd")
 const Style = preload("res://src/forest_rescue/game/hud_style.gd")
 const UiKit = preload("res://src/ui_kit.gd")
 const CreatureVisuals = preload("res://src/creature_visuals.gd")
+const BeastCard = preload("res://src/beast_card.gd")
 ## Premium UI stage 4b (ui_premium/STAGE4B.md): the journal opens on a carved oak band with the
 ## campaign's two counts, its acts under rushnyk headings and its places on linen cards (a gold
 ## rim once the place is done); the reward reserve is one ledger card. Every text stays a Label
@@ -915,6 +916,16 @@ func open_site(site_id: String) -> void:
 		return
 	main.open_modal(String(site.get("name", "")), "left", "%s · %s" % [t("title").to_upper(), ROMAN[clampi(int(site.get("act", 1)) - 1, 0, 3)]])
 	var step := int(client.site_state(site_id).get("step", 0))
+	# While its guardian stands (until «defeat_guardian»), the place shows the beast's key art, as the
+	# world map's creature card does (src/beast_card.gd), here within its frame.
+	var guardian: Dictionary = site.get("guardian", {})
+	var guardian_species := CreatureVisuals.shown_species(String(guardian.get("species", "")))
+	if not guardian.is_empty() and step <= content.TASKS.find("defeat_guardian") and BeastCard.known(guardian_species):
+		var level := clampi(int(guardian.get("level", 1)), 1, 3)
+		var art := BeastCard.new(guardian_species, level, ["I", "II", "III"][level - 1])
+		art.contained = true
+		art.pointer_gap = -1.0
+		main.modal_body.add_child(art)
 	var next: Variant = client.adv.get("nextTask")
 	if step < 5:
 		var task_id: String = content.TASKS[clampi(step, 0, 4)]

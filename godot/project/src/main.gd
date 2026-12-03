@@ -712,6 +712,10 @@ func build_ui() -> void:
 	dimmer.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.add_child(dimmer)
 	dimmer.hide()
+	dimmer.gui_input.connect(func(event: InputEvent) -> void:
+		if modal_layout == "beast" and modal.visible and event is InputEventMouseButton and event.pressed \
+				and Time.get_ticks_msec() >= modal_scroll.armed_at:
+			close_modal())
 	city_backdrop = CityBackdrop.new()
 	root.add_child(city_backdrop)
 	city_backdrop.settled.connect(func():
@@ -3120,6 +3124,11 @@ func place_modal(layout: String) -> void:
 		"city_target":
 			anchors = Rect2(0, 0, 0.43, 1)
 			offsets = Rect2(48, 74, -62, -206)
+		"beast":
+			# A creature's card (src/world_cards.gd, the owner's Viking Rise reference): beside the
+			# creature, which the camera centres; its art rises ~110 units above the card's top.
+			anchors = Rect2(0.5, 0, 0, 1)
+			offsets = Rect2(-500, 138, 440, -150)
 		"profile":
 			anchors = Rect2(0.5, 0, 0, 1)
 			offsets = Rect2(-330, 50, 660, -66)
@@ -3179,7 +3188,7 @@ func place_modal(layout: String) -> void:
 func arrange_modal() -> void:
 	var full := modal_layout == "full"
 	var strip := modal_layout == "strip"
-	var docked := modal_layout in ["right", "left", "city_target", "sheet"]
+	var docked := modal_layout in ["right", "left", "city_target", "sheet", "beast"]
 	modal_frame.visible = not full and not strip
 	# Full windows: the tall two-board band (resources above, a larger title below).
 	var band := UiKit.header_tall_style() if full else UiKit.header_style()
@@ -3392,7 +3401,10 @@ func open_modal(title: String, layout := "center", eyebrow := "", art: Texture2D
 	modal_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED if strip else ScrollContainer.SCROLL_MODE_AUTO
 	modal_scroll.scroll_horizontal = 0
 	result_open = layout == "result"
-	modal_header.visible = not result_open and not strip
+	modal_header.visible = not result_open and not strip and layout != "beast"
+	modal_footer.layout_direction = Control.LAYOUT_DIRECTION_INHERITED
+	modal_footer.add_theme_constant_override("separation", 18)
+	modal_body.add_theme_constant_override("separation", 10)
 	modal_divider.visible = not result_open
 	var sheet: StyleBox = UiKit.bare() if strip else (result_sheet_style if result_open else web_sheet_style)
 	if modal.get_theme_stylebox("panel") != sheet:
@@ -3429,7 +3441,11 @@ func open_modal(title: String, layout := "center", eyebrow := "", art: Texture2D
 		add_hero_art(art)
 	place_modal(layout)
 	modal_body.get_parent().set_deferred("scroll_vertical", 0)
-	dimmer.color = Color.TRANSPARENT if layout in ["left", "right", "city_target", "strip"] else (Color("#10141740") if layout == "sheet" else Color("#0b0805b0"))
+	dimmer.color = Color.TRANSPARENT if layout in ["left", "right", "city_target", "strip", "beast"] else (Color("#10141740") if layout == "sheet" else Color("#0b0805b0"))
+	if layout == "beast":
+		# The creature's card closes on a tap anywhere else on the map, as the reference's does.
+		modal_scroll.outside_tap = close_modal
+		modal_scroll.armed_at = Time.get_ticks_msec() + modal_scroll.OPEN_GUARD_MSEC
 	if result_open:
 		dimmer.color = Color("#09140bc9")
 		result_notice.hide()
@@ -3545,13 +3561,19 @@ func warm_panel_textures() -> void:
 		for path: Variant in CreatureVisuals.entry(species).get("portraits", []):
 			if ResourceLoader.exists(str(path)) and ResourceLoader.load_threaded_request(str(path), "Texture2D") == OK:
 				pending.append(str(path))
+	# The creature cards' key art, halos, heads and reward items (src/beast_card.gd): decoded here,
+	# not on the first tap on a creature (that open cost 46 ms of decoding over its 40 ms budget).
+	for file: String in ResourceLoader.list_directory("res://assets/ui/creatures/"):
+		var art_path := "res://assets/ui/creatures/" + file
+		if file.get_extension() == "webp" and ResourceLoader.load_threaded_request(art_path, "Texture2D") == OK:
+			pending.append(art_path)
 	while not pending.is_empty():
 		await get_tree().process_frame
 		for full: String in pending.duplicate():
 			if ResourceLoader.load_threaded_get_status(full) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 				pending.erase(full)
 				var texture := ResourceLoader.load_threaded_get(full) as Texture2D
-				if full.begins_with("res://assets/creatures-v2/"):
+				if full.begins_with("res://assets/creatures-v2/") or full.begins_with("res://assets/ui/creatures/"):
 					if texture != null:
 						creature_portraits.append(texture)
 					continue

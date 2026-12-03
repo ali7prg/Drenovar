@@ -2461,5 +2461,15 @@
  "Железная шахта III": "Iron Mine III",
  "Сначала выполните задание": "Finish the quest first",
  "Нет такого задания": "No such quest",
- "Задания откроются после создания поселения": "Quests open once your settlement is founded"
+ "Задания откроются после создания поселения": "Quests open once your settlement is founded",
+ "Можно получить": "Possible rewards",
+ "Рекомендуемая сила отряда: %s": "Recommended squad power: %s",
+ "О звере": "About the beast",
+ "Дикие земли": "The Wilds",
+ "Сердцевина дуба": "Heartwood",
+ "Клыки": "Fangs",
+ "Чешуя": "Scales",
+ "Трофеи": "Trophies",
+ "Ветвистые рога": "Antlers",
+ "УР. %s": "LV. %s"
 }

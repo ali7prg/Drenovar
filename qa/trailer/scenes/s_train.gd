@@ -9,11 +9,10 @@ func run(d: Node) -> void:
 	await C.play_until(d, "hall")
 	d.own_camera(true)
 	game.message.text = ""
-	var view := Vector3(float(d.env("CAM_X", "0")), 0, float(d.env("CAM_Z", "5")))
-	var zoom := float(d.env("CAM_ZOOM", "34"))
-	d.camera_set(view, zoom)
-	await d.secs(0.5)
+	var zoom := float(d.env("CAM_ZOOM", "32"))
 	var barracks := C.marker(d, "B11")
+	C.frame_point(d, barracks.position, Vector2(float(d.env("BARRACKS_SX", "800")), float(d.env("BARRACKS_SY", "430"))), zoom)
+	await d.secs(0.5)
 	var at: Vector2 = d.screen_of(barracks.position) + Vector2(0, 26)
 	d.show_pointer(at + Vector2(260, 60))
 
@@ -37,8 +36,10 @@ func run(d: Node) -> void:
 	var order: Dictionary = C.open_orders(d)[0]
 	var left: float = float(order.ends_at) - game.server_time() / 1000.0
 	d.say("training ends in %.0f s" % left)
-	d.jump(left - 2.4)
-	await d.secs(0.3)
+	d.jump(left - 3.2)
+	# The window learns the new time from the realm at once (otherwise at its next poll, seconds later).
+	await d.refresh()
+	await d.secs(0.2)
 	await d.take("train_done")
 	await d.until(func(): return int(game.state.v6.healthy.get("ENG-01", 0)) >= 13, 20.0)
 	d.mark("trained")

@@ -8,6 +8,14 @@ static func marker(d: Node, concept: String) -> Dictionary:
 			return m
 	return {}
 
+## Puts the ground point `at` on the screen point `where` (canvas units) at the given zoom.
+static func frame_point(d: Node, at: Vector3, where: Vector2, zoom: float) -> void:
+	var s: Node = d.stage()
+	d.camera_set(Vector3(at.x, 0, at.z), zoom)
+	var centre: Vector2 = d.screen_of(Vector3(at.x, 0, at.z))
+	var ground: Vector3 = s.ground_at(centre + (centre - where))
+	d.camera_set(Vector3(ground.x, 0, ground.z), zoom)
+
 static func building_level(d: Node, concept: String) -> int:
 	for b in d.game.state.v6.buildings:
 		if b.type == concept:

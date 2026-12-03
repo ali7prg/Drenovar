@@ -8,11 +8,11 @@ func run(d: Node) -> void:
 	await C.play_until(d, "tree")
 	d.own_camera(true)
 	game.message.text = ""
-	var view := Vector3(float(d.env("CAM_X", "0")), 0, float(d.env("CAM_Z", "2")))
-	var zoom := float(d.env("CAM_ZOOM", "34"))
-	d.camera_set(view, zoom)
-	await d.secs(0.5)
+	var zoom := float(d.env("CAM_ZOOM", "32"))
 	var hall := C.marker(d, "B01")
+	# The Town Hall right of the quest board and low enough for its ring to open clear of the top bar.
+	C.frame_point(d, hall.position, Vector2(float(d.env("HALL_SX", "830")), float(d.env("HALL_SY", "440"))), zoom)
+	await d.secs(0.5)
 	var hall_at: Vector2 = d.screen_of(hall.position) + Vector2(0, 26)
 	d.show_pointer(hall_at + Vector2(210, 150))
 

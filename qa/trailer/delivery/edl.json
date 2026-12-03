@@ -1,0 +1,586 @@
+{
+ "sources": {
+  "hunt": "/opt/drenovar-cap/final/hunt",
+  "kill": "/opt/drenovar-cap/final/kill",
+  "open": "/opt/drenovar-cap/final/open",
+  "parade": "/opt/drenovar-cap/final/parade",
+  "train": "/opt/drenovar-cap/final/train",
+  "tree": "/opt/drenovar-cap/final/tree",
+  "tree2": "/opt/drenovar-cap/final/tree2",
+  "upgrade": "/opt/drenovar-cap/final/upgrade",
+  "world": "/opt/drenovar-cap/final/world",
+  "worldcity": "/opt/drenovar-cap/final/worldcity"
+ },
+ "art": {
+  "keep": "/home/user/Drenovar/godot/project/assets/intro/keep-wide.png",
+  "emblem": "/home/user/Drenovar/godot/project/assets/icons/drenovar_emblem.png",
+  "font": "/home/user/Drenovar/godot/project/assets/ui/fonts/Philosopher-Bold.ttf"
+ },
+ "clips": [
+  {
+   "name": "reveal",
+   "src": "open",
+   "from": 770,
+   "to": 793
+  },
+  {
+   "name": "clash",
+   "src": "open",
+   "from": 844,
+   "to": 897
+  },
+  {
+   "name": "clash_whip",
+   "src": "open",
+   "from": 898,
+   "to": 905,
+   "zoom": [
+    [
+     0.5,
+     0.5,
+     1.0
+    ],
+    [
+     0.5,
+     0.36,
+     1.3
+    ]
+   ],
+   "ease": "in"
+  },
+  {
+   "name": "settlement",
+   "src": "tree",
+   "from": 67,
+   "to": 144,
+   "dissolve": 6
+  },
+  {
+   "name": "tree_click",
+   "src": "tree2",
+   "from": 96,
+   "to": 190
+  },
+  {
+   "name": "chop_close",
+   "src": "tree2",
+   "from": 262,
+   "to": 321,
+   "zoom": [
+    [
+     0.665,
+     0.5,
+     1.6
+    ],
+    [
+     0.665,
+     0.5,
+     1.72
+    ]
+   ],
+   "ease": "linear"
+  },
+  {
+   "name": "tree_falls",
+   "src": "tree2",
+   "from": 322,
+   "to": 378
+  },
+  {
+   "name": "claim",
+   "src": "tree2",
+   "from": 392,
+   "to": 445
+  },
+  {
+   "name": "hall_ring",
+   "src": "upgrade",
+   "from": 114,
+   "to": 168
+  },
+  {
+   "name": "hall_window",
+   "src": "upgrade",
+   "from": 192,
+   "to": 262
+  },
+  {
+   "name": "hall_confirm",
+   "src": "upgrade",
+   "from": 292,
+   "to": 346
+  },
+  {
+   "name": "hall_site",
+   "src": "upgrade",
+   "from": 450,
+   "to": 480
+  },
+  {
+   "name": "hall_done",
+   "src": "upgrade",
+   "from": 594,
+   "to": 633,
+   "dissolve": 8
+  },
+  {
+   "name": "barracks_ring",
+   "src": "train",
+   "from": 130,
+   "to": 183
+  },
+  {
+   "name": "barracks_window",
+   "src": "train",
+   "from": 204,
+   "to": 296
+  },
+  {
+   "name": "barracks_timer",
+   "src": "train",
+   "from": 418,
+   "to": 452,
+   "dissolve": 8
+  },
+  {
+   "name": "parade",
+   "src": "parade",
+   "from": 384,
+   "to": 472
+  },
+  {
+   "name": "hunt_ui",
+   "src": "hunt",
+   "from": 330,
+   "to": 470
+  },
+  {
+   "name": "march",
+   "src": "hunt",
+   "from": 566,
+   "to": 620
+  },
+  {
+   "name": "hunt_clash",
+   "src": "hunt",
+   "from": 772,
+   "to": 842
+  },
+  {
+   "name": "pounce",
+   "src": "kill",
+   "from": 1104,
+   "to": 1136
+  },
+  {
+   "name": "beast_down",
+   "src": "kill",
+   "from": 1158,
+   "to": 1196
+  },
+  {
+   "name": "victory",
+   "src": "kill",
+   "from": 1213,
+   "to": 1278,
+   "zoom": [
+    [
+     0.5,
+     0.5,
+     1.0
+    ],
+    [
+     0.5,
+     0.5,
+     1.1
+    ]
+   ]
+  },
+  {
+   "name": "late_town",
+   "src": "world",
+   "from": 1539,
+   "to": 1594
+  },
+  {
+   "name": "world_map",
+   "src": "world",
+   "from": 1650,
+   "to": 1732
+  },
+  {
+   "name": "world_city",
+   "src": "worldcity",
+   "from": 1788,
+   "to": 1839
+  },
+  {
+   "name": "final_wide",
+   "src": "world",
+   "from": 1849,
+   "dissolve": 6,
+   "to": 1891
+  },
+  {
+   "name": "end",
+   "card": "end",
+   "seconds": 8.0,
+   "dissolve": 4,
+   "drift": [
+    0.15,
+    0.92
+   ],
+   "emblem_at": 0.45,
+   "emblem_in": 1.5,
+   "emblem_width": 640,
+   "emblem_center": [
+    1235,
+    380
+   ],
+   "credit": [
+    "Music: “Woodland Fantasy” and “Defying Commodus” by Matthew Pablo",
+    "matthewpablo.com  ·  CC BY 3.0  ·  edited"
+   ],
+   "credit_size": 38,
+   "credit_at": 2.6,
+   "fade_out": 0.6
+  }
+ ],
+ "voice": [
+  {
+   "id": "l1",
+   "file": "/opt/drenovar-cap/edit/vo/l1.wav",
+   "at": 1.8,
+   "text": "That beast at the tree line? Your first hunt starts back in town."
+  },
+  {
+   "id": "l2a",
+   "file": "/opt/drenovar-cap/edit/vo/l2a.wav",
+   "at": 6.217,
+   "text": "Tap a tree at the settlement's edge."
+  },
+  {
+   "id": "l2b",
+   "file": "/opt/drenovar-cap/edit/vo/l2b.wav",
+   "at": 9.733,
+   "text": "Your builder brings it down: wood for everything you build."
+  },
+  {
+   "id": "l3a",
+   "file": "/opt/drenovar-cap/edit/vo/l3a.wav",
+   "at": 14.183,
+   "text": "Open the Town Hall."
+  },
+  {
+   "id": "l3b",
+   "file": "/opt/drenovar-cap/edit/vo/l3b.wav",
+   "at": 16.067,
+   "text": "Check the next level and its cost,"
+  },
+  {
+   "id": "l3c",
+   "file": "/opt/drenovar-cap/edit/vo/l3c.wav",
+   "at": 18.633,
+   "text": "then press Upgrade."
+  },
+  {
+   "id": "l4a",
+   "file": "/opt/drenovar-cap/edit/vo/l4a.wav",
+   "at": 22.867,
+   "text": "In the Barracks, choose Spearmen and press Train."
+  },
+  {
+   "id": "l4b",
+   "file": "/opt/drenovar-cap/edit/vo/l4b.wav",
+   "at": 27.817,
+   "text": "Now you have a squad to hunt with."
+  },
+  {
+   "id": "l5a",
+   "file": "/opt/drenovar-cap/edit/vo/l5a.wav",
+   "at": 31.133,
+   "text": "Open Hunt targets and choose Tenerys."
+  },
+  {
+   "id": "l5b",
+   "file": "/opt/drenovar-cap/edit/vo/l5b.wav",
+   "at": 34.583,
+   "text": "Then march."
+  },
+  {
+   "id": "l6",
+   "file": "/opt/drenovar-cap/edit/vo/l6.wav",
+   "at": 41.783,
+   "text": "Victory brings food and trophies."
+  },
+  {
+   "id": "l7",
+   "file": "/opt/drenovar-cap/edit/vo/l7.wav",
+   "at": 44.783,
+   "text": "Those were your first minutes. Later, at Town Hall Three, the world map opens."
+  },
+  {
+   "id": "l8",
+   "file": "/opt/drenovar-cap/edit/vo/l8.wav",
+   "at": 54.4,
+   "text": "Drenovar."
+  }
+ ],
+ "subtitles": [
+  {
+   "start": 1.8,
+   "end": 3.36,
+   "text": "That beast at the tree line?"
+  },
+  {
+   "start": 3.6,
+   "end": 5.99,
+   "text": "Your first hunt starts back in town."
+  },
+  {
+   "start": 6.217,
+   "end": 8.867,
+   "text": "Tap a tree at the settlement’s edge."
+  },
+  {
+   "start": 9.733,
+   "end": 11.373,
+   "text": "Your builder brings it down:"
+  },
+  {
+   "start": 11.593,
+   "end": 13.423,
+   "text": "wood for everything you build."
+  },
+  {
+   "start": 14.183,
+   "end": 15.873,
+   "text": "Open the Town Hall."
+  },
+  {
+   "start": 16.067,
+   "end": 18.317,
+   "text": "Check the next level and its cost,"
+  },
+  {
+   "start": 18.633,
+   "end": 20.243,
+   "text": "then press Upgrade."
+  },
+  {
+   "start": 22.867,
+   "end": 23.667,
+   "text": "In the Barracks,"
+  },
+  {
+   "start": 23.767,
+   "end": 25.737,
+   "text": "choose Spearmen and press Train."
+  },
+  {
+   "start": 27.817,
+   "end": 30.167,
+   "text": "Now you have a squad to hunt with."
+  },
+  {
+   "start": 31.133,
+   "end": 34.203,
+   "text": "Open Hunt targets and choose Tenerys.",
+   "y": 735
+  },
+  {
+   "start": 34.583,
+   "end": 35.693,
+   "text": "Then march."
+  },
+  {
+   "start": 41.783,
+   "end": 44.393,
+   "text": "Victory brings food and trophies.",
+   "y": 990
+  },
+  {
+   "start": 44.783,
+   "end": 46.463,
+   "text": "Those were your first minutes."
+  },
+  {
+   "start": 46.803,
+   "end": 48.443,
+   "text": "Later, at Town Hall III,"
+  },
+  {
+   "start": 48.643,
+   "end": 50.113,
+   "text": "the world map opens."
+  },
+  {
+   "start": 54.4,
+   "end": 55.55,
+   "text": "Drenovar."
+  }
+ ],
+ "music": [
+  {
+   "file": "/home/user/Drenovar/godot/project/assets/audio/music/city_woodland_fantasy.ogg",
+   "start": 2.46,
+   "end": 37.879999999999995,
+   "at": 0.0,
+   "fade_in": 2.4,
+   "fade_out": 2.4
+  },
+  {
+   "file": "/opt/drenovar-cap/music/commodus_src.mp3",
+   "start": 102.71,
+   "end": 129.6,
+   "at": 33.81999999999999,
+   "fade_in": 1.5,
+   "fade_out": 1.6,
+   "gain_db": -6.5
+  }
+ ],
+ "levels": {
+  "game_db": 5.0,
+  "music_db": 1.0,
+  "music_duck_db": -7.5,
+  "game_duck_db": -3.0,
+  "lufs": -15.0,
+  "ceiling_db": -1.5
+ },
+ "automation": {
+  "music": [
+   [
+    0,
+    -9
+   ],
+   [
+    2.6,
+    -9
+   ],
+   [
+    3.8666666666666663,
+    0
+   ],
+   [
+    35.22,
+    0
+   ],
+   [
+    35.519999999999996,
+    1.5
+   ],
+   [
+    37.06666666666667,
+    1.5
+   ],
+   [
+    37.56666666666667,
+    -1.0
+   ],
+   [
+    42.333333333333336,
+    -1.0
+   ],
+   [
+    44.53333333333333,
+    0
+   ],
+   [
+    51.0,
+    0
+   ],
+   [
+    52.0,
+    1.0
+   ],
+   [
+    60.0,
+    1.0
+   ]
+  ],
+  "game": [
+   [
+    0,
+    7
+   ],
+   [
+    1.7,
+    7
+   ],
+   [
+    1.95,
+    -1
+   ],
+   [
+    3.466666666666667,
+    0
+   ],
+   [
+    35.12,
+    0
+   ],
+   [
+    35.519999999999996,
+    3
+   ],
+   [
+    36.419999999999995,
+    0
+   ],
+   [
+    37.56666666666667,
+    6
+   ],
+   [
+    42.333333333333336,
+    6
+   ],
+   [
+    44.53333333333333,
+    0
+   ],
+   [
+    51.8,
+    0
+   ],
+   [
+    52.3,
+    -60
+   ]
+  ]
+ },
+ "moments": {
+  "march_click": 35.533,
+  "end_card": 52.0,
+  "starts": {
+   "reveal": 0.0,
+   "clash": 0.8,
+   "clash_whip": 2.6,
+   "settlement": 2.6666666666666665,
+   "tree_click": 5.266666666666667,
+   "chop_close": 8.433333333333334,
+   "tree_falls": 10.433333333333334,
+   "claim": 12.333333333333334,
+   "hall_ring": 14.133333333333333,
+   "hall_window": 15.966666666666667,
+   "hall_confirm": 18.333333333333332,
+   "hall_site": 20.166666666666668,
+   "hall_done": 20.933333333333334,
+   "barracks_ring": 22.266666666666666,
+   "barracks_window": 24.066666666666666,
+   "barracks_timer": 26.9,
+   "parade": 28.066666666666666,
+   "hunt_ui": 31.033333333333335,
+   "march": 35.733333333333334,
+   "hunt_clash": 37.56666666666667,
+   "pounce": 39.93333333333333,
+   "beast_down": 41.03333333333333,
+   "victory": 42.333333333333336,
+   "late_town": 44.53333333333333,
+   "world_map": 46.4,
+   "world_city": 49.166666666666664,
+   "final_wide": 50.7,
+   "end": 52.0
+  }
+ }
+}

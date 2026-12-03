@@ -1,0 +1,72 @@
+1
+00:00:01,800 --> 00:00:03,360
+That beast at the tree line?
+
+2
+00:00:03,600 --> 00:00:05,990
+Your first hunt starts back in town.
+
+3
+00:00:06,217 --> 00:00:08,867
+Tap a tree at the settlement’s edge.
+
+4
+00:00:09,733 --> 00:00:11,373
+Your builder brings it down:
+
+5
+00:00:11,593 --> 00:00:13,423
+wood for everything you build.
+
+6
+00:00:14,183 --> 00:00:15,873
+Open the Town Hall.
+
+7
+00:00:16,067 --> 00:00:18,317
+Check the next level and its cost,
+
+8
+00:00:18,633 --> 00:00:20,243
+then press Upgrade.
+
+9
+00:00:22,867 --> 00:00:23,667
+In the Barracks,
+
+10
+00:00:23,767 --> 00:00:25,737
+choose Spearmen and press Train.
+
+11
+00:00:27,817 --> 00:00:30,167
+Now you have a squad to hunt with.
+
+12
+00:00:31,133 --> 00:00:34,203
+Open Hunt targets and choose Tenerys.
+
+13
+00:00:34,583 --> 00:00:35,693
+Then march.
+
+14
+00:00:41,783 --> 00:00:44,393
+Victory brings food and trophies.
+
+15
+00:00:44,783 --> 00:00:46,463
+Those were your first minutes.
+
+16
+00:00:46,803 --> 00:00:48,443
+Later, at Town Hall III,
+
+17
+00:00:48,643 --> 00:00:50,113
+the world map opens.
+
+18
+00:00:54,400 --> 00:00:55,550
+Drenovar.
+

@@ -70,7 +70,7 @@ clips = [
     {"name": "end", "card": "end", "seconds": 8.0, "dissolve": 4, "drift": [0.15, 0.92], "emblem_at": 0.45, "emblem_in": 1.5,
      "emblem_width": 640, "emblem_center": [1235, 380],
      "credit": ["Music: “Woodland Fantasy” and “Defying Commodus” by Matthew Pablo", "matthewpablo.com  ·  CC BY 3.0  ·  edited"],
-     "credit_size": 32, "credit_at": 2.6, "fade_out": 0.6},
+     "credit_size": 38, "credit_at": 2.6, "fade_out": 0.6},
 ]
 
 # Lay the clips out; a filler clip runs until its target time.
@@ -92,7 +92,7 @@ for c in clips:
 
 # The narrator: line -> (clip, seconds after the clip starts).
 anchors = {
-    "l1": ("clash", 1.2), "l2a": ("tree_click", 1.13), "l2b": ("chop_close", 1.3),
+    "l1": ("clash", 1.0), "l2a": ("tree_click", 0.95), "l2b": ("chop_close", 1.3),
     "l3a": ("hall_ring", 0.05), "l3b": ("hall_window", 0.1), "l3c": ("hall_confirm", 0.3),
     "l4a": ("barracks_ring", 0.6), "l4b": ("parade", -0.25),
     "l5a": ("hunt_ui", 0.1), "l5b": ("hunt_ui", (march_click - 330) / FPS - 0.95),
@@ -108,7 +108,8 @@ for line in spoken["lines"]:
     voice.append({"id": line["id"], "file": line["file"], "at": start, "text": line["text"]})
     cues = line["cues"]
     for i, cue in enumerate(cues):
-        end = cues[i + 1]["start"] - 0.04 if i + 1 < len(cues) else line["seconds"] + 0.3
+        # A cue stays a moment after its last word, never into the next cue.
+        end = min(cue["end"] + 0.2, cues[i + 1]["start"] - 0.04) if i + 1 < len(cues) else cue["end"] + 0.35
         subs.append({"start": round(start + (cue["start"] if i else 0.0), 3), "end": round(start + end, 3), "text": cue["text"]})
         if line["id"] in CUE_Y:
             subs[-1]["y"] = CUE_Y[line["id"]]
@@ -134,10 +135,11 @@ edl = {
     ],
     "levels": {"game_db": 5.0, "music_db": 1.0, "music_duck_db": -7.5, "game_duck_db": -3.0, "lufs": -15.0, "ceiling_db": -1.5},
     "automation": {
-        "music": [[0, -9], [starts["clash_whip"], -9], [starts["settlement"] + 1.2, 0], [ENTRY - 0.3, 0], [ENTRY, 1.5],
-                  [starts["victory"], 1.5], [starts["late_town"], 0], [HIT - 1.0, 0], [HIT, 1.0], [total, 1.0]],
-        "game": [[0, 7], [starts["clash_whip"], 7], [starts["settlement"] + 0.8, 0], [ENTRY - 0.4, 0], [ENTRY, 3], [ENTRY + 0.9, 0],
-                 [starts["hunt_clash"], 3], [starts["victory"], 3], [starts["late_town"], 0], [HIT - 0.2, 0], [HIT + 0.3, -60]],
+        "music": [[0, -9], [starts["clash_whip"], -9], [starts["settlement"] + 1.2, 0], [ENTRY - 0.3, 0], [ENTRY, 1.5], [starts["hunt_clash"] - 0.5, 1.5],
+                  [starts["hunt_clash"], -1.0], [starts["victory"], -1.0], [starts["late_town"], 0], [HIT - 1.0, 0], [HIT, 1.0], [total, 1.0]],
+        "game": [[0, 7], [voice[0]["at"] - 0.1, 7], [voice[0]["at"] + 0.15, -1], [starts["settlement"] + 0.8, 0],   # the beast is heard in the clear, then steps back for the first words
+                 [ENTRY - 0.4, 0], [ENTRY, 3], [ENTRY + 0.9, 0],
+                 [starts["hunt_clash"], 6], [starts["victory"], 6], [starts["late_town"], 0], [HIT - 0.2, 0], [HIT + 0.3, -60]],
     },
     "moments": {"march_click": round(click, 3), "end_card": starts["end"], "starts": starts},
 }

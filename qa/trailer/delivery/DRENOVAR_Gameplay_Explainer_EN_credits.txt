@@ -1,0 +1,57 @@
+DRENOVAR — Gameplay Explainer (EN): music and sound credits
+
+FOR THE VIDEO DESCRIPTION
+
+Music:
+“Woodland Fantasy” by Matthew Pablo — https://www.matthewpablo.com/
+Source: https://opengameart.org/content/woodland-fantasy
+“Defying Commodus” by Matthew Pablo — https://www.matthewpablo.com/
+Source: https://opengameart.org/content/defying-commodus
+Both licensed under Creative Commons Attribution 3.0 (CC BY 3.0): https://creativecommons.org/licenses/by/3.0/
+Changes: both tracks were excerpted, edited to picture, crossfaded and mixed under narration and game sound.
+
+SHORT CREDIT (shown on the end card)
+
+Music: “Woodland Fantasy” and “Defying Commodus” by Matthew Pablo · matthewpablo.com · CC BY 3.0 · edited
+
+SOUND EFFECTS (from the game's sound bank; all CC0 1.0, credit given as a courtesy)
+Interface, axe, hammer and horn sounds are listed by the file that played; fight and march sounds are placed by the
+game from the battle's timeline, so every recorded variation of the families used in this fight is listed.
+
+- “10 Impact/Shield Blocks” by StarNinjas — https://opengameart.org/content/10-impactshield-blocks — CC0 1.0  [combat/wood]
+- “100 CC0 metal and wood SFX” by rubberduck — https://opengameart.org/content/100-cc0-metal-and-wood-sfx — CC0 1.0  [city/build_done, combat/fall]
+- “50 RPG sound effects (RPG Audio)” by Kenney — https://opengameart.org/content/50-rpg-sound-effects — CC0 1.0  [combat/fall, combat/flesh, combat/foot, ui/close, ui/press, ui/train]
+- “80 CC0 creature SFX” by rubberduck — https://opengameart.org/content/80-cc0-creature-sfx — CC0 1.0  [combat/creature_death]
+- “80 CC0 RPG SFX” by rubberduck — https://opengameart.org/content/80-cc0-rpg-sfx — CC0 1.0  [city/build_done, ui/open, ui/reward]
+- “Big Tree Fall in Forest” by Kinoton — https://freesound.org/s/494071/ — CC0 1.0  [city/tree_fall]
+- “Chopping wood 02” by micahlg — https://freesound.org/s/421929/ — CC0 1.0  [city/axe]
+- “Chopping wood.wav” by 14FPanskaSilovsky_Petr — https://freesound.org/s/419928/ — CC0 1.0  [city/axe]
+- “Crowded street at medieval market” by bolkmar — https://freesound.org/s/424790/ — CC0 1.0  [ambience]
+- “dyingBeast” by QuantumFellow — https://freesound.org/s/734841/ — CC0 1.0  [combat/creature_death]
+- “grunts of male death and pain” by thebardofblasphemy — https://opengameart.org/content/grunts-male-death-and-pain — CC0 1.0  [voice/soldier_death]
+- “Hammering_Wood.wav” by CapsLok — https://freesound.org/s/204946/ — CC0 1.0  [city/hammer]
+- “Hitting nails with Hammer.wav” by aidansamuel — https://freesound.org/s/540139/ — CC0 1.0  [city/hammer]
+- “Howl_Echo.wav” by taure — https://freesound.org/s/380156/ — CC0 1.0  [forest/howl]
+- “Interface Sounds” by Kenney — https://opengameart.org/content/interface-sounds — CC0 1.0  [ui/press]
+- “medieval horn by kris klavenes” by klavo1985 — https://freesound.org/s/402753/ — CC0 1.0  [ui/march]
+- “Medieval sound effects - Weapon impacts” by MedicineStorm — https://opengameart.org/content/medieval-sound-effects-weapon-impacts — CC0 1.0  [combat/wood]
+- “Medium Male Pain Grunts” by unfa — https://freesound.org/s/610998/ — CC0 1.0  [voice/soldier_hurt]
+- “Middle Ages War Cry 2.wav” by joelcarrsound — https://freesound.org/s/521832/ — CC0 1.0  [voice/war_cry]
+- “Middle Ages War Cry 3.wav” by joelcarrsound — https://freesound.org/s/521831/ — CC0 1.0  [voice/war_cry]
+- “Middle Ages War Cry.wav” by joelcarrsound — https://freesound.org/s/521830/ — CC0 1.0  [voice/war_cry]
+- “Monster snarls” by Darsycho — https://opengameart.org/content/monster-snarls — CC0 1.0  [forest/growl]
+- “Park ambience - mostly birds” by Mafon2 — https://freesound.org/s/274175/ — CC0 1.0  [ambience]
+- “People screaming in agony when charging into battle” by florianreichelt — https://freesound.org/s/563011/ — CC0 1.0  [battle ambience]
+- “stabs.wav” by nicktermer — https://freesound.org/s/259542/ — CC0 1.0  [combat/flesh]
+- “Voice_AdultMale_PainGrunts_09.wav” by MrFossy — https://freesound.org/s/547209/ — CC0 1.0  [voice/soldier_hurt]
+- “war horn.wav” by adharca — https://freesound.org/s/539956/ — CC0 1.0  [combat/horn]
+- “wind_howl2_stereo.wav” by swiftoid — https://freesound.org/s/117611/ — CC0 1.0  [ambience]
+- “Wolf howl” by NaturesTemper — https://freesound.org/s/398430/ — CC0 1.0  [forest/howl]
+
+NARRATION
+
+Synthesised with Kokoro-82M (hexgrad), voice “bm_george”, run locally; model and voices are released under the Apache License 2.0.
+
+PICTURE
+
+All gameplay recorded from DRENOVAR desktop-v0.6.0-b1034-pc2 (commit 612fa94d). End card: the game's own illustration and emblem.

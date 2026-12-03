@@ -20,6 +20,8 @@ for line in open(os.path.join(AUDIO, "CREDITS.md"), encoding="utf8"):
     if len(cells) >= 6 and re.fullmatch(r"[a-z0-9_]+", cells[0]):
         sources[cells[0]] = {"title": cells[1], "author": cells[2], "url": cells[3], "licence": cells[4]}
 
+FIGHT = ["forest/howl", "voice/war_cry", "combat/flesh", "forest/growl", "combat/creature_death", "combat/fall", "combat/wood",
+         "voice/soldier_hurt", "voice/soldier_death"]
 used = {}        # manifest path -> what it is heard as
 def add(path, what):
     if path in manifest:
@@ -36,9 +38,17 @@ for clip in edl["clips"]:
     world = clip["name"].startswith("world")
     for bed in (["ambient/world_wind.ogg", "ambient/city_birds.ogg"] if world else ["ambient/city_birds.ogg", "ambient/city_market.ogg"]):
         add(bed, "ambience")
-    if clip["name"] in ("clash", "clash_whip", "hunt_clash", "pounce", "beast_down"):
+    # Fight and march sounds are placed by the battle's own timeline (src/combat_audio.gd) and are
+    # not in the log by file: for a squad of Spearmen against Tenerys the game draws on these
+    # families, so every recorded variation of them is credited.
+    fight = clip["name"] in ("clash", "clash_whip", "hunt_clash", "pounce", "beast_down")
+    if fight:
         add("ambient/battle_din.ogg", "battle ambience")
-        # Fight sounds are placed by the battle's own timeline each frame; the log holds the ones the game reported.
+    stems = (FIGHT if fight else []) + (["combat/foot"] if fight or clip["name"] == "march" else [])
+    for stem in stems:
+        for path in manifest:
+            if re.fullmatch(r"sfx/%s_\d+\.ogg" % re.escape(stem), path):
+                add(path, stem)
 
 by_source = {}
 for path, what in used.items():
@@ -65,7 +75,9 @@ out.append("SHORT CREDIT (shown on the end card)")
 out.append("")
 out.append("Music: “Woodland Fantasy” and “Defying Commodus” by Matthew Pablo · matthewpablo.com · CC BY 3.0 · edited")
 out.append("")
-out.append("SOUND EFFECTS HEARD IN THE CUT (from the game's sound bank; all CC0 1.0, credit given as a courtesy)")
+out.append("SOUND EFFECTS (from the game's sound bank; all CC0 1.0, credit given as a courtesy)")
+out.append("Interface, axe, hammer and horn sounds are listed by the file that played; fight and march sounds are placed by the")
+out.append("game from the battle's timeline, so every recorded variation of the families used in this fight is listed.")
 out.append("")
 for key in sorted(by_source, key=lambda k: sources.get(k, {}).get("title", k).lower()):
     src = sources.get(key)

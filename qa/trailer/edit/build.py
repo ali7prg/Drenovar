@@ -131,7 +131,7 @@ def main():
     subs = Subtitles(edl.get("subtitles", []), W, H)
     size = (W // 2, H // 2) if draft else (W, H)
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % size, "-r", str(FPS), "-i", "-",
-           "-c:v", "libx264", "-preset", "veryfast" if draft else "slow", "-crf", "20" if draft else "14",
+           "-c:v", "libx264", "-preset", "veryfast" if draft else "slow", "-crf", "20" if draft else "16",
            "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
            "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-an", os.path.join(out, "video.mp4")]
     pipe = subprocess.Popen(cmd, stdin=subprocess.PIPE)

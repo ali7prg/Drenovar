@@ -333,6 +333,9 @@ func server_xz(target_id: String) -> Vector3:
 func target_position(target_id: String) -> Vector3:
 	if target_id.is_empty():
 		return Vector3.INF
+	if (target_id == HOME_TARGET or target_id == HORSE_TARGET) and actors != null:
+		# 1035: off the city wall once it has grown over the spot (WallGuard.anchor; label, beacon, poses, taps).
+		return actors.wall_guard.anchor(target_id, server_anchor_point(target_id))
 	var xz := server_xz(target_id)
 	if xz != Vector3.INF:
 		return ground(xz.x, xz.z)
@@ -362,6 +365,17 @@ func target_position(target_id: String) -> Vector3:
 		var center: Array = site.get("layoutCenterXZReference", [0, 0])
 		return ground(float(center[0]), float(center[1]))
 	return Vector3.INF
+
+## Build 1035: the server's own spot of the home reception / horse origin (before WallGuard moves it).
+func server_anchor_point(target_id: String) -> Vector3:
+	var xz := server_xz(target_id)
+	if xz != Vector3.INF:
+		return ground(xz.x, xz.z)
+	var value: Variant = world_call("poi_position", [target_id])
+	if value is Vector3 and value != Vector3.ZERO and value != Vector3.INF:
+		return value
+	var flat: Vector2 = Vector2(-8, -55) if target_id == HORSE_TARGET else Vector2(-8, -52)
+	return ground(flat.x, flat.y)
 
 ## Site anchors from the world layer; authored atlas offsets as a fallback.
 ## Yaw (deg) that shows the city camera the painted side of a prop: 45° (camera azimuth) minus the

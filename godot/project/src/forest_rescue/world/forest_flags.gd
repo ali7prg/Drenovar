@@ -86,6 +86,7 @@ const GAME_LAYER := [
 	"res://src/forest_rescue/game/actor_rig.gd",
 	"res://src/forest_rescue/game/path_motion.gd",
 	"res://src/forest_rescue/game/boss_telegraphs.gd",
+	"res://src/forest_rescue/game/wall_guard.gd",
 	"res://src/forest_rescue/game/actor_director.gd",
 	"res://src/forest_rescue/game/reward_fx.gd",
 	"res://src/forest_rescue/game/adventure_audio.gd",
@@ -116,6 +117,7 @@ const WORLD_LAYER := [
 	"res://src/forest_rescue/world/forest_ground.gdshader",
 	"res://src/forest_rescue/world/forest_path.gdshader",
 	"res://src/forest_rescue/world/forest_river.gdshader",
+	"res://src/forest_rescue/game/wall_guard.gd",
 	WORLD_LAYER_SCRIPT,
 ]
 

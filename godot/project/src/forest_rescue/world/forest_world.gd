@@ -9,6 +9,7 @@ signal fog_reveal_finished(revision: int)
 
 const ForestFlags = preload("res://src/forest_rescue/world/forest_flags.gd")
 const ForestAtlas = preload("res://src/forest_rescue/world/forest_atlas.gd")
+const WallGuard = preload("res://src/forest_rescue/game/wall_guard.gd")
 const ForestTerrain = preload("res://src/forest_rescue/world/forest_terrain.gd")
 const ForestMasks = preload("res://src/forest_rescue/world/forest_masks.gd")
 const ForestKit = preload("res://src/forest_rescue/world/forest_kit.gd")
@@ -60,6 +61,9 @@ var _tasks: Array[int] = []
 var water: Node3D                         # ForestWater (lake, waterfall + pond, marsh pools)
 var quarry: Node3D                        # ForestQuarry (pass 4: limestone terraces + timber crane)
 var paths: MeshInstance3D
+## 1035: the dirt ribbon bends round the city wall like the actors' routes (game/wall_guard.gd).
+var wall_guard := WallGuard.new()
+var _paths_wall_key := ""
 var _actors := Node3D.new()
 var _props := Node3D.new()
 var ready_for_frame := false
@@ -450,6 +454,8 @@ func _load_layout() -> Dictionary:
 
 
 func _build_paths() -> void:
+	var bent := wall_guard.refresh(stage)
+	_paths_wall_key = _paths_wall_signature()
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var normals := PackedVector3Array()
@@ -474,12 +480,21 @@ func _build_paths() -> void:
 				continue
 			var a := points[maxi(i - 1, 0)]
 			var b := points[mini(i + 1, points.size() - 1)]
+			var on_trail := profile[i]
+			if bent:
+				# 1035: clear of the city wall (the same bend the walking squad follows).
+				a = wall_guard.bend(a)
+				b = wall_guard.bend(b)
+				var c := wall_guard.bend(p)
+				if not is_equal_approx(c.x, p.x) or not is_equal_approx(c.z, p.z):
+					on_trail = -INF
+				p = c
 			var tangent := Vector2(b.x - a.x, b.z - a.z).normalized()
 			var side := Vector2(-tangent.y, tangent.x)
 			var base := vertices.size()
 			for offset in [-(half + fringe), -half, half, half + fringe]:
 				var q: Variant = Vector2(p.x, p.z) + side * offset
-				var y: float = maxf(profile[i], terrain.ground_height(q.x, q.y)) + 0.06
+				var y: float = maxf(on_trail, terrain.ground_height(q.x, q.y)) + 0.06
 				vertices.append(Vector3(q.x, y, q.y))
 				normals.append(Vector3.UP)
 				colors.append(Color(1, 1, 1, 0.0 if absf(offset) > half else 1.0))
@@ -498,6 +513,9 @@ func _build_paths() -> void:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if is_instance_valid(paths):
+		paths.mesh = mesh   # 1035: re-bent for a new wall plan, same material
+		return
 	var material := ShaderMaterial.new()
 	material.shader = PATH_SHADER
 	material.render_priority = -4
@@ -511,6 +529,17 @@ func _build_paths() -> void:
 	paths.material_override = material
 	paths.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(paths)
+
+
+## 1035: a new city wall plan (a hall upgrade, a new building) bends the ribbon anew.
+func _rebend_paths() -> void:
+	wall_guard.refresh(stage)
+	if is_instance_valid(paths) and _paths_wall_signature() != _paths_wall_key:
+		_build_paths()
+
+
+func _paths_wall_signature() -> String:
+	return "%s|%d" % [wall_guard.active, wall_guard.builds]
 
 
 var _ground_material: ShaderMaterial
@@ -784,6 +813,7 @@ func _city_blocked(p: Vector2, exclusions: Array, street_margin: float) -> bool:
 var _holding_view := false
 
 func build_city_forest(city: Dictionary, exclusions: Array, staged := false, keep_shown := false) -> void:
+	_rebend_paths()
 	_forest_build_serial += 1
 	var serial := _forest_build_serial
 	_holding_view = staged and keep_shown

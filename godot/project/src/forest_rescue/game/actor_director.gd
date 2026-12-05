@@ -27,6 +27,7 @@ const Rig = preload("res://src/forest_rescue/game/actor_rig.gd")
 const CreatureVisuals = preload("res://src/creature_visuals.gd")
 const PathMotion = preload("res://src/forest_rescue/game/path_motion.gd")
 const Telegraphs = preload("res://src/forest_rescue/game/boss_telegraphs.gd")
+const WallGuard = preload("res://src/forest_rescue/game/wall_guard.gd")
 const ASSETS := "res://assets/forest_rescue/"
 const HORSE_GLB := ASSETS + "horse/lf_horse_origin.glb"
 const SQUAD_GLBS := [ASSETS + "humans/lf_squad_captain.glb", ASSETS + "humans/lf_squad_shield_guard.glb", ASSETS + "humans/lf_squad_scout.glb"]
@@ -100,10 +101,16 @@ var boss_awake_ms := -1.0
 var boss_scale := 1.52
 var exit_paths: Dictionary = {}
 var supplies_signature := ""
+## 1035: keeps every walk, spot and the reception clear of the city wall (wall_guard.gd).
+var wall_guard := WallGuard.new()
+var wall_guard_builds := -1
+## Rescued people on their way into the town (may pass a gate opening): id -> true.
+var exiting: Dictionary = {}
 
 func setup(owner_game: Node) -> void:
 	game = owner_game
 	name = "ForestActors"
+	wall_guard.setup(game)
 	var parsed: Variant = game.content.read_json(ASSETS + "humans/captive_variants.json")
 	variants = parsed if parsed is Dictionary else {}
 	parsed = game.content.read_json(ASSETS + "props/site_props.json")
@@ -123,6 +130,9 @@ func on_stage_changed() -> void:
 	mechanisms.clear()
 	exit_paths.clear()
 	walk_plans.clear()
+	for id in exiting:
+		arrival_until.erase(id)
+	exiting.clear()
 	walk_from = {}
 	supplies_signature = ""
 	if is_instance_valid(beacon):
@@ -244,6 +254,8 @@ const STEP_ACCEL := 7.0
 const STEP_TURN_M := 0.7
 const STEP_SETTLE_RATE := 9.0
 func place(id: String, actor: Rig, target: Vector3, yaw: float, delta: float, snap := false, keep_y := false, max_speed := 0.0, face_travel := false) -> float:
+	if id == "horse" or id.begins_with("squad_") or id.begins_with("lf_captive_"):
+		target = wall_guard.keep_out(target, id == "horse", exiting.has(id))   # 1035: never in the wall
 	var state: Dictionary = motion.get(id, {})
 	var ground: Vector3 = target if keep_y else game.ground(target.x, target.z)
 	if state.is_empty() or snap or state.position.distance_to(ground) > 8.0:
@@ -398,6 +410,12 @@ func tick(delta: float) -> void:
 	if not pipelines_warmed:
 		pipelines_warmed = true
 		warm_pipelines()
+	wall_guard.refresh(game.stage)
+	if wall_guard.builds + wall_guard.epoch * 100000 != wall_guard_builds:
+		# 1035: the wall was planned anew (a hall upgrade, a new building) or the reception moved: bent again.
+		wall_guard_builds = wall_guard.builds + wall_guard.epoch * 100000
+		routes.clear()
+		walk_plans.clear()
 	adv = game.client.adv
 	markers.clear()
 	tags.clear()
@@ -556,7 +574,7 @@ func predicted_path(from_node: String, target: String) -> Array:
 		if b == Vector3.INF:
 			return []
 		points.append({"x": b.x, "z": b.z})
-	return points
+	return wall_guard.route(points, wall_guard.moved_anchors())
 
 ## Metres walked by a predicted move: a start that ramps up over the first PREDICT_RAMP_S (the first
 ## step), then the squad's walking speed.
@@ -601,7 +619,7 @@ func predicted_pose(index: int, now: float) -> Dictionary:
 ## (world.visual_path) — same arc-length fraction and timing as the server move.
 func route_for(key: String, path: Array) -> Dictionary:
 	if not routes.has(key):
-		routes[key] = PathMotion.build(visual_path(path))
+		routes[key] = PathMotion.build(wall_guard.route(visual_path(path), wall_guard.moved_anchors()))
 		if routes.size() > 24:
 			routes.erase(routes.keys()[0])
 	return routes[key]
@@ -974,6 +992,8 @@ func update_horse(now: float, delta: float) -> void:
 ## Where the mare waits at a glade (site centre / key / sub-targets): beside the squad, back
 ## towards the approach, on the side away from the mechanism; `fallback` elsewhere.
 func horse_rest_point(node: String, fallback: Vector3) -> Vector3:
+	if node == "lf_home_reception":
+		node = "lf_horse_origin"   # 1035: at the reception she waits on her spot by the trail, not on the captain
 	if node == "lf_horse_origin":
 		var spots := horse_origin_spots()
 		return spots.get("horse", fallback) if not spots.is_empty() else fallback
@@ -1089,7 +1109,7 @@ func horse_origin_spots() -> Dictionary:
 	var fallback_hidden := 6
 	for offset: Vector3 in candidates:
 		var p: Vector3 = origin + offset
-		if not known_ground(p, corridor):
+		if not known_ground(p, corridor) or wall_guard.spot_blocked(p):   # 1035: never on / in the wall
 			continue
 		var g: Vector3 = game.ground(p.x, p.z)
 		var hidden := structure_hidden_points(g, boxes, toward)
@@ -1106,7 +1126,7 @@ func horse_origin_spots() -> Dictionary:
 	if horse == Vector3.INF:
 		horse = fallback if fallback != Vector3.INF else origin
 	if squad == Vector3.INF:
-		squad = horse - out * 2.8
+		squad = wall_guard.keep_out(horse - out * 2.8)
 	origin_spots = {"horse": horse, "squad": squad, "out": out, "shifted": horse.distance_to(origin) > 0.5}
 	origin_usec = Time.get_ticks_usec() - started
 	return origin_spots
@@ -1337,7 +1357,7 @@ func squad_rest_pose(index: int, node: String) -> Dictionary:
 	var center: Vector3 = game.target_position(node)
 	var rest: Variant = squad.get("position")
 	if rest is Dictionary and (center == Vector3.INF or node.contains("#")):
-		center = game.ground(float(rest.get("x", 0)), float(rest.get("z", 0)))
+		center = wall_guard.bend(game.ground(float(rest.get("x", 0)), float(rest.get("z", 0))))   # 1035: on the drawn trail
 	if center == Vector3.INF:
 		center = game.target_position("lf_horse_origin")
 	if node == "lf_horse_origin":
@@ -2010,7 +2030,8 @@ func update_captives(site_id: String, poi: Dictionary, anchor: Dictionary, now: 
 					actor.play(["lf_civilian_wait", "Idle"], 0.3)
 			"home":
 				var home: Vector3 = game.target_position("lf_home_reception")
-				place(id, actor, home + Vector3(-1.2 + 1.2 * index, 0, 1.4), PathMotion.yaw_of(-home), delta)
+				var spot := wall_guard.arrival_spot(home, index)   # 1035: in front of the reception, off the wall
+				place(id, actor, spot, PathMotion.yaw_of(-home), delta)
 		if show_actor(actor, actor.position, near or arriving or state == "escorted"):
 			markers.append({"position":actor.position + Vector3.UP * 1.3, "kind":"cage" if state == "caged" else "site", "site":site_id, "id":id})
 
@@ -2878,7 +2899,7 @@ func update_supplies() -> void:
 			rigs.supplies_home.set_active(false)
 		return
 	var pile := rig("supplies_home", SUPPLIES_GLB, "", 1.0, props_parent)
-	var spot := home + Vector3(-3.4, 0, 0.6)
+	var spot := wall_guard.supplies_spot(home)   # 1035: beside the reception, off the wall
 	pile.position = game.ground(spot.x, spot.z) + Vector3.UP * 0.35
 	pile.rotation.y = deg_to_rad(40.0)
 	if pile.is_ready():
@@ -2992,7 +3013,7 @@ func update_ribbon() -> void:
 			ribbon.hide()
 		ribbon_signature = ""
 		return
-	var signature := "%s|%s" % [str(source.get("departAt", 0)), str(source.get("arriveAt", 0))]
+	var signature := "%s|%s|%d" % [str(source.get("departAt", 0)), str(source.get("arriveAt", 0)), wall_guard_builds]
 	if ribbon == null or not is_instance_valid(ribbon):
 		ribbon = build_ribbon()
 		ribbon.set_meta("no_canopy_fade", true)
@@ -3002,7 +3023,8 @@ func update_ribbon() -> void:
 	ribbon.show()
 	if signature != ribbon_signature:
 		ribbon_signature = signature
-		var route := PathMotion.build(visual_path(source.get("path", [])))
+		# 1035: the walkers' own route (bent clear of the city wall), so the dots lead where they walk.
+		var route := route_for("%s|%s|%s" % [str(source.get("departAt", 0)), str(source.get("arriveAt", 0)), str(source.get("targetId", ""))], source.get("path", []))
 		var total := float(route.total)
 		var count := clampi(int(total / 1.15), 2, 400)
 		var multimesh := ribbon.multimesh
@@ -3029,7 +3051,7 @@ func update_preview() -> void:
 	var from_node := String(squad.get("node", ""))
 	var show_it := preview_target != "" and not (squad.get("move") is Dictionary) and from_node != "" \
 		and from_node.get_slice(":", 0) != preview_target.get_slice(":", 0)
-	var signature := "%s>%s" % [from_node.get_slice(":", 0), preview_target.get_slice(":", 0)]
+	var signature := "%s>%s|%d" % [from_node.get_slice(":", 0), preview_target.get_slice(":", 0), wall_guard_builds]
 	if not show_it:
 		if is_instance_valid(preview):
 			preview.hide()
@@ -3061,7 +3083,7 @@ func update_preview() -> void:
 			preview.hide()
 			return
 		points = [a, b]
-	var route := PathMotion.build(points)
+	var route := PathMotion.build(wall_guard.route(points, wall_guard.moved_anchors()))   # 1035: clear of the wall
 	var total := float(route.total)
 	var count := clampi(int(total / 1.4), 2, 400)
 	var multimesh := preview.multimesh
@@ -3194,7 +3216,7 @@ func on_escort_arrived(site_id: String) -> void:
 	for person in site.get("captives", []):
 		var id := String(person.get("id", ""))
 		people.append(id)
-		arrival_until[id] = Time.get_ticks_msec() + 9000
+		arrival_until[id] = Time.get_ticks_msec() + 60000   # 1035: a fallback only, the beat's end clears it (they walk home now)
 	choreo["arrive:" + site_id] = {"kind":"arrive", "site":site_id, "t":0.0, "actors":people}
 
 func run_choreography(delta: float) -> void:
@@ -3407,6 +3429,9 @@ func run_death(beat: Dictionary) -> bool:
 	return t > 5.0
 
 ## art/rescue_animation_storyboard «5. ESCORT»: the three arrive at the settlement and thank.
+## 1035: then they walk round the wall to the nearest gate and in (WallGuard.exit_path), fading out inside.
+const EXIT_START := 5.6
+const EXIT_STAGGER := 0.7
 func run_arrival(beat: Dictionary, delta: float) -> bool:
 	var t := float(beat.t)
 	var home: Vector3 = game.target_position("lf_home_reception")
@@ -3416,9 +3441,14 @@ func run_arrival(beat: Dictionary, delta: float) -> bool:
 		var actor: Rig = rigs.get(id)
 		if actor == null or not is_instance_valid(actor):
 			continue
-		var spot := home + Vector3(-1.3 + 1.3 * index, 0, 1.6)
-		place(id, actor, spot, PathMotion.yaw_of(Vector3(0, 0, 0) - spot), delta)
-		if t < 2.6:
+		var spot := wall_guard.arrival_spot(home, index)
+		if t >= EXIT_START and run_exit(beat, index, id, actor, spot, t - EXIT_START - EXIT_STAGGER * index, delta):
+			continue
+		# 1035: from the end of the walk to her spot in the row she walks (no slide), then arrives and thanks.
+		place(id, actor, spot, PathMotion.yaw_of(Vector3(0, 0, 0) - spot), delta, false, false, CIVILIAN_CLIPS.walk_speed * 1.5, true)
+		if float(motion.get(id, {}).get("gap", 0.0)) > 0.3:
+			actor.locomote(float(motion.get(id, {}).get("pace", 0.0)), CIVILIAN_CLIPS)
+		elif t < 2.6:
 			actor.play(["lf_civilian_arrive", "lf_civilian_wait", "Idle"], 0.25)
 		elif t < 5.0:
 			actor.play(["lf_civilian_thank", "lf_civilian_wait", "Idle"], 0.25)
@@ -3430,7 +3460,34 @@ func run_arrival(beat: Dictionary, delta: float) -> bool:
 		var soldier: Rig = rigs.get("squad_0")
 		if soldier != null and is_instance_valid(soldier):
 			soldier.play(["lf_soldier_salute", "lf_soldier_idle", "Idle"], 0.2, true)
-	return t > 8.0
+	var done := t > maxf(8.0, float(beat.get("until", 0.0)))
+	if done:
+		for id in people:
+			exiting.erase(String(id))
+			arrival_until.erase(String(id))
+	return done
+
+## One rescued person on the way home (exit_path from her spot), fading out once through the gate; false
+## before her turn. Keeps her arrival window open while she walks.
+func run_exit(beat: Dictionary, index: int, id: String, actor: Rig, spot: Vector3, seconds: float, delta: float) -> bool:
+	if seconds < 0.0:
+		return false
+	if not beat.has("exits"):
+		beat.exits = {}
+		beat.meshes = {}
+	if not beat.exits.has(id):
+		beat.exits[id] = wall_guard.exit_path(spot)
+		beat.meshes[id] = actor.find_children("*", "GeometryInstance3D", true, false)
+		var walk_s := float(beat.exits[id].length) / WallGuard.EXIT_SPEED
+		beat.until = maxf(float(beat.get("until", 0.0)), float(beat.t) + walk_s + 0.4)
+		arrival_until[id] = Time.get_ticks_msec() + 600000   # (the beat's end clears it; a hitch never cuts the walk)
+		exiting[id] = true
+	var pose := WallGuard.exit_pose(beat.exits[id], seconds)
+	place(id, actor, pose.position, float(pose.yaw), delta, false, false, CIVILIAN_CLIPS.walk_speed * 1.6)
+	actor.locomote(WallGuard.EXIT_SPEED if bool(pose.moving) else 0.0, CIVILIAN_CLIPS)
+	WallGuard.fade(beat.meshes[id], float(pose.fade))
+	show_actor(actor, actor.position, float(pose.fade) < 0.999)
+	return true
 
 func on_marker(actor: Node3D, clip_id: String, marker_name: String) -> void:
 	var lower := marker_name.to_lower()

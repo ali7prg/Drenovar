@@ -18,6 +18,10 @@ uniform vec3 emit_masks = vec3(0.0); // emission added in the R, G, B mask regio
 uniform float normal_strength = 1.0;
 // Per instance: 1 alive, fades to 0 over the death clip (runes, veins and seams go out).
 instance uniform float life = 1.0;
+// Per instance (build 1035): the creature's rage during its special attack, rgb = rage colour (red for the
+// beasts, the creature's own glow colour for Velkor and Kornelom), a = strength 0..1. The body flushes in
+// that colour with a glowing rim and its runes, veins and seams blaze.
+instance uniform vec4 rage = vec4(0.0);
 
 vec3 to_linear(vec3 c) {
 	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
@@ -40,5 +44,13 @@ void fragment() {
 	NORMAL_MAP_DEPTH = normal_strength;
 	vec3 glow = texture(emission_tex, UV).rgb * emission_strength;
 	glow += emission_color * (m.r * emit_masks.x + m.g * emit_masks.y + m.b * emit_masks.z);
+	if (rage.a > 0.001) {
+		float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
+		// keep the light and dark of the hide: brightness compressed, not flattened
+		vec3 flushed = to_linear(rage.rgb) * (0.1 + sqrt(lum) * 0.75);
+		ALBEDO = mix(base, flushed, rage.a * 0.8);
+		float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+		glow = glow * (1.0 + rage.a * 2.5) + to_linear(rage.rgb) * rage.a * (0.05 + 0.75 * rim);
+	}
 	EMISSION = glow * life;
 }

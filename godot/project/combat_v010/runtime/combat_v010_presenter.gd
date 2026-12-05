@@ -235,6 +235,12 @@ static func _install_v2(model: Node3D, key: String) -> bool:
 		var name := CreatureVisuals.clip_name(species, clip)
 		if name != &"" and player.has_animation(name):
 			clips[StringName(clip)] = name
+	# Build 1035: every authored strike by its own short name (Tenerys' claw swipe, Kamneklyk's stomp), so a
+	# fight shows the species' plain strikes in turn (CreatureVisuals.strike_clip); no track is duplicated.
+	for short in CreatureVisuals.manifest(species).get("clips", {}):
+		var name := StringName("%s__%s" % [species, short])
+		if String(short).begins_with("attack_") and not clips.has(StringName(short)) and player.has_animation(name):
+			clips[StringName(short)] = name
 	var info := {"kind": "creature", "key": key, "generation": generation, "player": player, "clip": &"",
 		"until": 0.0, "clips": clips, "species": species}
 	model.set_meta(META, info)

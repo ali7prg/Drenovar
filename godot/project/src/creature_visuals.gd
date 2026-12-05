@@ -123,6 +123,36 @@ static func clip_name(species: String, state: String) -> StringName:
 static func is_special(kind: String) -> bool:
 	return kind in SPECIAL_EVENTS
 
+## Build 1035: the name of each species' special attack, floated in gold over the creature when it strikes
+## (English: data/i18n/en.json, godot/runtime-audit-1032/GLOSSARY-EN.md).
+const SKILL_NAMES := {"tenerys": "Кровавый прыжок", "kamneklyk": "Размах клыков", "velkor": "Рогатый таран",
+	"kornelom": "Гнев корней"}
+
+static func skill_name(species: String) -> String:
+	return Lang.t(str(SKILL_NAMES.get(shown_species(species), "")))
+
+## Build 1035: a species' plain strikes, shown in turn for its server creature_attack events so its blows do
+## not all look the same (the first is the clip the manifest gives the event); the special keeps its own clip.
+const STRIKE_VARIANTS := {"tenerys": ["attack_bite", "attack_claw"], "kamneklyk": ["attack_tusk", "attack_stomp"]}
+
+## The authored clip (short name) the `index`-th plain strike shows: the species' STRIKE_VARIANTS in turn
+## (landscape.battle_timeline counts the fight's plain strikes in server order, from a start chosen by the fight
+## id, so every device, poll, replay and reconnect shows the same clip). "attack_a" (the manifest's Attack) for
+## a species without variants.
+static func strike_clip(species: String, index: int) -> String:
+	var variants: Array = STRIKE_VARIANTS.get(species, [])
+	if variants.is_empty():
+		return "attack_a"
+	return str(variants[posmod(index, variants.size())])
+
+## True when the clip carries its body itself (a manifest forward curve: pounce, charge).
+static func moves(species: String, state: String) -> bool:
+	var curve: Array = clip_row(species, short_name(species, state)).get("motion", {}).get("forward_m", [])
+	for value in curve:
+		if absf(float(value)) > 0.05:
+			return true
+	return false
+
 ## Contact (ms from clip start) and follow-through (ms after contact) of the clip that
 ## shows `state` (attack_a, attack_b or a server event kind).
 static func attack_window(species: String, state: String) -> Vector2:
@@ -288,6 +318,33 @@ static func owns(actor: Node3D) -> bool:
 
 static func species_of(actor: Node3D) -> String:
 	return str(actor.get_meta(META, {}).get("species", "")) if owns(actor) else ""
+
+## Build 1035: the colour a creature flushes with in its special attack, a = how strongly: the beasts blood-red
+## at full strength, the forest's guardians (Velkor, Kornelom) in their own glow colour at about half, so their
+## runes and veins blaze more than their hide changes colour.
+const RAGE := {"tenerys": Color(1.0, 0.141, 0.094, 1.0), "kamneklyk": Color(1.0, 0.227, 0.063, 1.0)}
+
+static func rage_colour(species: String) -> Color:
+	var shown := shown_species(species)
+	if RAGE.has(shown):
+		return RAGE[shown]
+	return Color(Color(str(entry(shown).get("emission_color", "#ff3020"))), 0.55)
+
+## Build 1035: the rage flush of the special attack (instance uniform, materials stay shared): rgb its colour,
+## a its strength 0..1; set only when it changes.
+static func set_rage(actor: Node3D, value: Color) -> void:
+	if not owns(actor):
+		return
+	var info: Dictionary = actor.get_meta(META)
+	var shown: Color = info.get("rage", Color(0, 0, 0, 0))
+	if value.a <= 0.001 and shown.a <= 0.001:
+		return
+	if shown.is_equal_approx(value):
+		return
+	info.rage = value
+	for part in info.get("meshes", []):
+		if is_instance_valid(part):
+			(part as GeometryInstance3D).set_instance_shader_parameter(&"rage", value if value.a > 0.001 else Color(0, 0, 0, 0))
 
 ## Emission of runes/veins/seams: 1 alive, 0 dead (instance uniform, materials stay shared).
 static func set_life(actor: Node3D, value: float) -> void:

@@ -2572,6 +2572,7 @@ func melee_spot(site_id: String, index: int) -> Dictionary:
 ## Sparks and sound hooks on the fight's contact moments (each timeline event once per fight).
 func update_fight_fx(now: float) -> void:
 	var fight: Dictionary = game.client.battle()
+	draw_fight_fx(fight, now)
 	if fight.is_empty() or String(fight.get("species", "")) == "ancient_maw":
 		return
 	var key := String(fight.get("reportId", str(fight.get("startedAt", 0))))
@@ -2600,6 +2601,83 @@ func update_fight_fx(now: float) -> void:
 		elif kind == "death":
 			game.fight_hit.emit(site_id, "death", who)
 	fight_fx_t = elapsed
+
+## Build 1035 (the owner's Viking Rise reference): a guardian fight reads like a hunt on the city and world
+## maps (BattleFx, its own small pools under the adventure's root): a white-hot flash and a white number where
+## each squad volley lands on the creature (the killing volley big, in gold), an orange-red starburst and the
+## number of soldiers knocked out where the creature's blow lands (its ability bigger), the ability's name in
+## gold over the creature while it winds up, the creature flushed in its rage colour (creature_v2.gdshader),
+## and a red flash when it falls. Drawn from the server timeline every frame, nothing remembered: a reload or
+## a late join shows exactly what is due then and never replays a blow.
+var fight_draw: BattleFx
+
+func draw_fight_fx(fight: Dictionary, now: float) -> void:
+	var active := not fight.is_empty() and String(fight.get("species", "")) != "ancient_maw"
+	if not active and fight_draw == null:
+		return
+	if fight_draw == null or not is_instance_valid(fight_draw):
+		fight_draw = BattleFx.new()
+		fight_draw.name = "GuardianFightFx"
+		root.add_child(fight_draw)
+	fight_draw.begin()
+	var site_id := String(fight.get("siteId", "")) if active else ""
+	var creature: Rig = rigs.get("guardian_" + site_id) if active else null
+	var model: Node3D = creature.model if creature != null and is_instance_valid(creature) else null
+	var species := CreatureVisuals.shown_species(String(fight.get("species", ""))) if active else ""
+	var rage := 0.0
+	if active and creature != null and is_instance_valid(creature) and creature.visible:
+		var elapsed := battle_elapsed(fight, now)
+		var count := maxi(1, squad_member_count())
+		var at := creature.position
+		# sizes follow the creature: its half length at the guardian's scale (as on the city map)
+		var level := clampi(int(game.client.poi(site_id).get("guardian", {}).get("level", 1)), 1, 3)
+		var reach := CreatureVisuals.body(species, Vector2(2.4, 1.0)).x * (1.02 + 0.16 * level)
+		var ability_at := -INF
+		var special_hit := -INF
+		for event in timeline_window(fight, elapsed - 1.6, elapsed + 1.2):
+			var t := float(event.get("t", 0.0))
+			var age := (elapsed - t) * 1000.0
+			var kind := String(event.get("type", ""))
+			var who := String(event.get("actor", ""))
+			if who == "guardian" and kind == "ability":
+				ability_at = t
+			if age < 0.0:
+				continue
+			var seed := fposmod(t * 0.731, 1.0)
+			if kind == "hit" and who == "squad":
+				fight_draw.spark(at, age / 180.0, Color("#ffe9c8"), 0.3 * reach, seed, 1.0)
+				var final := float(event.get("hp", 1.0)) <= 0.0
+				if float(event.get("damage", 0.0)) > 0.0:
+					fight_draw.number(at, "-%d" % roundi(float(event.damage)), age / (1300.0 if final else 900.0),
+						Color("#ffd65a") if final else Color("#fff7ea"), final, [], "guardian", final, 3 if final else 0, t)
+			elif kind == "hit" and who == "guardian":
+				var struck: Rig = rigs.get("squad_%d" % (int(event.get("order", 0)) % count))
+				var place: Vector3 = struck.position if struck != null and is_instance_valid(struck) else at
+				var special := String(event.get("attack", "strike")) != "strike"
+				fight_draw.burst(place.lerp(at, 0.2), age / (560.0 if special else 400.0), Color("#ff962a"), (1.75 if special else 1.2) * reach, seed, 0, 0.9)
+				var knocked := 0
+				for n in (event.get("knocked", {}) as Dictionary).values():
+					knocked += int(n)
+				if knocked > 0:
+					fight_draw.number(place, "-%d" % knocked, age / (1100.0 if special else 900.0), Color("#ff4a1a") if special else Color("#ff6e30"),
+						false, [], "squad", false, 2 if special else 1, t)
+				if special:
+					special_hit = maxf(special_hit, t)
+			elif kind == "death" and who == "guardian":
+				fight_draw.burst(at, age / 700.0, Color("#ff2a1c"), 2.4 * reach, seed, 1, 1.2)
+				fight_draw.burst(at, age / 460.0, Color("#ffa030"), 1.4 * reach, seed, 0, 1.0)
+		if ability_at > -INF and elapsed >= ability_at:
+			# the wind-up of the ability: its name in gold and the rage colour rising to the blow
+			var since := (elapsed - ability_at) * 1000.0
+			fight_draw.skill(at + Vector3.UP * 2.2, CreatureVisuals.skill_name(species), since / 2000.0)
+			if special_hit >= ability_at:
+				rage = 1.0 - smoothstep(160.0, 700.0, (elapsed - special_hit) * 1000.0)
+			else:
+				rage = smoothstep(0.0, 450.0, since)
+	if model != null and CreatureVisuals.owns(model):
+		var colour := CreatureVisuals.rage_colour(species)
+		CreatureVisuals.set_rage(model, Color(colour, colour.a * rage))
+	fight_draw.finish()
 
 func update_battle_hud(now: float) -> void:
 	var fight: Dictionary = game.client.battle()

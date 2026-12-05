@@ -148,6 +148,18 @@ var engage_sync := false
 # How long the slain creature stays on the field after the army leaves.
 const CORPSE_MS := 4500.0
 const MELEE_SWING_MS := 1700.0
+## Build 1035 (the owner's Viking Rise reference): how each hunted creature's blows look and move.
+## impact: size of its contact starburst; lunge: how far (model metres) a plain strike throws its body at the
+## soldier when the clip itself stays in place. Its special attack's name and rage colour: CreatureVisuals
+## skill_name, rage_colour.
+const BEAST_STYLE := {
+	"tenerys": {"impact": 1.0, "lunge": 0.6},
+	"kamneklyk": {"impact": 1.1, "lunge": 0.5},
+	"velkor": {"impact": 1.1, "lunge": 0.4},
+	"kornelom": {"impact": 1.15, "lunge": 0.15},
+}
+## This frame's camera shake from the fights on screen (shares of the view height), see apply_battle_shake.
+var battle_shake := Vector2.ZERO
 var data: Dictionary
 var map_name := "city"
 var world_heights := PackedFloat32Array()
@@ -2142,6 +2154,7 @@ func present_parade() -> void:
 
 func present_creatures(state: Dictionary, server_ms: float, delta: float) -> void:
 	refresh_view_planes()
+	battle_shake = Vector2.ZERO
 	var rows: Array = state.world.encounters if map_name == "world" else state.get("encounters", [])
 	var armies: Array = state.world.armies if map_name == "world" else state.get("armies", [])
 	var battles := {}
@@ -2327,8 +2340,8 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 		var v010_clip := &""
 		var v010_time := -1.0
 		var bite := CombatV010.creature_attack_window(actor) if v010 else Vector2(560.0, 430.0)
-		# creatures-v2: the special attack (charge, pounce, tusk sweep, shockwave) has its own clip timing.
-		var special := CombatV010.creature_attack_window(actor, &"attack_b") if v010 else bite
+		# creatures-v2: each strike (the special too: charge, pounce, tusk sweep, shockwave) has its own clip
+		# timing, kept per server strike in battle_timeline (1035).
 		var v2 := CreatureVisuals.owns(actor)
 		var attack_w := bite
 		var motion := Vector2.ZERO
@@ -2364,7 +2377,12 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				fight_cores[id] = float(plan.get("clear", 0.0))
 				if clip != "Roar":
 					for feint in route.get("feints", []):
-						if elapsed >= float(feint.at) - bite.x and elapsed <= float(feint.at) + bite.y:
+						if absf(elapsed - float(feint.at)) > 1500.0:
+							continue
+						# Build 1035: the swipe is one of the creature's plain strikes in turn (its own window).
+						var swipe: Array = feint_clip(species, feint, v010 and v2, bite)
+						var fw: Vector2 = swipe[1]
+						if elapsed >= float(feint.at) - fw.x and elapsed <= float(feint.at) + fw.y:
 							var target: Variant = route.get("member_at", {}).get(str(feint.target))
 							if target != null:
 								var toward := atan2((target as Vector3).x - p.x, (target as Vector3).z - p.z)
@@ -2373,8 +2391,10 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 							clip = "Attack"
 							clip_phase = (elapsed - float(feint.at) + 260.0) / 690.0
 							if v010:
-								v010_clip = &"attack_a"
-								v010_time = (elapsed - float(feint.at) + bite.x) / 1000.0
+								v010_clip = swipe[0]
+								v010_time = (elapsed - float(feint.at) + fw.x) / 1000.0
+								if v2 and not CreatureVisuals.moves(species, String(v010_clip)):
+									motion.x += strike_lunge(species, elapsed - float(feint.at), false) * actor.scale.x
 							voice_army = str(army.id)
 							voice_anchor = server_ms - elapsed + float(feint.at)
 							break
@@ -2383,7 +2403,8 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				var spec: Dictionary = encounter.get("spec", {})
 				var title := "%s · %s" % [spec.get("name", species), ["I", "II", "III"][clampi(int(encounter.get("level", 1)), 1, 3) - 1]]
 				battle_fx.health(p + Vector3.UP * creature_top(encounter, actor), title, 1.0, 1.0, Color("#d8402c"),
-					clampf(camera_zoom / 46.0, 0.6, 2.5) if map_name == "world" else clampf(camera_zoom / 40.0, 0.6, 2.5))
+					clampf(camera_zoom / 46.0, 0.6, 2.5) if map_name == "world" else clampf(camera_zoom / 40.0, 0.6, 2.5),
+					species, clampi(int(encounter.get("level", 1)), 1, 3), 0.0, tether_point(route))
 		if battles.has(id):
 			var army: Dictionary = battles[id]
 			var elapsed := server_ms - float(army.battleAt)
@@ -2396,31 +2417,42 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 			var victim := ""
 			var striker := ""
 			var hit_span := 480.0 if v010 else 420.0
+			var strike_clip := &"attack_a"
 			voice_army = str(army.id)
-			for reaction in battle_timeline(army, encounter, events).reactions:
+			var timeline := battle_timeline(army, encounter, events)
+			for reaction in timeline.reactions:
 				if float(reaction[0]) > elapsed:
 					break
 				if elapsed - float(reaction[0]) < hit_span:
 					hit = float(reaction[0])
 					striker = reaction[1]
-			for event in events:
-				var at := float(event[0]) if event is Array else float(event.at)
-				var kind: String = event[1] if event is Array else event.kind
-				var w := special if v2 and CreatureVisuals.is_special(kind) else bite
-				if kind == "soldier_attack":
-					continue
-				elif at >= elapsed - w.y and at <= elapsed + w.x and attack == -INF:
+			# Build 1035: each server strike plays its own authored clip (a plain one of the species' strikes in
+			# turn, or the special) with that clip's window: contact exactly on the event time.
+			var exact := v010 and v2
+			for strike in timeline.strikes:
+				var at := float(strike[0])
+				var w: Vector2 = strike[7] if exact else bite
+				if at >= elapsed - w.y and at <= elapsed + w.x:
 					attack = at
 					attack_w = w
-					charge = CreatureVisuals.is_special(kind) if v2 else kind == "antler_charge"
-					victim = "%s:%d" % [event[2], int(event[3])] if event is Array else "%s:%d" % [event.unitId, int(event.index)]
+					charge = CreatureVisuals.is_special(str(strike[2])) if v2 else str(strike[2]) == "antler_charge"
+					victim = str(strike[1])
+					strike_clip = StringName(strike[6]) if exact else (&"attack_b" if charge else &"attack_a")
+					break
 			if attack == -INF:
 				# Between its server attacks it swipes at the shield wall (beast_feints).
 				for feint in route.get("feints", []):
-					if elapsed >= float(feint.at) - bite.x and elapsed <= float(feint.at) + bite.y:
+					if absf(elapsed - float(feint.at)) > 1500.0:
+						continue
+					var swipe: Array = feint_clip(species, feint, exact, bite)
+					var fw: Vector2 = swipe[1]
+					if elapsed >= float(feint.at) - fw.x and elapsed <= float(feint.at) + fw.y:
 						attack = float(feint.at)
+						attack_w = fw
 						victim = str(feint.target)
 						charge = false
+						strike_clip = swipe[0]
+						break
 			var fallen_at := present_battle_fx(id, p, encounter, army, elapsed, events)
 			fight_cores[id] = float(plan.get("clear", 0.0))
 			if fallen_at > -INF and elapsed >= fallen_at:
@@ -2443,14 +2475,17 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				clip_phase = (elapsed - attack + 560.0) / 300.0 if clip == "Alert" else (elapsed - attack + 260.0) / 690.0
 				if v010:
 					# One authored strike from windup to recovery; contact = event.at.
-					v010_clip = &"attack_b" if charge else &"attack_a"
+					v010_clip = strike_clip
 					v010_time = (elapsed - attack + attack_w.x) / 1000.0
 				voice_anchor = float(army.battleAt) + attack
 				voice_special = charge
 				if v2:
 					# The clip is in place; its manifest says how far the presenter carries the body
-					# (charge, pounce): one source of motion, no extra lunge on top.
-					motion = CreatureVisuals.motion_at(species, "attack_b" if charge else "attack_a", maxf(0.0, v010_time)) * actor.scale.x
+					# (charge, pounce): one source of motion, no extra lunge on top. A clip that stays in place
+					# (bite, claw, tusk, sweep, slam) throws the body at the soldier around its contact (1035).
+					motion = CreatureVisuals.motion_at(species, String(strike_clip), maxf(0.0, v010_time)) * actor.scale.x
+					if not CreatureVisuals.moves(species, String(strike_clip)):
+						motion.x += strike_lunge(species, elapsed - attack, charge) * actor.scale.x
 				else:
 					var lunge := sin(PI * clampf((elapsed - attack + 210.0) / 590.0, 0.0, 1.0)) * (1.8 if charge else 0.6) * beast_k
 					p = ground_point(p + Vector3(sin(heading), 0, cos(heading)) * lunge)
@@ -2494,7 +2529,12 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				v010_time = maxf(0.0, server_ms - fell) / 1000.0
 				voice_army = str(leaving[id].id)
 				voice_anchor = fell
+				# Build 1035: the dust of the fall (and the last of the red flash) on from the killing blow.
+				creature_death_fx(species, p, creature_top(encounter, actor), creature_body(encounter).x, server_ms - fell,
+					fposmod((fell - float(leaving[id].get("battleAt", 0.0))) * 0.0037, 1.0))
 			p.y -= smoothstep(CORPSE_MS - 2400.0, CORPSE_MS, age) * 2.6 * actor.scale.y
+		if v2 and not battles.has(id):
+			CreatureVisuals.set_rage(actor, Color(0, 0, 0, 0))
 		if turning and not battles.has(id) and not approaches.has(id) and not corpse:
 			# The patrol's turn-about: the yaw of the turn clip itself, frame for frame.
 			actor.rotation.y = heading + CREATURE_YAW
@@ -2588,6 +2628,7 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 	update_battle_focus(focus_at, focus_wanted, delta, core_at, core_wanted)
 	foot_contacts.draw(self,server_ms)
 	combat_audio.consume(self)
+	apply_battle_shake()
 	battle_fx.finish()
 	if "--combat-debug" in OS.get_cmdline_user_args() and Time.get_ticks_msec() >= next_combat_debug_ms:
 		if not is_instance_valid(combat_debug):
@@ -2629,6 +2670,13 @@ func battle_timeline(army: Dictionary, encounter: Dictionary, events: Array) -> 
 		(time_of.call(events[a]) == time_of.call(events[b]) and a < b))
 	var ordered := order.map(func(index): return events[index])
 	var hp := start_hp
+	# Build 1035: the clip each creature strike plays (the special, or one of the species' plain strikes
+	# chosen by the server event's own identity) and that clip's window (contact, follow-through).
+	var species := creature_species(encounter)
+	if species.is_empty():
+		species = "velkor"
+	var v2 := CreatureVisuals.active(species)
+	var plain := hash(str(army.get("id", ""))) & 1
 	for event in ordered:
 		var e := event_row(event)
 		if e[1] == "soldier_attack":
@@ -2642,7 +2690,18 @@ func battle_timeline(army: Dictionary, encounter: Dictionary, events: Array) -> 
 			hits.append([float(e[0]), damage, after, rank, combat_view.event_id(army,event),str(e[2]),int(e[3])])
 			hp = after
 		else:
-			strikes.append([float(e[0]), "%s:%d" % [e[2], int(e[3])], e[1],float(e[5]) if e.size()>5 and e[5]!=null else 0.0,float(e[4]) if e.size()>4 and e[4]!=null else 1.0,combat_view.event_id(army,event)])
+			var member := "%s:%d" % [e[2], int(e[3])]
+			var dealt: float = float(e[5]) if e.size()>5 and e[5]!=null else 0.0
+			var left: float = float(e[4]) if e.size()>4 and e[4]!=null else 1.0
+			var clip := "attack_a"
+			if v2 and CreatureVisuals.is_special(str(e[1])):
+				clip = "attack_b"
+			elif v2:
+				# the plain strikes take the species' strikes in turn (bite, claw, bite...)
+				clip = CreatureVisuals.strike_clip(species, plain)
+				plain += 1
+			var window := CreatureVisuals.attack_window(species, clip) if v2 else Vector2.ZERO
+			strikes.append([float(e[0]), member, e[1], dealt, left, combat_view.event_id(army,event), clip, window])
 	# The creature's reaction to blows: one reaction starts at a blow and is not
 	# restarted by the next blows for REACTION_GAP_MS. Restarting at every blow
 	# (a volley lands every 50-300 ms) kept the 0.48 s clip in its first 60-180 ms,
@@ -2670,8 +2729,14 @@ func present_battle_fx(id: String, p: Vector3, encounter: Dictionary, army: Dict
 	else:
 		# The prey's red ring stays under it for the whole fight.
 		battle_fx.ring(p, float(plan.body.x) + 1.4 * beast_k, Color("#e5483a"))
+	var species := creature_species(encounter)
+	if species.is_empty():
+		species = "velkor"
+	var actor := creatures.get_node_or_null(NodePath(id)) as Node3D
+	var height := creature_top(encounter, actor)
 	var hp := float(timeline.max)
 	var recent := hp
+	var last_blow := -INF
 	for hit in timeline.hits:
 		var at := float(hit[0])
 		if at > elapsed:
@@ -2679,49 +2744,225 @@ func present_battle_fx(id: String, p: Vector3, encounter: Dictionary, army: Dict
 		if elapsed - at > 600.0:
 			recent = float(hit[2])
 		hp = float(hit[2])
+		last_blow = at
 		var age := elapsed - at
 		if age <= 180.0:
-			# From the drawn soldier that shows this blow (it may be lent, see battle_events).
+			# From the drawn soldier that shows this blow (it may be lent, see battle_events): a small white-hot
+			# flash where it lands on the creature's hide (build 1035).
 			var attacker: Vector3=members.get(strike_shower(route,float(hit[0]),str(hit[5]),int(hit[6])),centre)
 			var direction: Vector3=(attacker-p).normalized()
 			var contact:=p+direction*minf(creature_body(encounter).y,attacker.distance_to(p)*.5)
-			battle_fx.spark(contact,age/180.0,Color("#9a8060") if creature_species(encounter) == "kamneklyk" else Color("#94745a"),(.70 if str(hit[5]) in ["ENG-01","ENG-06"] else .45)*beast_k,fposmod(at*.013,1.0))
+			battle_fx.spark(contact,age/180.0,Color("#ffd9a0") if species == "kamneklyk" else Color("#ffe9c8"),(1.5 if str(hit[5]) in ["ENG-01","ENG-06"] else 1.05)*beast_k,fposmod(at*.013,1.0),1.0)
 	# Same target and exact authoritative tick only. Final contact remains separate.
 	var numbers := {}
 	for hit in timeline.hits:
 		var age := elapsed-float(hit[0])
-		if age < 0.0 or age > 900.0 or float(hit[1]) <= 0.0: continue
 		var final := float(hit[2]) <= 0.0
+		if age < 0.0 or age > (1300.0 if final else 900.0) or float(hit[1]) <= 0.0: continue
 		var key := str(hit[0])+('/final' if final else '/group')
-		if not numbers.has(key): numbers[key] = {"damage":0.0,"ids":[],"age":age,"final":final}
+		if not numbers.has(key): numbers[key] = {"damage":0.0,"ids":[],"age":age,"final":final,"at":float(hit[0])}
 		numbers[key].damage += float(hit[1])
 		numbers[key].ids.append(hit[4])
 	for number in numbers.values():
 		var caption := "-%d" % roundi(number.damage)
 		if number.ids.size() > 1: caption += " ×%d" % number.ids.size()
-		battle_fx.number(p,caption,number.age/900.0,Color("#ffe7a8"),number.final,number.ids,id,number.final)
+		# The troop's blows on the creature in white; the killing blow big and gold.
+		battle_fx.number(p,caption,number.age/(1300.0 if number.final else 900.0),Color("#ffd65a") if number.final else Color("#fff7ea"),
+			number.final,number.ids,id,number.final,3 if number.final else 0,number.at)
+	# Build 1035: the creature's strikes, each in its species' own way (beast_strike_fx); its special attack
+	# flushes it in its rage colour from the windup to the contact, its name floats up in gold.
+	var style: Dictionary = BEAST_STYLE.get(species, BEAST_STYLE.velkor)
+	var reach := creature_body(encounter).x
+	var rage := 0.0
 	for strike in timeline.strikes:
-		var age := elapsed - float(strike[0])
-		if age < -80.0 or age > 900.0:
+		var at := float(strike[0])
+		var age := elapsed - at
+		var w: Vector2 = strike[7] if strike[7] != Vector2.ZERO else Vector2(560.0, 430.0)
+		if age < -w.x or age > 1500.0:
 			continue
 		var target: Vector3 = members.get(strike[1], centre)
-		battle_fx.slash(p,target,(age+80.0)/200.0,Color("#a29a85"),(1.2 if strike[2]=="antler_charge" else .8)*beast_k)
-		if age>=0.0 and age<=220.0:
-			battle_fx.spark(target,age/220.0,Color("#a69b83"),.65*beast_k,fposmod(float(strike[0])*.007,1.0))
+		var special := CreatureVisuals.is_special(str(strike[2]))
+		var seed := fposmod(at * 0.0071, 1.0)
+		if special:
+			rage = maxf(rage, smoothstep(-w.x, -w.x * 0.3, age) * (1.0 - smoothstep(160.0, 700.0, age)))
+			var lead := w.x * 0.8
+			battle_fx.skill(p + Vector3.UP * height * 0.55, CreatureVisuals.skill_name(species), (age + lead) / (lead + 1200.0))
+		beast_strike_fx(species, style, str(strike[6]), special, p, target, reach, age, seed, w, actor.scale.x if actor != null else 1.0)
 		if age>=0.0 and float(strike[3])>0:
-			battle_fx.number(target,"-%d"%roundi(strike[3]),age/900.0,Color("#e8aa96"),strike[4]<=0,[strike[5]],id+"/"+str(strike[1]),strike[4]<=0)
+			# The creature's blows on the soldiers: orange-red, a special blow bigger and longer.
+			battle_fx.number(target,"-%d"%roundi(strike[3]),age/(1100.0 if special else 900.0),Color("#ff4a1a") if special else Color("#ff6e30"),
+				strike[4]<=0,[strike[5]],id+"/"+str(strike[1]),strike[4]<=0,2 if special else 1,at)
+	if actor != null and CreatureVisuals.owns(actor):
+		var colour := CreatureVisuals.rage_colour(species)
+		CreatureVisuals.set_rage(actor, Color(colour, colour.a * rage))
 	var spec: Dictionary = encounter.get("spec", {})
 	var title := "%s · %s" % [spec.get("name", creature_species(encounter)), ["I", "II", "III"][clampi(int(encounter.get("level", 1)), 1, 3) - 1]]
-	var height := creature_top(encounter, creatures.get_node_or_null(NodePath(id)) as Node3D)
 	var fallen_at := -INF
 	if not timeline.hits.is_empty() and float(timeline.hits[-1][2]) <= 0.0:
 		fallen_at = float(timeline.hits[-1][0])
+	if fallen_at > -INF and elapsed >= fallen_at:
+		creature_death_fx(species, p, height, reach, elapsed - fallen_at, fposmod(fallen_at * 0.0037, 1.0))
 	if fallen_at == -INF or elapsed < fallen_at + 900.0:
+		var fade := 1.0 if fallen_at == -INF else 1.0 - smoothstep(550.0, 900.0, elapsed - fallen_at)
 		battle_fx.health(p + Vector3.UP * height, title, hp / float(timeline.max), recent / float(timeline.max), Color("#d8402c"),
-			clampf(camera_zoom / 46.0, 0.6, 2.5) if map_name == "world" else clampf(camera_zoom / 40.0, 0.6, 2.5))
+			clampf(camera_zoom / 46.0, 0.6, 2.5) if map_name == "world" else clampf(camera_zoom / 40.0, 0.6, 2.5),
+			species, clampi(int(encounter.get("level", 1)), 1, 3), 1.0 - clampf((elapsed - last_blow) / 170.0, 0.0, 1.0),
+			tether_point(route), fade)
 	battle_fx.last_battle_msec = Time.get_ticks_msec()
 	battle_fx.last_battle_events = events.size()
 	return fallen_at
+
+## Build 1035: one creature strike's look, from its windup to its fading marks (age: ms from the contact).
+## Every contact throws an orange-yellow starburst with a white-hot core and sparks; then each species its own:
+## Tenerys rakes crimson claw streaks (a bite: one crescent) and leaves scratches on the ground, Kamneklyk's
+## tusks sweep a blazing arc and throw stone chips (its stomp cracks the ground), Velkor's antlers sweep a wide
+## arc with a green rune flash (its charge a rune circle), Kornelom's slam sends a shockwave and its roots crack
+## the earth up to the soldiers. A special attack is bigger and shakes the picture a little.
+func beast_strike_fx(species: String, style: Dictionary, clip: String, special: bool, p: Vector3, target: Vector3,
+		reach: float, age: float, seed: float, window: Vector2, body_scale: float) -> void:
+	# sizes follow the creature (reach: its half length on this map, level included)
+	var r := reach
+	var impact := float(style.get("impact", 1.0)) * (1.45 if special else 1.0)
+	var to := Vector3(target.x - p.x, 0.0, target.z - p.z)
+	var dir := to.normalized() if to.length_squared() > 0.0001 else Vector3.FORWARD
+	# a ground mark's +X toward the struck soldiers
+	var yaw := -atan2(dir.z, dir.x)
+	# The blow lands where the creature reaches: its muzzle, claws or tusks toward the soldier (a pounce or a
+	# charge carries it as far as its clip does), never out among soldiers it cannot reach.
+	var leap := CreatureVisuals.motion_at(species, clip, window.x / 1000.0).x * body_scale
+	var strike := ground_point(p + dir * minf(to.length() * 0.9, r * 1.05 + leap))
+	var contact := strike.lerp(target, 0.15)
+	if age >= 0.0:
+		battle_fx.burst(contact, age / (700.0 if special else 520.0), Color("#ff962a"), 1.55 * impact * r, seed)
+	if special:
+		add_shake(age, 0.0065, 360.0, seed)
+	match species:
+		"tenerys":
+			if special:
+				battle_fx.claw(contact, p, (age + 150.0) / 760.0, Color("#d60b12"), 1.9 * r, 3, seed > 0.5)
+				if age >= 0.0:
+					ground_mark(strike, yaw + 0.6, 1.6 * r, age / 1500.0, Color("#c0070e"), 0, seed)
+			elif clip == "attack_claw":
+				battle_fx.claw(contact, p, (age + 110.0) / 600.0, Color("#d0101a"), 1.15 * r, 3, seed > 0.5)
+				if age >= 0.0:
+					ground_mark(strike, yaw + 0.6, 1.0 * r, age / 1100.0, Color("#b8080e"), 0, seed)
+			else:
+				battle_fx.claw(contact, p, (age + 80.0) / 460.0, Color("#d81a1c"), 0.85 * r, 1, seed > 0.5)
+		"kamneklyk":
+			if clip == "attack_stomp":
+				var front := ground_point(p + dir * r * 0.8)
+				if age >= -40.0:
+					ground_mark(front, yaw, 1.15 * r, (age + 40.0) / 1200.0, Color("#e89a3c"), 1, seed)
+					ground_mark(front, yaw, 1.5 * r, (age + 40.0) / 700.0, Color(0.6, 0.5, 0.38, 0.9), 2, seed)
+				battle_fx.dust(front, age / 850.0, 1.0 * r, seed, 1.0, Color(0.6, 0.52, 0.4, 0.7))
+				add_shake(age, 0.0035, 280.0, seed)
+			else:
+				battle_fx.slash(p, contact, (age + 160.0) / 520.0, Color("#ffc66e"), (1.8 if special else 1.25) * r, 1.0)
+				battle_fx.dust(contact, age / 750.0, (0.9 if special else 0.65) * r, seed, 1.0, Color(0.6, 0.52, 0.4, 0.7))
+				if special and age >= 0.0:
+					ground_mark(strike, yaw, 1.4 * r, age / 700.0, Color(0.6, 0.5, 0.38, 0.9), 2, seed)
+		"velkor":
+			battle_fx.slash(p, contact, (age + 180.0) / 540.0, Color("#e2ffcc"), (1.75 if special else 1.45) * r, 1.0)
+			if age >= 0.0:
+				battle_fx.burst(contact, age / 700.0, Color("#55d675"), (1.9 if special else 1.3) * r, seed, 1)
+				if special:
+					ground_mark(strike, yaw, 1.4 * r, age / 1300.0, Color("#5ee07e"), 3, seed)
+		"kornelom":
+			if special:
+				# the roots tear the earth from under the oak up to the soldiers, then burst out among them
+				var root := ground_point(p + dir * r * 0.45)
+				var span := maxf(1.4 * r, root.distance_to(target) * 1.15)
+				ground_mark(root, yaw, span, (age + 800.0) / 2500.0, Color("#ffb23c"), 1, seed)
+				if age >= 0.0:
+					ground_mark(target, yaw, 1.6 * r, age / 850.0, Color(0.55, 0.43, 0.3, 0.95), 2, seed)
+				battle_fx.dust(target, age / 1000.0, 1.2 * r, seed, 0.6, Color(0.55, 0.46, 0.34, 0.7))
+			else:
+				var slam := ground_point(p + dir * r * 0.9)
+				if age >= 0.0:
+					ground_mark(slam, yaw, 1.7 * r, age / 760.0, Color(0.55, 0.43, 0.3, 0.95), 2, seed)
+				battle_fx.dust(slam, age / 900.0, 1.05 * r, seed, 0.0, Color(0.58, 0.49, 0.37, 0.7))
+				add_shake(age, 0.004, 300.0, seed)
+
+## A ground mark (BattleFx.ground) laid on the terrain's slope around `at`.
+func ground_mark(at: Vector3, yaw: float, radius: float, progress: float, tint: Color, mode: int, seed: float) -> void:
+	if progress < 0.0 or progress > 1.0:
+		return
+	var d := maxf(0.5, radius * 0.5)
+	var east := ground_point(at + Vector3(d, 0, 0)).y - ground_point(at - Vector3(d, 0, 0)).y
+	var south := ground_point(at + Vector3(0, 0, d)).y - ground_point(at - Vector3(0, 0, d)).y
+	var normal := Vector3(-east, 2.0 * d, -south).normalized()
+	battle_fx.ground(ground_point(at), yaw, radius, progress, tint, mode, seed, normal)
+
+## Build 1035: the creature falls: a red flash and a starburst at the killing blow, a little shake, and a dust
+## burst when its body hits the ground (the death clip's ground_contact). age: ms from the killing blow.
+func creature_death_fx(species: String, p: Vector3, height: float, reach: float, age: float, seed: float) -> void:
+	if age < 0.0 or age > 4000.0:
+		return
+	battle_fx.burst(p, age / 700.0, Color("#ff2a1c"), 2.4 * reach, seed, 1, height * 0.5)
+	battle_fx.burst(p, age / 460.0, Color("#ffa030"), 1.4 * reach, seed, 0, height * 0.45)
+	add_shake(age, 0.009, 480.0, seed)
+	var row := CreatureVisuals.clip_row(species, "death")
+	var ground_ms := 1000.0
+	for event in row.get("events", []):
+		if str(event.get("event", "")) == "ground_contact":
+			ground_ms = float(event.get("frame", 30)) / float(row.get("fps", 30.0)) * 1000.0
+	var earth := Color(0.52, 0.44, 0.34, 0.75)
+	battle_fx.dust(p, (age - ground_ms) / 1400.0, 2.1 * reach, seed, 0.0, earth)
+	battle_fx.dust(p + Vector3(0.25, 0.0, -0.18) * reach, (age - ground_ms - 120.0) / 1200.0, 1.5 * reach, fposmod(seed + 0.37, 1.0), 0.0, earth)
+
+## A short decaying shake (shares of the view height) `age` ms after its blow, summed into this frame's.
+func add_shake(age: float, amount: float, span: float, seed: float) -> void:
+	if age < 0.0 or age > span:
+		return
+	var k := 1.0 - age / span
+	battle_shake += Vector2(sin(age * 0.105 + seed * 6.28), cos(age * 0.083 + seed * 4.1)) * amount * k * k
+
+## The camera shake of this frame's blows (Camera3D offsets, so nothing the camera culls or aims at moves);
+## none with the game's reduced motion.
+func apply_battle_shake() -> void:
+	var host := get_parent()
+	var calm: bool = host != null and host.get("reduced_motion") == true
+	var shake := Vector2.ZERO if calm else battle_shake.limit_length(0.014)
+	var view_h := camera.size if camera.projection == Camera3D.PROJECTION_ORTHOGONAL else 2.0 * camera_zoom * tan(deg_to_rad(camera.fov) * 0.5)
+	var h := shake.x * view_h
+	var v := shake.y * view_h
+	# the same shift on screen (the camera right: the picture left), for the numbers' layout
+	battle_fx.shake_px = Vector2(-shake.x, shake.y) * get_viewport().get_visible_rect().size.y
+	if not is_equal_approx(camera.h_offset, h):
+		camera.h_offset = h
+	if not is_equal_approx(camera.v_offset, v):
+		camera.v_offset = v
+
+## Where the red line from a fighting creature's badge ends: amid the troop it fights (the middle of its drawn
+## soldiers, else the army's place), at chest height.
+func tether_point(route: Dictionary) -> Vector3:
+	var members: Dictionary = route.get("member_at", {})
+	var sum := Vector3.ZERO
+	for at in members.values():
+		sum += at
+	if not members.is_empty():
+		return sum / float(members.size()) + Vector3.UP * 0.9 * unit_k
+	if not route.has("position"):
+		return Vector3.INF
+	return (route.position as Vector3) + Vector3.UP * 0.9 * unit_k
+
+## Build 1035: how far (model metres at scale 1) a plain strike throws the creature's body at the soldier,
+## `age` ms from its contact: in over the last of the windup, back over the recovery.
+func strike_lunge(species: String, age: float, special: bool) -> float:
+	var reach := float(BEAST_STYLE.get(species, {}).get("lunge", 0.3)) * (1.4 if special else 1.0)
+	return reach * smoothstep(-240.0, -20.0, age) * (1.0 - smoothstep(80.0, 420.0, age))
+
+## Build 1035: the clip and window of a creature's swipe at the shield wall (beast_feints): one of its plain
+## strikes, chosen by the swipe's own time and target (cached on the feint).
+func feint_clip(species: String, feint: Dictionary, exact: bool, bite: Vector2) -> Array:
+	if not exact:
+		return [&"attack_a", bite]
+	if not feint.has("clip"):
+		var short := CreatureVisuals.strike_clip(species, ("feint|%s|%d" % [feint.target, int(feint.at)]).hash())
+		feint.clip = StringName(short)
+		feint.window = CreatureVisuals.attack_window(species, short)
+		feint.swipe = [feint.clip, feint.window]
+	return feint.swipe
 
 func show_battle_cue(id: String, p: Vector3, color: Color, phase: float) -> void:
 	var cue := effects.get_node_or_null(NodePath(id)) as MeshInstance3D

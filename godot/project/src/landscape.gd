@@ -2399,7 +2399,7 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 								v010_clip = swipe[0]
 								v010_time = (elapsed - float(feint.at) + fw.x) / 1000.0
 								if v2 and not CreatureVisuals.moves(species, String(v010_clip)):
-									motion.x += strike_lunge(species, elapsed - float(feint.at), false) * actor.scale.x
+									motion.x += strike_lunge(species, elapsed - float(feint.at), false, String(v010_clip)) * actor.scale.x
 							voice_army = str(army.id)
 							voice_anchor = server_ms - elapsed + float(feint.at)
 							break
@@ -3099,8 +3099,13 @@ func tether_point(route: Dictionary) -> Vector3:
 
 ## Build 1035: how far (model metres at scale 1) a plain strike throws the creature's body at the soldier,
 ## `age` ms from its contact: in over the last of the windup, back over the recovery.
-func strike_lunge(species: String, age: float, special: bool) -> float:
+func strike_lunge(species: String, age: float, special: bool, clip := "") -> float:
 	var reach := float(BEAST_STYLE.get(species, {}).get("lunge", 0.3)) * (1.4 if special else 1.0)
+	# Build 1035 (animation pass): a clip that throws the body itself (its head or paw `reach_m` forward at the
+	# contact, manifest) gets only the rest of the lunge as a slide of the whole actor, so its planted paws do not
+	# skate over the ground.
+	if not clip.is_empty():
+		reach = maxf(0.0, reach - float(CreatureVisuals.clip_row(species, CreatureVisuals.short_name(species, clip)).get("reach_m", 0.0)))
 	return reach * smoothstep(-240.0, -20.0, age) * (1.0 - smoothstep(80.0, 420.0, age))
 
 ## Build 1035: how far the clip and its lunge carry the creature's body from its place (scaled metres,
@@ -3108,7 +3113,7 @@ func strike_lunge(species: String, age: float, special: bool) -> float:
 func body_motion(species: String, clip: String, clip_s: float, age: float, special: bool, scale: float) -> Vector2:
 	var moved := CreatureVisuals.motion_at(species, clip, maxf(0.0, clip_s)) * scale
 	if not CreatureVisuals.moves(species, clip):
-		moved.x += strike_lunge(species, age, special) * scale
+		moved.x += strike_lunge(species, age, special, clip) * scale
 	return moved
 
 ## Build 1035: the clip and window of a creature's swipe at the shield wall (beast_feints): one of its plain

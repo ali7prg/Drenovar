@@ -487,7 +487,8 @@
      1.0
     ],
     "impact": 0.517
-   }
+   },
+   "reach_m": 0.74
   },
   "attack_roots": {
    "name": "kornelom__attack_roots",
@@ -555,7 +556,8 @@
      1.0
     ],
     "impact": 0.5
-   }
+   },
+   "reach_m": 0.23
   },
   "hit": {
    "name": "kornelom__hit",

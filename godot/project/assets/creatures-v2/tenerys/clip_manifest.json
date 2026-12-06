@@ -260,7 +260,8 @@
      1.0
     ],
     "impact": 0.417
-   }
+   },
+   "reach_m": 0.26
   },
   "attack_claw": {
    "name": "tenerys__attack_claw",
@@ -316,7 +317,8 @@
      1.0
     ],
     "impact": 0.433
-   }
+   },
+   "reach_m": 0.48
   },
   "attack_pounce": {
    "name": "tenerys__attack_pounce",

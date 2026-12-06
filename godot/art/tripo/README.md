@@ -123,3 +123,40 @@ python3 -I horsepitch.py ../../project/assets/army/troops06/ENG-06-lod2.gltf --w
 # then drop .godot/imported/ENG-06-lod*, --import, combat_v010/tools/build_troop_animations_troops06.gd
 # (keep only ENG-06.res and its manifest entry: the other libraries are unchanged)
 ```
+
+## Build 1035: the beasts' fight clips (`fight/`)
+
+The attacks, hits, deaths and roars of the four hunted creatures (tenerys, kamneklyk, velkor, kornelom) are
+authored directly on the installed runtime skeleton: the creatures-v2 source rigs (Blender 5.3, full sculpt) and
+the owner's Tripo FBX are not in the repository, so the retarget route above cannot rebuild them. `fight/` is
+numpy only and reproducible: a clip depends on the skeleton, the meshes, the manifest and the idle's frame 0
+(the base pose, never replaced). Poses are virtual rotations in the creature frame (+X nose, +Y up, +Z right),
+legs are solved by IK with planted paw joints (the heel rises out of reach), tails get damped follow-through,
+a clearance pass keeps swinging paws, tails, heads and the trunk over the floor, and `death.py` lays the
+body on its side (planted legs released one by one, each limp leg brought along an IK path to a lying pose,
+then smoothed, despiked to <= 22 deg/frame and lifted where anything still goes under). `tree.py` does the same
+for the walking oak (limbs, roots, a topple about its base).
+
+Clip names, frame counts, fps, loop flags, event frames and the root motion (`motion.forward_m`) stay as the
+manifest has them; the meshes, skin and the first accessors and buffer views stay byte-identical (only the
+animation tail of the `.bin` is rewritten, unchanged clips are copied). Track budget: Godot gives every clip of
+a model the union of the tracks of all its clips, so the authored clips key only the bones the shipped clips
+keyed (`build.py` `budget()` / `EXTRA_TRACKS`); a bone outside it hands its rotation down to its children
+(`Body.set_budget`), and `write()` refuses a channel outside it. `build.py` adds `reach_m` to the manifest
+rows of in-place attacks: how far forward the clip itself carries the head (claw: the paw; slam: the fist) at the
+contact; `landscape.strike_lunge()` takes it off the rigid lunge so planted paws do not skate in the game.
+
+```bash
+cd godot/art/tripo
+python3 -I fight/build.py ../../project tenerys,kamneklyk,velkor,kornelom --out=/tmp/fight   # preview build
+python3 -I fight/build.py ../../project tenerys,kamneklyk,velkor,kornelom --write            # install
+GODOT=gd bash reimport.sh ../../project "tenerys_runtime.gltf" "kamneklyk_runtime.gltf" "velkor_runtime.gltf" "kornelom_runtime.gltf"
+python3 -I fight/measure.py ../../project/assets/creatures-v2/tenerys/tenerys_runtime.gltf ../../project/assets/creatures-v2/tenerys/clip_manifest.json death
+python3 -I fight/popcheck.py ../../project/assets/creatures-v2/tenerys/tenerys_runtime.gltf attack_bite death
+python3 -I fight/strip.py -- out.png 300 side,game "<gltf>|<manifest>|attack_bite|0,6,10,16|after"   # needs bpy
+# then in godot/project: qa_creatures_v2, qa_creatures_v2_lifecycle, qa_anim_1028_field --fixed-fps 30, qa_hunt,
+# qa_world_hunt, qa_combat_v010, qa_battle_fx, qa_combat_presentation, qa_combat_audio, forest qa_anim_1028
+```
+
+`--write` reads the installed files it replaces, so a rerun on an installed build gives the same bytes (the
+clips it does not author are copied from what is installed).

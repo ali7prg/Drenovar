@@ -2364,6 +2364,8 @@ func guardian_strike_clip(actor: Rig, strike: Dictionary) -> Dictionary:
 			result.contact_s = float(row.get("contact_s", STRIKE_FALLBACK_CONTACT_S))
 			result.length = float(row.get("length_s", result.length))
 			result.commit_s = maxf(0.0, float(result.contact_s) - 0.2)
+			# Build 1035 (animation pass): how far the clip itself throws the head / paw forward at the contact.
+			result.reach = float(row.get("reach_m", 0.0))
 			var forward: Array = row.get("motion", {}).get("forward_m", [])
 			if not forward.is_empty():
 				var peak := 0.0
@@ -2430,9 +2432,12 @@ func guardian_strike_reach(actor: Rig, fight: Dictionary, shown: Dictionary) -> 
 			carried *= 1.0 - smoothstep(0.0, guardian_back_off_s(actor, fight, shown), local - float(spec.length))
 		return STRIKE_REACH * carried
 	var contact := float(spec.contact_s)
+	# A clip that throws the body itself (manifest reach_m, model metres) gets only the rest of the lunge as a
+	# slide of the whole actor, so its planted paws do not skate (as landscape.strike_lunge in the city / world).
+	var lunge := maxf(0.0, STRIKE_LUNGE - float(spec.get("reach", 0.0)) * actor.model_scale)
 	if local <= contact:
-		return STRIKE_LUNGE * smoothstep(0.0, maxf(contact, 0.05), local)
-	return STRIKE_LUNGE * (1.0 - smoothstep(0.0, STRIKE_LUNGE_BACK_S, local - contact))
+		return lunge * smoothstep(0.0, maxf(contact, 0.05), local)
+	return lunge * (1.0 - smoothstep(0.0, STRIKE_LUNGE_BACK_S, local - contact))
 
 func guardian_fallen(fight: Dictionary, elapsed: float) -> bool:
 	for event in timeline_window(fight, -1.0e9, elapsed):

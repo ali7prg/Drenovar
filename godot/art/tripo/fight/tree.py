@@ -183,23 +183,24 @@ D = np.radians
 def attack_slam(t):
     """60 f: windup 0-26, whoosh 27, contact = dust 31, recovery 38. The long twig-fisted arm is hauled up high
     and back over the crown while the trunk leans back and twists away, the maw gapes, the rising arm lifts too;
-    a held instant at the top; then the trunk whips forward and round and both arms come down: the fist smashes
-    into the ground ahead on frame 31, the trunk bowed over it, the maw snapping shut; the crown thrashes, the arm
+    a held instant at the top; then the trunk whips forward and round and both arms come down: the fist swings
+    in front of the trunk and smashes into the ground ahead of it on frame 31, the trunk bowed hard over it, the maw snapping shut; the crown thrashes, the arm
     lies a moment, drags back up and the oak settles."""
     N = 60
     k = Keys({
-        "tp": [(0, 0.0), (10, D(6)), (22, D(13)), (26, D(12)), (29, D(-10)), (31, D(-20)), (35, D(-17)), (44, D(-5)), (60, 0.0)],
-        "ty": [(0, 0.0), (12, D(-7)), (24, D(-13)), (26, D(-12)), (31, D(11)), (36, D(8)), (48, D(1)), (60, 0.0)],
+        "tp": [(0, 0.0), (10, D(6)), (22, D(13)), (26, D(12)), (29, D(-20)), (31, D(-50)), (34, D(-46)), (38, D(-38)),
+               (46, D(-12)), (60, 0.0)],
+        "ty": [(0, 0.0), (12, D(-7)), (24, D(-13)), (26, D(-12)), (31, D(6)), (36, D(5)), (48, D(1)), (60, 0.0)],
         "tr": [(0, 0.0), (22, D(5)), (31, D(-7)), (40, D(-2)), (60, 0.0)],
-        "hp": [(0, 0.0), (10, D(8)), (22, D(17)), (26, D(16)), (30, D(-8)), (32, D(-15)), (38, D(-8)), (50, 0.0)],
+        "hp": [(0, 0.0), (10, D(8)), (22, D(17)), (26, D(16)), (30, D(-12)), (32, D(-22)), (38, D(-14)), (50, 0.0)],
         "hy": [(0, 0.0), (22, D(-5)), (31, D(6)), (45, 0.0)],
         "jp": [(0, 0.0), (14, D(4)), (24, D(7)), (30, D(5)), (32, D(-3)), (38, 0.0)],
-        "aL1": [(0, 0.0), (8, D(25)), (18, D(62)), (24, D(74)), (26, D(72)), (28, D(30)), (31, D(-28)), (37, D(-26)),
-                (46, D(-8)), (60, 0.0)],
-        "aL1s": [(0, 0.0), (10, D(-12)), (22, D(-26)), (26, D(-24)), (29, D(20)), (31, D(52)), (38, D(46)), (50, D(10)),
-                 (60, 0.0)],
-        "aL2": [(0, 0.0), (18, D(16)), (26, D(18)), (29, D(4)), (31, D(-10)), (40, D(-6)), (60, 0.0)],
-        "aL3": [(0, 0.0), (18, D(22)), (26, D(24)), (29, D(-6)), (31, D(-22)), (40, D(-12)), (60, 0.0)],
+        "aL1": [(0, 0.0), (8, D(25)), (18, D(62)), (24, D(74)), (26, D(72)), (28, D(50)), (29, D(36)), (31, D(20)),
+                (37, D(16)), (46, D(4)), (60, 0.0)],
+        "aL1s": [(0, 0.0), (10, D(-12)), (22, D(-26)), (26, D(-24)), (28, D(30)), (29, D(64)), (31, D(105)), (38, D(96)),
+                 (48, D(40)), (60, 0.0)],
+        "aL2": [(0, 0.0), (18, D(16)), (26, D(18)), (29, D(22)), (31, D(40)), (40, D(22)), (60, 0.0)],
+        "aL3": [(0, 0.0), (18, D(22)), (26, D(24)), (29, D(0)), (31, D(10)), (40, D(4)), (60, 0.0)],
         "aR1": [(0, 0.0), (14, D(14)), (24, D(26)), (27, D(18)), (31, D(-26)), (38, D(-20)), (50, D(-4)), (60, 0.0)],
         "aR1s": [(0, 0.0), (24, D(-14)), (31, D(28)), (40, D(14)), (60, 0.0)],
         "aR2": [(0, 0.0), (24, D(10)), (31, D(-12)), (40, D(-4)), (60, 0.0)],
@@ -295,7 +296,8 @@ def death(t):
     shudders and creaks, its arms and head sag; a crack jolts through the trunk; it starts to lean over to its
     right, slowly, then faster, the left roots and the ground jaw tearing out of the earth and the right ones folding
     flat under it; the crown and trunk crash onto the ground on frame 64 (the real contact), rebound, whip and settle,
-    the arms and crown limbs coming to rest along the ground; leaves shiver a while, then nothing moves."""
+    the arms and crown limbs coming to rest along the ground (the upper arm flops over and down onto it);
+    leaves shiver a while, then nothing moves."""
     b = t.b
     N = 120
     base0 = b.P0[b.ix["Base"]]
@@ -303,7 +305,8 @@ def death(t):
                        (67, 0.955), (71, 1.01), (75, 0.993), (80, 1.0), (120, 1.0, "hold")]})
     k = Keys({
         "hp": [(0, 0.0), (18, D(-4)), (22, D(-2)), (40, D(-6)), (64, D(-8)), (120, D(-8), "hold")],
-        "aL1": [(0, 0.0), (20, D(-8)), (40, D(-14)), (64, D(-26)), (120, D(-26), "hold")],
+        "aL1": [(0, 0.0), (20, D(-8)), (40, D(-14)), (64, D(-26)), (67, D(-50)), (72, D(-120)), (76, D(-158)),
+                (79, D(-150)), (120, D(-152), "hold")],
         "aL2": [(0, 0.0), (20, D(-6)), (64, D(-10)), (120, D(-10), "hold")],
         "aR1": [(0, 0.0), (20, D(-6)), (64, D(-18)), (120, D(-18), "hold")],
         "tr": [(0, 0.0), (40, D(2)), (64, D(5)), (120, D(5), "hold")],
@@ -344,7 +347,7 @@ def death(t):
         Ps = b.skin(T, R)
         low = min(float(Pm[mk, 1].min()) for Pm, mk in zip(Ps, masks))
         return max(0.0, -low) if fr < 64 else -low
-    settle = {"Arm_R_01": (62, 70), "Crown_L_01": (62, 70), "Crown_B_01": (62, 72)}
+    settle = {"Arm_R_01": (62, 70), "Crown_L_01": (62, 70), "Crown_B_01": (62, 72), "Arm_L_01": (74, 82)}
     out = t.bake(N, pose, settle=settle, lift_fn=lift_fn, hold=12, roots=True, despike_deg=16.0)
     # what is still deeper than 2.5 cm under the floor (the folded right roots near the trunk): the whole oak is raised
     # by it, spread and smoothed over neighbouring frames (the crown and arms rest on the floor by their own correction)

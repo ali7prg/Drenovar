@@ -147,7 +147,7 @@ class Quad:
 
     def build(self, N, prm_fn, legs_fn=None, extra_fn=None, ctl=None, chain_targets=None, world_fn=None,
               off_fn=None, post=None, clear=True, tail_clear=0.035, paw_clear=0.016, head_clear=0.03,
-              body_clear=0.006):
+              body_clear=0.006, heel_clear=None):
         """prm_fn(fr) -> params; legs_fn(fr, prm) -> leg specs; extra_fn(fr) -> {bone: quat}; ctl(fr) -> model
         offset of the controller (world motion, for the overlap springs); chain_targets(name, fr, prm) ->
         [(p, y)] per bone (default: tailp/taily spread over the tail). Pass 1 bakes the body with the chains at their
@@ -156,12 +156,14 @@ class Quad:
         any of its leg's surface comes within paw_clear of the floor, the tail is lifted at its root where it comes
         within tail_clear, the head by the neck where it comes within head_clear, and the whole body (pelvis offset)
         where the trunk's surface (chest, belly, girdles: no leg below the girdle, tail or head) comes within
-        body_clear (all corrections spread and smoothed over neighbouring frames), and the clip re-baked."""
+        body_clear, and the heel (metatarsus) of a planted paw turned up about the Toe joint where it comes within
+        heel_clear (all corrections spread and smoothed over neighbouring frames), and the clip re-baked."""
         b = self.b
         lift = {k: np.zeros(N + 1) for k in b.legs}
         tail_fix = np.zeros(N + 1)
         head_fix = np.zeros(N + 1)
         body_fix = np.zeros(N + 1)
+        heel = {k: np.zeros(N + 1) for k in b.legs}
         head_ids = [b.ix[n] for n in HEAD_BONES if n in b.ix]
         not_trunk = set(head_ids) | {b.ix[n] for n in self.tail}
         for L_ in b.legs.values():
@@ -199,6 +201,10 @@ class Quad:
                 off["Pelvis"] = off.get("Pelvis", 0.0) + np.array([0.0, body_fix[fr], 0.0])
             legs = dict(legs_fn(fr, prm) if legs_fn else self.stance())
             for k_, spec in legs.items():
+                if spec is not None and not spec.get("swing") and heel[k_][fr] > 0:
+                    spec = dict(spec)
+                    spec["meta"] = q_mul(qz(-heel[k_][fr]), spec.get("meta", I4))
+                    legs[k_] = spec
                 if spec is not None and spec.get("swing"):
                     swinging[k_][fr] = True
                     if lift[k_][fr] > 0:
@@ -222,11 +228,24 @@ class Quad:
             need_tail = np.zeros(N + 1)
             need_head = np.zeros(N + 1)
             need_body = np.zeros(N + 1)
+            need_heel = {k: np.zeros(N + 1) for k in b.legs}
             for fr in range(N + 1):
                 Ps = b.skin(out["T"][fr], out["R"][fr])
                 for m, Pm, tsel in zip(b.rig.meshes, Ps, trunk_sel):
                     if body_clear is not None and tsel.any():
                         need_body[fr] = max(need_body[fr], body_clear - float(Pm[tsel, 1].min()))
+                    if heel_clear is not None:
+                        for k, L_ in b.legs.items():
+                            if swinging[k][fr]:
+                                continue
+                            sel = m["dom"] == L_["idx"][3]
+                            if not sel.any():
+                                continue
+                            j = int(np.argmin(np.where(sel, Pm[:, 1], 1e9)))
+                            y = float(Pm[j, 1])
+                            if y < heel_clear - 0.002:
+                                lever = max(0.08, abs(float(Pm[j, 0] - out["P"][fr][L_["idx"][4]][0])))
+                                need_heel[k][fr] = max(need_heel[k][fr], (heel_clear - y) / lever)
                     for k, L_ in b.legs.items():
                         if not swinging[k][fr]:
                             continue
@@ -263,6 +282,10 @@ class Quad:
             if need_body.max() > 0.002:
                 done = False
                 body_fix += _spread(np.clip(need_body, 0, None) * 1.1, 2)
+            for k in b.legs:
+                if need_heel[k].max() > 0.01:
+                    done = False
+                    heel[k] += _spread(need_heel[k] * 1.15, 1) * ~swinging[k]
             if done:
                 break
         out["pass1"] = p1
@@ -333,6 +356,25 @@ def arc_step(a, b, f0, f1, fr, lift, flex=1.0):
     return a + (b - a) * e + np.array([0.0, lift * h, 0.0]), flex * min(1.0, (f1 - f0) / 8.0) * np.sin(np.pi * s) ** 1.5
 
 
+def body_step(a, b, f0, f1, fr, x, x0, x1, lift, flex=1.0):
+    """A paw stepping from a to b between frames f0 and f1 that keeps pace with the body: its progress follows the
+    body's own travel x (x0 at f0, x1 at f1) instead of the clock, so the paw stays under its shoulder and does not
+    reach out ahead of a body that has not moved yet (an over-reached leg tilts its wrist abruptly)."""
+    a = np.asarray(a, float)
+    b = np.asarray(b, float)
+    if fr <= f0:
+        return a, 0.0
+    if fr >= f1:
+        return b, 0.0
+    st = (fr - f0) / float(f1 - f0)
+    sx = float(np.clip((x - x0) / (x1 - x0), 0.0, 1.0)) if abs(x1 - x0) > 1e-6 else st
+    s = 0.5 * st + 0.5 * sx
+    e = s * s * s * (s * (6 * s - 15) + 10)
+    # the paw rises as it moves (lift and curl follow the same progress as the travel: no drag along the ground)
+    h = np.sin(np.pi * s) ** 2
+    return a + (b - a) * e + np.array([0.0, lift * h, 0.0]), flex * min(1.0, (f1 - f0) / 8.0) * np.sin(np.pi * s) ** 1.5
+
+
 def front_flex(w, kind="Front"):
     """Paw / metatarsus rotations of a lifted leg (w in 0..1): the paw hangs, the wrist or hock folds."""
     if kind == "Front":
@@ -365,9 +407,14 @@ class Gallop:
     spots; from frame `skid` on they are held in the model frame (the braking slide, the controller still creeping
     forward). offsets: {leg: phase offset}; duty: stance share of a cycle."""
 
-    def __init__(self, q, F, start, skid, stride, duty, offsets, lift=0.22, min_stance=2, min_swing=3, reach=0.42):
+    def __init__(self, q, F, start, skid, stride, duty, offsets, lift=0.22, min_stance=2, min_swing=3, reach=0.42,
+                 hold="model", creep_end=None):
         self.q, self.F = q, np.asarray(F, float)
         self.start, self.skid = start, skid
+        self.hold = hold
+        # hold "world": from `skid` on the braking paws stay on their world spots while the controller creeps on
+        # to its farthest point (creep_end); they land far enough ahead to still reach there
+        self.creep_end = int(np.argmax(self.F)) if creep_end is None else creep_end
         b = q.b
         self.plans = {}
         n = len(self.F)
@@ -411,8 +458,11 @@ class Gallop:
                 elif a >= skid:
                     wx = self.F[min(skid, n - 1)]
                 elif z >= skid:
-                    # the braking stance: lands ahead, and by the skid it is not further behind than the leg reaches
-                    wx = min(max(self.F[a] + 0.2, self.F[skid] - reach), self.F[a] + 0.45)
+                    # the braking stance: lands ahead, and by the skid (or, held in the world, by the end of the
+                    # creep) it is not further behind than the leg reaches
+                    far = self.F[min(self.creep_end, n - 1)] if hold == "world" else self.F[skid]
+                    wx = min(max(self.F[a] + 0.2, far - 0.85 * reach if hold == "world" else far - reach),
+                             self.F[a] + 0.45)
                 else:
                     wx = self.F[(a + z) // 2]
                 W = b.toe0(key) + np.array([wx, 0.0, 0.0])
@@ -435,7 +485,7 @@ class Gallop:
         Fx = np.array([F[min(fr, len(F) - 1)], 0.0, 0.0])
         for i, (a, z, W) in enumerate(spots):
             if a <= fr <= z:
-                if fr >= self.skid:
+                if fr >= self.skid and self.hold != "world":
                     Ws = W - np.array([F[self.skid], 0.0, 0.0])
                     return q.planted(key, Ws)
                 return q.planted(key, W - Fx)
@@ -449,3 +499,109 @@ class Gallop:
 
     def phase(self, fr, stride):
         return self.F[min(fr, len(self.F) - 1)] / stride
+
+    def spot(self, key, fr):
+        """World spot (model point at controller 0) of the stance `key` stands in at frame fr, or None."""
+        for a, z, W in self.plans[key]:
+            if a <= fr <= z:
+                return W.copy()
+        return None
+
+
+class Retreat:
+    """Bounds back along a falling stretch of the controller's curve F (from frame r0 to its end): the body is carried
+    back faster than any paw can be held, so it travels in bounds. Every stance paw stays on one world spot (it
+    lands reach_back behind its base spot, the body passes back over it, and it lifts before it is reach_fwd ahead);
+    then all four are off the ground for `flight` frames and land again behind. The pairs keep a small lag (hind
+    paws land first, the forepaws push off last). The last landing puts each paw back on its base spot. Also gives
+    the body's hop (py) and pitch (pp) for each bound."""
+
+    def __init__(self, q, F, r0, start, reach_back=0.24, reach_fwd=0.26, flight=4, lift=0.20, lag=None,
+                 min_stance=2, hop=0.08, land=0.08):
+        b = q.b
+        self.q, self.F, self.r0 = q, np.asarray(F, float), r0
+        F = self.F
+        n = len(F)
+        self.n = n
+        lag = lag or {}
+        self.lag = lag
+        self.lift, self.hop, self.land_drop = lift, hop, land
+        self.plans = {k: [] for k in b.legs}
+        rb = {k: (reach_back.get(k, 0.24) if isinstance(reach_back, dict) else reach_back) for k in b.legs}
+        rf = {k: (reach_fwd.get(k, 0.26) if isinstance(reach_fwd, dict) else reach_fwd) for k in b.legs}
+        cur = {k: [r0, np.asarray(start[k], float)] for k in b.legs}
+        done = {k: False for k in b.legs}
+        self.flights = []
+        t = r0
+        while True:
+            z = None
+            if not all(done.values()):
+                for fr in range(t + min_stance - 1, n):
+                    over = False
+                    for k in b.legs:
+                        if done[k]:
+                            continue
+                        fk = min(fr + 1 + lag.get(k, 0), n - 1)
+                        if cur[k][1][0] - F[fk] > b.toe0(k)[0] + rf[k]:
+                            over = True
+                    if over:
+                        z = fr
+                        break
+            if z is None or z >= n - 2:
+                for k in b.legs:
+                    self.plans[k].append((cur[k][0], n - 1, cur[k][1]))
+                break
+            a = z + flight
+            # the last bound lands as soon as the paws can stand on their base spots (it is a short hop: the
+            # controller has slowed down), so the boar is on its feet before the clip ends
+            for a2 in range(z + 2, min(a, n - 1) + 1):
+                if all(F[min(a2 + lag.get(k, 0), n - 1)] <= rb[k] for k in b.legs):
+                    a = a2
+                    break
+            self.flights.append((z, a))
+            for k in b.legs:
+                zk = min(z + lag.get(k, 0), n - 1)
+                self.plans[k].append((cur[k][0], zk, cur[k][1]))
+                ak = min(a + lag.get(k, 0), n - 1)
+                if F[ak] <= rb[k]:
+                    W = b.toe0(k)
+                    done[k] = True
+                else:
+                    W = b.toe0(k) + np.array([F[ak] - rb[k], 0.0, 0.0])
+                cur[k] = [ak, W]
+            t = a
+        # a paw whose last stance is not on its base spot steps onto it before the clip ends
+        for k in b.legs:
+            a, z, W = self.plans[k][-1]
+            if np.linalg.norm(W - b.toe0(k)) > 0.01:
+                e1 = n - 3
+                e0 = max(a + 1, e1 - max(3, int(round(4 * min(1.0, abs(W[0] - b.toe0(k)[0]) / 0.3)))))
+                self.plans[k][-1] = (a, e0, W)
+                self.plans[k].append((e1, n - 1, b.toe0(k)))
+
+    def __call__(self, fr, key, kind=None):
+        q, F = self.q, self.F
+        spots = self.plans[key]
+        Fx = np.array([F[min(fr, self.n - 1)], 0.0, 0.0])
+        for i, (a, z, W) in enumerate(spots):
+            if a <= fr <= z:
+                return q.planted(key, W - Fx)
+            if i + 1 < len(spots) and z < fr < spots[i + 1][0]:
+                a2, z2, W2 = spots[i + 1]
+                s = (fr - z) / float(a2 - z)
+                e = s * s * s * (s * (6 * s - 15) + 10)
+                Wt = W + (W2 - W) * e + np.array([0.0, self.lift * np.sin(np.pi * s) ** 1.5 * min(1.0, np.linalg.norm(W2 - W) / 0.6), 0.0])
+                return q.swing(key, Wt - Fx, np.sin(np.pi * s) * min(1.0, (a2 - z) / 10.0), kind)
+        return None
+
+    def body(self, fr):
+        """py / pp of the bounds: a hop over each flight, a heavy drop on each landing, nose up in the air."""
+        py = pp = 0.0
+        for z, a in self.flights:
+            if z < fr < a:
+                s = (fr - z) / float(a - z)
+                py += self.hop * np.sin(np.pi * s)
+                pp += 0.05 * np.sin(np.pi * s)
+            py -= self.land_drop * bump(a - 0.5, a + 1, a + 4, fr)
+            pp -= 0.03 * bump(a, a + 1.5, a + 4, fr)
+        return {"py": py, "pp": pp}

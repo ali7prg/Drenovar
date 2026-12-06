@@ -251,7 +251,7 @@
     ],
     "impact": 0.417
    },
-   "reach_m": 0.22
+   "reach_m": 0.71
   },
   "attack_charge": {
    "name": "kamneklyk__attack_charge",
@@ -452,7 +452,7 @@
     ],
     "impact": 0.519
    },
-   "reach_m": 0.09
+   "reach_m": 0.52
   },
   "hit": {
    "name": "kamneklyk__hit",

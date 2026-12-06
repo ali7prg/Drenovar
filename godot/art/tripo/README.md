@@ -131,8 +131,10 @@ authored directly on the installed runtime skeleton: the creatures-v2 source rig
 the owner's Tripo FBX are not in the repository, so the retarget route above cannot rebuild them. `fight/` is
 numpy only and reproducible: a clip depends on the skeleton, the meshes, the manifest and the idle's frame 0
 (the base pose, never replaced). Poses are virtual rotations in the creature frame (+X nose, +Y up, +Z right),
-legs are solved by IK with planted paw joints (the heel rises out of reach), tails get damped follow-through,
-a clearance pass keeps swinging paws, tails, heads and the trunk over the floor, and `death.py` lays the
+legs are solved by IK with planted paw joints (the heel eases up near the end of the reach), steps into a strike
+keep pace with the body (`body_step`), the charges gallop and then bound back along the manifest's return curve
+with every stance hoof held on its world spot (`Gallop`, `Retreat`), tails get damped follow-through, a clearance
+pass keeps swinging paws, tails, heads and the trunk over the floor, and `death.py` lays the
 body on its side (planted legs released one by one, each limp leg brought along an IK path to a lying pose,
 then smoothed, despiked to <= 22 deg/frame and lifted where anything still goes under). `tree.py` does the same
 for the walking oak (limbs, roots, a topple about its base).
@@ -144,7 +146,8 @@ a model the union of the tracks of all its clips, so the authored clips key only
 keyed (`build.py` `budget()` / `EXTRA_TRACKS`); a bone outside it hands its rotation down to its children
 (`Body.set_budget`), and `write()` refuses a channel outside it. `build.py` adds `reach_m` to the manifest
 rows of in-place attacks: how far forward the clip itself carries the head (claw: the paw; slam: the fist) at the
-contact; `landscape.strike_lunge()` takes it off the rigid lunge so planted paws do not skate in the game.
+contact; `landscape.strike_lunge()` (city, world) and `actor_director.guardian_strike_reach()` (forest) take it off
+the rigid lunge, and the in-place strikes step far enough into the blow that almost nothing is slid rigidly.
 
 ```bash
 cd godot/art/tripo

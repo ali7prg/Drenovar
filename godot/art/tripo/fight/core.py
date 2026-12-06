@@ -228,17 +228,20 @@ class Body:
         toe = np.asarray(spec["toe"], float)
         paw_q = q_normalize(q_mul(spec.get("paw", I4), self.B[T]))
         m = q_rotate(spec.get("meta", I4), unit(self.P0[T] - self.P0[F]))
-        # keep the Toe joint exactly where it is asked for: out of comfortable reach the metatarsus turns toward
-        # the hip (the heel rises) by the least angle that brings the ankle back inside 95 % of the reach
-        dmax = (l1 + l2) * 0.95
+        # keep the Toe joint exactly where it is asked for: near the end of its reach the metatarsus turns toward
+        # the hip (the heel rises). The hip -> ankle distance is eased in softly (unchanged below 88 % of the reach,
+        # approaching 97 %), so the heel starts to lift before the leg locks and never jumps between two frames.
+        lo_d, hi_d = (l1 + l2) * 0.88, (l1 + l2) * 0.97
         C = toe - m * l3
-        if np.linalg.norm(C - A) > dmax:
+        d0 = float(np.linalg.norm(C - A))
+        if d0 > lo_d:
+            dt = lo_d + (hi_d - lo_d) * np.tanh((d0 - lo_d) / (hi_d - lo_d))
             u = unit(toe - A)
             lo_, hi_ = 0.0, 1.0
             for _ in range(30):
                 t = 0.5 * (lo_ + hi_)
                 mt = unit(m * (1 - t) + u * t)
-                if np.linalg.norm(toe - mt * l3 - A) > dmax:
+                if np.linalg.norm(toe - mt * l3 - A) > dt:
                     lo_ = t
                 else:
                     hi_ = t

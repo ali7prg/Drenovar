@@ -2,7 +2,7 @@
 manifest's."""
 import numpy as np
 
-from quad import Quad, Layers, breathing, shake, arc_step, path, Gallop  # noqa: F401
+from quad import Quad, Layers, breathing, shake, arc_step, body_step, path, Gallop, Retreat  # noqa: F401
 from core import qz, bump, ease  # noqa: F401
 
 FL, FR, HL, HR = ("Front", "L"), ("Front", "R"), ("Hind", "L"), ("Hind", "R")
@@ -15,56 +15,75 @@ def rig(body):
 
 
 def attack_tusk(q):
-    """36 f: windup 0-12, whoosh 13, contact 15, recovery 18. A snort and a toss of the head, then the head goes
-    down low with the tusks levelled, the weight rocks back onto the haunches; the boar drives forward with a
-    stamp of the near forefoot, gores low on the contact and rips up and across with neck and shoulders, the
-    front end lifting with the rip; the head comes down with a grunting shake and the foot steps back."""
+    """36 f: windup 0-12, whoosh 13, contact 15, recovery 18. A snort and a toss of the head; then the head and
+    tusks are driven down to the ground and the weight is loaded onto the forelegs, the hind legs bunched to push;
+    the boar explodes forward (both forefeet step in, the hind legs drive and stretch, the pelvis covers a third of a
+    metre and more) and gores low on the contact, then rips up through the target: head and neck heave up and across,
+    the front end lifts with them and both forefeet leave the ground; it crashes back down onto them with a grunt,
+    the armour shudders and it backs off step by step into the idle."""
     b = q.b
     N = 36
     lay = Layers(breathing(26, 0.8)).keys({
-        "px": [(0, 0.0), (4, -0.03), (10, -0.12), (12, -0.10), (15, 0.20), (18, 0.18), (24, 0.06), (30, -0.012),
+        "px": [(0, 0.0), (4, -0.03), (9, 0.04), (11, 0.03), (13, 0.40), (15, 0.68), (17, 0.71), (20, 0.69),
+               (23, 0.62), (27, 0.35), (31, 0.09), (34, -0.01), (36, 0.0)],
+        "py": [(0, 0.0), (4, 0.01), (9, -0.06), (11, -0.07), (13, -0.08), (15, -0.08), (18, -0.05), (20, -0.05),
+               (23, -0.12), (25, -0.09), (29, -0.03), (36, 0.0)],
+        "pp": [(0, 0.0), (4, 0.03), (9, -0.06), (11, -0.07), (13, -0.06), (15, -0.04), (18, 0.13), (20, 0.15),
+               (23, 0.02), (25, -0.04), (29, -0.01), (36, 0.0)],
+        "s1p": [(0, 0.0), (9, -0.04), (13, -0.02), (15, 0.0), (19, 0.06), (24, -0.02), (30, 0.0), (36, 0.0)],
+        "cp": [(0, 0.0), (9, -0.10), (13, -0.06), (15, -0.04), (18, 0.12), (21, 0.10), (24, -0.04), (30, 0.0),
                (36, 0.0)],
-        "py": [(0, 0.0), (10, -0.07), (15, -0.04), (18, -0.01), (24, -0.02), (36, 0.0)],
-        "pp": [(0, 0.0), (10, 0.04), (15, -0.05), (18, 0.02), (24, 0.0), (36, 0.0)],
-        "s1p": [(0, 0.0), (10, 0.05), (15, -0.04), (19, 0.02), (28, 0.0), (36, 0.0)],
-        "cp": [(0, 0.0), (10, -0.08), (15, -0.02), (19, 0.06), (25, 0.0), (36, 0.0)],
-        "n1p": [(0, 0.0), (3, 0.08), (6, -0.08), (10, -0.20), (13, -0.24), (15, -0.18), (18, 0.28), (21, 0.22),
-                (27, 0.0), (36, 0.0)],
-        "n2p": [(0, 0.0), (10, -0.06), (15, -0.04), (18, 0.14), (24, 0.0), (36, 0.0)],
-        "hp": [(0, 0.0), (10, -0.08), (13, -0.04), (15, 0.0), (18, 0.24), (21, 0.16), (28, 0.0), (36, 0.0)],
-        "hr": [(0, 0.0), (15, 0.0), (18, -0.26), (22, 0.15), (27, -0.05), (32, 0.0), (36, 0.0)],
-        "n1y": [(0, 0.0), (15, 0.0), (18, 0.13), (24, -0.04), (36, 0.0)],
-        "cr": [(0, 0.0), (15, 0.0), (18, -0.08), (24, 0.03), (36, 0.0)],
-        "jaw": [(0, 0.0), (8, 0.10), (15, 0.25), (18, 0.36), (24, 0.05), (36, 0.0)],
+        "n1p": [(0, 0.0), (2, 0.10), (4, 0.06), (9, -0.60), (12, -0.64), (15, -0.46), (17, 0.30), (19, 0.48),
+                (22, 0.24), (25, -0.06), (30, 0.02), (36, 0.0)],
+        "hp": [(0, 0.0), (2, 0.08), (9, -0.26), (12, -0.24), (15, -0.04), (17, 0.26), (19, 0.34), (22, 0.12),
+               (26, -0.04), (31, 0.0), (36, 0.0)],
+        "hr": [(0, 0.0), (15, 0.0), (17, -0.22), (19, -0.32), (22, 0.12), (26, -0.04), (31, 0.0), (36, 0.0)],
+        "n1y": [(0, 0.0), (15, -0.04), (18, 0.16), (21, 0.10), (26, -0.03), (36, 0.0)],
+        "cr": [(0, 0.0), (15, 0.0), (18, -0.10), (21, -0.06), (25, 0.03), (36, 0.0)],
+        "pr": [(0, 0.0), (15, 0.0), (19, -0.05), (23, 0.02), (30, 0.0)],
+        "jaw": [(0, 0.0), (2, 0.18), (5, 0.04), (10, 0.12), (15, 0.30), (19, 0.42), (23, 0.10), (36, 0.0)],
         "earp": [(0, 0.0), (4, -0.5), (28, -0.3), (36, 0.0)],
-        "tailp": [(0, 0.0), (6, -0.35), (18, -0.20), (36, 0.0)],
-        "mane": [(0, 0.0), (10, -0.10), (18, 0.08), (28, 0.0), (36, 0.0)],
-        "gF": [(0, 0.0), (10, 0.06), (15, -0.08), (19, 0.04), (36, 0.0)],
-    }).add(shake(1, 8, 6.0, [0.10, 0.12], keys=("hy", "hr"))).add(shake(27, 35, 6.5, [0.08, 0.10], keys=("hy", "hr")))
-    a = b.toe0(FR)
-    stamp = a + np.array([0.17, 0.0, 0.0])
+        "tailp": [(0, 0.0), (6, -0.35), (15, -0.15), (19, -0.40), (24, 0.05), (36, 0.0)],
+        "gF": [(0, 0.0), (9, 0.10), (13, -0.06), (15, -0.10), (19, 0.10), (23, -0.06), (30, 0.0), (36, 0.0)],
+        "gH": [(0, 0.0), (9, -0.10), (13, 0.12), (16, 0.06), (24, -0.04), (36, 0.0)],
+    }).add(shake(1, 8, 6.0, [0.10, 0.12], keys=("hy", "hr"))).add(
+        shake(22, 34, 6.5, [0.06, 0.05, 0.10], keys=("cp", "hy", "hr"), phase=(0.0, 0.7, 1.4)))
+    # (lift-off frame, peak, touch-down, height) of the forefeet thrown up by the rip; then the steps back
+    steps_in = {FR: ([0.38, 0.0, 0.0], (10, 15)), FL: ([0.32, 0.0, 0.0], (11, 16)),
+                HL: ([0.46, 0.0, 0.0], (11, 16)), HR: ([0.43, 0.0, 0.0], (12, 17))}
+    rear = {FR: (16, 19, 23, 0.16), FL: (17, 20, 23, 0.12)}
+    back = {FR: (24, 30), FL: (26, 32), HL: (25, 31), HR: (27, 33)}
 
     def legs(fr, prm):
         out = q.stance()
-        if fr <= 18:
-            p, w = arc_step(a, stamp, 10, 15, fr, 0.14)
-        else:
-            p, w = arc_step(stamp, a, 24, 30, fr, 0.10)
-        out[FR] = q.swing(FR, p, w) if w > 0 else q.planted(FR, p)
+        for key, (d, go) in steps_in.items():
+            a = b.toe0(key)
+            t = a + np.array(d)
+            if fr <= go[1] + 1:
+                p, w = body_step(a, t, go[0], go[1], fr, prm["px"], lay(go[0])["px"], lay(go[1])["px"], 0.10,
+                                 flex=0.5)
+            else:
+                f0, f1 = back[key]
+                p, w = body_step(t, a, f0, f1, fr, prm["px"], lay(f0)["px"], lay(f1)["px"], 0.08, flex=0.45)
+                if key in rear and rear[key][0] < fr < rear[key][2]:
+                    h = bump(rear[key][0], rear[key][1], rear[key][2], fr)
+                    p, w = t + np.array([0.02 * h, rear[key][3] * h, 0.0]), 0.3 * h
+            out[key] = q.swing(key, p, w) if w > 0 else q.planted(key, p)
         return out
-    return q.build(N, lay, legs)
+    return q.build(N, lay, legs, body_clear=0.02)        # the chest fur skims over the ground, never on it
 
 
 def attack_stomp(q):
     """54 f: windup 0-27, contact = dust 28, recovery 31. The weight rocks back onto the hind legs, the front end
-    rears up with the forefeet tucked and a roar, hangs at the top, then crashes down: both forefeet slam into the
-    ground on frame 28 a little ahead, the chest and head drive down through the impact and the armour shudders;
-    the forefeet step back under the shoulders and the boar settles."""
+    rears up with the forefeet tucked and a roar, hangs at the top, then crashes down and forward onto the target:
+    the hind legs drive, both forefeet slam into the ground on frame 28 half a metre ahead, the chest and head
+    drive down through the impact and the armour shudders; the hind feet follow, then all four step back and the
+    boar settles."""
     b = q.b
     N = 54
     lay = Layers(breathing(26, 0.6)).keys({
-        "px": [(0, 0.0), (8, -0.12), (18, -0.14), (23, -0.10), (28, 0.12), (32, 0.10), (40, 0.04), (48, 0.0),
-               (54, 0.0)],
+        "px": [(0, 0.0), (8, -0.12), (18, -0.14), (23, -0.05), (28, 0.53), (32, 0.51), (40, 0.34), (47, 0.07),
+               (51, 0.0), (54, 0.0)],
         "py": [(0, 0.0), (8, -0.08), (18, -0.05), (23, -0.01), (28, -0.11), (32, -0.10), (40, -0.03), (54, 0.0)],
         "pp": [(0, 0.0), (8, 0.07), (14, 0.22), (19, 0.31), (23, 0.28), (28, -0.03), (31, -0.03), (38, 0.02),
                (46, 0.0), (54, 0.0)],
@@ -80,17 +99,26 @@ def attack_stomp(q):
         "gF": [(0, 0.0), (16, -0.15), (28, 0.10), (34, 0.0), (54, 0.0)],
         "gH": [(0, 0.0), (18, 0.10), (28, -0.06), (40, 0.0), (54, 0.0)],
     }).add(shake(28, 39, 7.0, [0.035, 0.05, 0.05], keys=("cp", "n1p", "hr"), phase=(0.0, 0.8, 1.6)))
-    land = {FL: 0.12, FR: 0.16}
-    back = {FL: (38, 44), FR: (41, 47)}
+    land = {FL: 0.50, FR: 0.56}
+    back = {FL: (38, 45), FR: (41, 48)}
+    hind = {HL: ([0.42, 0.0, 0.0], (24, 30), (40, 47)), HR: ([0.40, 0.0, 0.0], (25, 31), (42, 49))}
     rear = {}
     for key, f0 in ((FL, 9), (FR, 10)):
         a = b.toe0(key)
         rear[key] = (f0, path([(f0, a), (f0 + 5, a + [0.10, 0.45, 0.0]), (f0 + 10, a + [0.06, 0.76, 0.0]),
-                               (23, a + [0.15, 0.62, 0.0]), (26, a + [0.19, 0.24, 0.0]), (28, a + [land[key], 0.0, 0.0])]))
+                               (23, a + [0.26, 0.66, 0.0]), (26, a + [0.45, 0.26, 0.0]), (28, a + [land[key], 0.0, 0.0])]))
     flex = Layers().keys({"w": [(9, 0.0), (14, 0.9), (22, 0.8), (26, 0.3), (28, 0.0)]})
 
     def legs(fr, prm):
         out = q.stance()
+        for key, (d, go, bk) in hind.items():
+            a = b.toe0(key)
+            t = a + np.array(d)
+            if fr <= go[1] + 2:
+                p, w = body_step(a, t, go[0], go[1], fr, prm["px"], lay(go[0])["px"], lay(go[1])["px"], 0.10, flex=0.5)
+            else:
+                p, w = body_step(t, a, bk[0], bk[1], fr, prm["px"], lay(bk[0])["px"], lay(bk[1])["px"], 0.08, flex=0.45)
+            out[key] = q.swing(key, p, w) if w > 0 else q.planted(key, p)
         for key in (FL, FR):
             f0, pth = rear[key]
             a = b.toe0(key)
@@ -99,7 +127,9 @@ def attack_stomp(q):
                 spec = q.swing(key, pth(fr), w)
                 out[key] = spec
             elif fr >= 28:
-                p, w = arc_step(a + [land[key], 0.0, 0.0], a, back[key][0], back[key][1], fr, 0.09)
+                f0, f1 = back[key]
+                p, w = body_step(a + [land[key], 0.0, 0.0], a, f0, f1, fr, prm["px"], lay(f0)["px"], lay(f1)["px"], 0.09,
+                                 flex=0.5)
                 out[key] = q.swing(key, p, w) if w > 0 else q.planted(key, p)
         return out
     return q.build(N, lay, legs)
@@ -130,7 +160,8 @@ def death(q):
     """84 f: collapse 10, ground_contact 44, dead 84. A last squeal with the head thrown up, a stagger from side to
     side as the legs weaken; then the right legs give way and the heavy armoured body topples over sideways, gathering
     speed, and crashes onto its right flank and plates on frame 44 (the trunk's real contact), rebounds a little, the
-    head and tusks drop onto the ground, the upper legs stick out and sag, a last breath and a kick, then still."""
+    head and tusks drop onto the ground, the legs fold up against the belly and the upper ones sag onto the
+    ground, a last breath and a kick, then still."""
     from death import death as die
     N = 84
     lay = Layers().keys({
@@ -154,10 +185,10 @@ def death(q):
         "belly": [(0, 0.0), (50, 0.0), (60, 0.03), (68, -0.02), (74, 0.0), (84, 0.0, "hold")],
     })
     legs = {
-        FR: dict(release=27, lie=43, pose=(0.25, -0.10, 0.05, -0.30), roll=0.30, settle=(44, 52)),
-        HR: dict(release=29, lie=44, pose=(-0.20, 0.10, -0.05, -0.30), roll=0.30, settle=(44, 52)),
-        FL: dict(release=32, lie=48, pose=(0.35, -0.10, 0.05, -0.35), roll=-0.85, settle=(46, 56)),
-        HL: dict(release=34, lie=50, pose=(-0.35, 0.15, -0.05, -0.30), roll=-0.85, settle=(48, 58)),
+        FR: dict(release=27, lie=43, pose=(0.30, -0.80, -0.40, -0.30), roll=0.30, settle=(44, 52)),
+        HR: dict(release=29, lie=44, pose=(0.40, -1.00, 0.70, -0.20), roll=0.30, settle=(44, 52)),
+        FL: dict(release=32, lie=50, pose=(0.30, -1.10, -0.60, -0.30), roll=-0.85, settle=(46, 58)),
+        HL: dict(release=34, lie=52, pose=(0.55, -1.30, 0.90, -0.20), roll=-0.85, settle=(48, 60)),
     }
     return die(q, N, lay, 44, legs, bounce=lambda fr: 0.03 * bump(44, 47, 52, fr),
                twitch=lambda fr: {HL: (0.20 * bump(63, 67, 74, fr), -0.15 * bump(64, 68, 75, fr))}, hold=8,
@@ -169,14 +200,18 @@ def attack_charge(q):
     from frame 27 to 48, creeps on to 3.18 m by 56 and backs it to its place by 75 (manifest forward_m). The boar
     lowers its head and paws the ground twice with the near forefoot, snorting, the weight rocking back; it bursts
     into a gallop, every hoof planted on the ground while it carries weight, head low and tusks levelled; on the
-    contact it rams and tosses its head up through the target; it brakes with the forefeet braced and the hooves
-    skidding, then springs back to its place in two heavy bounds and settles."""
+    contact it rams and tosses its head up through the target, the front end heaving; it brakes hard on braced
+    forefeet, then bounds back to its place, every hoof held on its spot while it is on the ground, and settles."""
     b = q.b
     N = 75
+    R0 = 56                 # the controller's farthest point: from here it carries the body back
     F = np.array(b.man["clips"]["attack_charge"]["motion"]["forward_m"], float)
-    stride = 1.25
+    stride = 1.9
     gal = Gallop(q, F, start=27, skid=48, stride=stride, duty=0.40,
-                 offsets={HL: 0.16, HR: 0.26, FL: 0.58, FR: 0.70}, lift=0.20, reach=0.26)
+                 offsets={HL: 0.16, HR: 0.26, FL: 0.58, FR: 0.70}, lift=0.20, reach=0.26, hold="world", creep_end=R0)
+    ret = Retreat(q, F, R0, {k: gal.spot(k, R0) for k in b.legs}, reach_back=0.24,
+                  reach_fwd={FL: 0.18, FR: 0.26, HL: 0.26, HR: 0.26}, flight=4,
+                  lift=0.20, lag={HL: 0, HR: 0, FL: 1, FR: 1}, hop=0.07, land=0.07)
 
     def run_body(fr):
         if fr < 27 or fr > 50:
@@ -189,13 +224,12 @@ def attack_charge(q):
                 "tailp": w * 0.12 * np.sin(ph)}
     lay = Layers(breathing(26, 0.6)).keys({
         "px": [(0, 0.0), (6, -0.05), (9, 0.03), (13, -0.05), (16, 0.03), (22, -0.10), (26, -0.12), (30, 0.04),
-               (36, 0.04), (38, 0.05), (40, 0.10), (43, 0.04), (48, -0.06), (53, -0.16), (56, -0.12), (59, 0.06), (64, 0.0), (67, 0.06),
-               (71, -0.02), (75, 0.0)],
-        "py": [(0, 0.0), (6, -0.06), (22, -0.10), (26, -0.12), (30, -0.04), (48, -0.06), (53, -0.12), (57, -0.14),
-               (59, -0.06), (62, 0.14), (65, -0.10), (67, -0.08), (70, 0.12), (73, -0.10), (75, 0.0)],
-        "pp": [(0, 0.0), (8, 0.04), (16, 0.04), (24, 0.06), (28, -0.03), (40, -0.04), (42, 0.09), (44, 0.12), (48, 0.06),
-               (53, 0.10), (57, 0.09), (59, 0.10), (62, 0.04), (65, -0.04), (68, 0.06), (71, 0.02), (73, -0.04),
+               (36, 0.04), (38, 0.05), (40, 0.10), (43, 0.04), (48, -0.06), (53, -0.10), (56, -0.06), (60, 0.0),
                (75, 0.0)],
+        "py": [(0, 0.0), (6, -0.06), (22, -0.10), (26, -0.12), (30, -0.04), (48, -0.06), (53, -0.10), (56, -0.06),
+               (59, 0.0), (75, 0.0)],
+        "pp": [(0, 0.0), (8, 0.04), (16, 0.04), (24, 0.06), (28, -0.03), (40, -0.04), (42, 0.09), (44, 0.12), (48, 0.06),
+               (53, 0.08), (56, 0.04), (59, 0.0), (75, 0.0)],
         "n1p": [(0, 0.0), (6, -0.18), (10, -0.08), (13, -0.20), (17, -0.08), (22, -0.24), (27, -0.28), (38, -0.30),
                 (40, -0.24), (42, 0.24), (45, 0.14), (50, 0.08), (54, 0.12), (58, 0.04), (64, -0.04), (75, 0.0)],
         "hp": [(0, 0.0), (6, -0.06), (22, -0.10), (38, -0.10), (40, -0.02), (42, 0.22), (46, 0.10), (54, 0.06),
@@ -206,23 +240,19 @@ def attack_charge(q):
         "earp": [(0, 0.0), (5, -0.5), (60, -0.4), (75, 0.0)],
         "tailp": [(0, 0.0), (8, -0.35), (48, -0.30), (56, -0.20), (75, 0.0)],
         "mane": [(0, 0.0), (20, -0.12), (40, 0.08), (56, 0.0), (75, 0.0)],
-    }).add(run_body).add(shake(4, 12, 6.5, [0.06, 0.08], keys=("hy", "hr"))).add(
+    }).add(run_body).add(lambda fr: ret.body(fr) if fr >= R0 else {}).add(
+        shake(4, 12, 6.5, [0.06, 0.08], keys=("hy", "hr"))).add(
         shake(13, 21, 6.5, [0.06, 0.08], keys=("hy", "hr")))
     a = b.toe0(FR)
     scrape = path([(2, a), (6, a + [0.20, 0.13, 0.0]), (9, a + [0.18, 0.0, 0.0]), (12, a + [-0.12, 0.0, 0.0]),
                    (14, a + [0.02, 0.12, 0.0]), (16, a + [0.16, 0.0, 0.0]), (19, a + [-0.12, 0.0, 0.0]),
                    (22, a + [0.0, 0.08, 0.0]), (24, a)])
-    # the return: two bounds back (paws held in the model frame while on the ground: they skid with the body)
-    skid_at = {k: gal(56, k)["toe"] for k in b.legs}
-    mid = {k: b.toe0(k) + np.array([0.04 if k[0] == "Front" else -0.02, 0.0, 0.0]) for k in b.legs}
-    bounds = [(58, 65, 59, 64), (67, 73, 68, 72)]       # (push, land, lift-off, touch-down) per bound
     rear = {FR: (40, 44, 48, 0.20), FL: (41, 45, 48, 0.16)}  # forefeet off the ground in the toss (f0, peak, f1, m)
-    land_lag = {FL: 1, FR: 1, HL: 0, HR: 0}
 
     def legs(fr, prm):
         out = {}
         for k in b.legs:
-            if fr < 56:
+            if fr < R0:
                 spec = gal(fr, k)
                 if k == FR and 2 < fr < 24:
                     p = scrape(fr)
@@ -231,30 +261,10 @@ def attack_charge(q):
                     # the toss heaves the front end up through the target: both forefeet leave the ground and
                     # come down braced into the brake
                     h = bump(rear[k][0], rear[k][1], rear[k][2], fr)
-                    spec = q.swing(k, np.asarray(spec["toe"], float) + np.array([0.0, rear[k][3] * h, 0.0]), 0.8 * h)
+                    spec = q.swing(k, np.asarray(spec["toe"], float) + np.array([0.0, rear[k][3] * h, 0.0]), 0.35 * h)
                 out[k] = spec
                 continue
-            if fr <= bounds[0][2] + land_lag[k] * 0:
-                out[k] = q.planted(k, skid_at[k])
-                continue
-            done = False
-            for i, (push, land, off, down) in enumerate(bounds):
-                p0 = skid_at[k] if i == 0 else mid[k]
-                p1 = mid[k] if i == 0 else b.toe0(k)
-                down = down + land_lag[k]
-                if off < fr < down:
-                    s = (fr - off) / float(down - off)
-                    e = s * s * (3 - 2 * s)
-                    p = p0 + (p1 - p0) * e + np.array([0.0, 0.26 * np.sin(np.pi * s), 0.0])
-                    out[k] = q.swing(k, p, np.sin(np.pi * s))
-                    done = True
-                    break
-                if i == 0 and down <= fr <= bounds[1][2]:
-                    out[k] = q.planted(k, mid[k])
-                    done = True
-                    break
-            if not done:
-                out[k] = q.planted(k, b.toe0(k) if fr >= bounds[1][3] else skid_at[k])
+            out[k] = ret(fr, k)
         return out
     return q.build(N, lay, legs, ctl=lambda fr: np.array([F[min(fr, N)], 0.0, 0.0]))
 

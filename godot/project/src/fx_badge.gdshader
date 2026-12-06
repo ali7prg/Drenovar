@@ -69,8 +69,11 @@ void fragment() {
 	float d = shield(q);
 	vec2 uv = vec2(0.5 + q.x * 1.06, 0.5 - q.y * 1.02);
 	vec3 art = texture(head, uv).rgb;
-	art *= mix(0.5, 1.0, smoothstep(0.0, 0.14, -d));
-	art = mix(art, vec3(1.0, 0.9, 0.85), flash * 0.45);
+	// dark and high-contrast like a game portrait: a gentle S-curve, a little darker, a darker edge
+	art = mix(art, art * art * (3.0 - 2.0 * art), 0.6) * 0.9;
+	art *= mix(0.45, 1.0, smoothstep(0.0, 0.14, -d));
+	// a blow landing: at most a light veil (landscape caps `flash` at 0.35 and spaces the flashes)
+	art = mix(art, vec3(1.0, 0.9, 0.85), clamp(flash, 0.0, 0.35));
 	layer(pc, pa, art, 1.0 - smoothstep(-aa, 0.0, d));
 	float rim = 0.045;
 	float band = (1.0 - smoothstep(-aa, 0.0, d)) * smoothstep(-rim - aa, -rim, d);

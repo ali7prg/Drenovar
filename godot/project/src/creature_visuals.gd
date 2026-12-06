@@ -145,6 +145,26 @@ static func strike_clip(species: String, index: int) -> String:
 		return "attack_a"
 	return str(variants[posmod(index, variants.size())])
 
+## Build 1035: when (ms from the clip's start) the clip's manifest event `event` happens (contact, takeoff, land,
+## roots_tear, shockwave, dust, ground_contact...), `fallback` when the clip has no such event. The fight effects
+## read their timing here, so a new clip moves them with it.
+static func event_ms(species: String, state: String, event: String, fallback := -1.0) -> float:
+	var row := clip_row(species, short_name(species, state))
+	for e in row.get("events", []):
+		if str(e.get("event", "")) == event:
+			return float(e.get("time", float(e.get("frame", 0)) / float(row.get("fps", 30.0)))) * 1000.0
+	return fallback
+
+## The clip's active window (ms from its start, Vector2(begin, end)): the blow itself, from the manifest.
+static func active_ms(species: String, state: String) -> Vector2:
+	var row := clip_row(species, short_name(species, state))
+	var active: Array = row.get("windows", {}).get("active", [])
+	var fps := float(row.get("fps", 30.0))
+	if active.size() < 2:
+		var contact := float(row.get("contact_s", 0.5)) * 1000.0
+		return Vector2(contact - 120.0, contact + 120.0)
+	return Vector2(float(active[0]), float(active[1])) / fps * 1000.0
+
 ## True when the clip carries its body itself (a manifest forward curve: pounce, charge).
 static func moves(species: String, state: String) -> bool:
 	var curve: Array = clip_row(species, short_name(species, state)).get("motion", {}).get("forward_m", [])
@@ -319,10 +339,11 @@ static func owns(actor: Node3D) -> bool:
 static func species_of(actor: Node3D) -> String:
 	return str(actor.get_meta(META, {}).get("species", "")) if owns(actor) else ""
 
-## Build 1035: the colour a creature flushes with in its special attack, a = how strongly: the beasts blood-red
-## at full strength, the forest's guardians (Velkor, Kornelom) in their own glow colour at about half, so their
-## runes and veins blaze more than their hide changes colour.
-const RAGE := {"tenerys": Color(1.0, 0.141, 0.094, 1.0), "kamneklyk": Color(1.0, 0.227, 0.063, 1.0)}
+## Build 1035: the colour a creature flushes with in its special attack, a = how strongly: the beasts blood-red,
+## the forest's guardians (Velkor, Kornelom) in their own glow colour, a little softer (their runes and veins
+## blaze as well).
+## (Kamneklyk's pale plates take colour far more than Tenerys' dark fur: a softer flush keeps them stone.)
+const RAGE := {"tenerys": Color(1.0, 0.141, 0.094, 1.0), "kamneklyk": Color(0.95, 0.14, 0.07, 0.62)}
 
 static func rage_colour(species: String) -> Color:
 	var shown := shown_species(species)

@@ -27,17 +27,44 @@ const BURST := preload("res://src/fx_burst.gdshader")
 const CLAW := preload("res://src/fx_claw.gdshader")
 const GROUND := preload("res://src/fx_ground.gdshader")
 const TETHER := preload("res://src/fx_tether.gdshader")
+# Round 2: the light of the hits is added (blend_add) in a second pass over a darker first pass that keeps their
+# shape on bright ground; the tusk / antler sweep and the lunge smear.
+const BURST_GLOW := preload("res://src/fx_burst_glow.gdshader")
+const CLAW_GLOW := preload("res://src/fx_claw_glow.gdshader")
+const ARC := preload("res://src/fx_arc.gdshader")
+const ARC_GLOW := preload("res://src/fx_arc_glow.gdshader")
+const TRAIL := preload("res://src/fx_trail.gdshader")
+const TRAIL_GLOW := preload("res://src/fx_trail_glow.gdshader")
+const GLOW_PASS := {"burst": BURST_GLOW, "claw": CLAW_GLOW, "arc": ARC_GLOW, "trail": TRAIL_GLOW}
+# Round 2 (the owner: "real effects, not drawn"): flipbooks and masks baked by
+# godot/tools/battle_fx/make_fx_atlases.py, real light flashes and earth chunks thrown on ballistic arcs.
+const FIRE_TEX := preload("res://assets/fx/fx_fire_4x4.png")
+const SMOKE_TEX := preload("res://assets/fx/fx_smoke_4x4.png")
+const STREAK_TEX := preload("res://assets/fx/fx_streaks.png")
+const GROUND_TEX := preload("res://assets/fx/fx_ground.png")
+const TEXTURES := {"burst": {&"fire": FIRE_TEX}, "dust": {&"smoke": SMOKE_TEX}, "claw": {&"streak": STREAK_TEX},
+	"arc": {&"streak": STREAK_TEX}, "trail": {&"streak": STREAK_TEX}, "ground": {&"marks": GROUND_TEX}}
+## Light flashes at once: the Mobile renderer lights each mesh with at most 8 omni lights (and every light costs
+## each object it touches), so a fight keeps to two short flashes; the strongest win.
+const MAX_FLASHES := 2
+## Earth and stone chunks thrown by heavy blows (one MultiMesh, drawn in a single call).
+const MAX_CHUNKS := 32
+## Smallest size on screen (canvas px at 630 high) of a hit's effects, so they read at the default zooms too.
+const MIN_PX := {"burst": 96.0, "claw": 120.0, "arc": 230.0}
 const SKILL_FONT := preload("res://assets/ui/fonts/Philosopher-Bold.ttf")
 const HEADS := ["tenerys", "kamneklyk", "velkor", "kornelom"]
 const POOL := {"slash": 16, "spark": 14, "dust": 12, "number": 10, "ring": 3, "bar": 3, "plate": 3,
-	"burst": 8, "claw": 6, "ground": 8, "tether": 3, "skill": 2}
+	"burst": 8, "claw": 6, "ground": 8, "tether": 3, "skill": 2, "arc": 6, "trail": 3}
 const LABELS := ["number", "skill"]
 ## Badge: height and its bottom above the anchor, shares of the viewport height (fx_badge.gdshader);
 ## the creature's name under it (em height, same unit).
 const BADGE_HEIGHT := 0.1
 const BADGE_ASPECT := 1.46
 const NAME_EM := 0.03
-const BADGE_LIFT := 0.034
+## Round 2: the name stands this far (shares of the view height) above the creature's top and the badge above
+## it, so a blow at the head of a creature facing away from the camera is not hidden under the badge.
+const NAME_LIFT := 0.026
+const BADGE_LIFT := 0.034 + NAME_LIFT
 ## Damage numbers by weight: font size (design pixels at 630 high) and outline.
 ## 0 the troop's blow on the creature, 1 the creature's blow, 2 a special / heavy blow, 3 a killing blow.
 const NUMBER_FONT := [22, 27, 33, 40]
@@ -60,6 +87,10 @@ var number_font: FontVariation
 ## The camera shake of this frame on screen (landscape.apply_battle_shake), canvas units: numbers and names are
 ## laid out where the fight stands without it, so a slot by the screen's edge does not flip from frame to frame.
 var shake_px := Vector2.ZERO
+var flashes: Array[OmniLight3D] = []
+var flash_requests: Array = []
+var chunks: MultiMeshInstance3D
+var chunk_count := 0
 
 func _ready() -> void:
 	number_font = FontVariation.new()
@@ -68,6 +99,35 @@ func _ready() -> void:
 	for species in HEADS:
 		var path := "res://assets/ui/creatures/%s_head.webp" % species
 		heads[species] = load(path) if ResourceLoader.exists(path) else null
+	for index in MAX_FLASHES:
+		var light := OmniLight3D.new()
+		light.shadow_enabled = false
+		light.light_specular = 0.3
+		light.omni_attenuation = 1.4
+		light.visible = false
+		add_child(light)
+		flashes.append(light)
+	chunks = MultiMeshInstance3D.new()
+	chunks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var rock := SphereMesh.new()
+	rock.radius = 0.5
+	rock.height = 0.8
+	rock.radial_segments = 6
+	rock.rings = 3
+	var stone := StandardMaterial3D.new()
+	stone.vertex_color_use_as_albedo = true
+	stone.roughness = 1.0
+	rock.material = stone
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_colors = true
+	multimesh.mesh = rock
+	multimesh.instance_count = MAX_CHUNKS
+	multimesh.visible_instance_count = 0
+	chunks.multimesh = multimesh
+	# chunks fly within a few metres of a fight: a generous box, the node itself never moves
+	chunks.custom_aabb = AABB(Vector3(-4096, -64, -4096), Vector3(8192, 512, 8192))
+	add_child(chunks)
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
 	for kind in POOL:
@@ -115,17 +175,27 @@ func make(kind: String, quad: QuadMesh) -> Node3D:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var material := ShaderMaterial.new()
 		material.shader = {"slash": SLASH, "spark": SPARK, "dust": DUST, "ring": RING, "bar": BAR, "burst": BURST,
-			"claw": CLAW, "ground": GROUND, "tether": TETHER}[kind]
-		material.render_priority = {"ring": 0, "ground": 1, "claw": 3, "burst": 4, "tether": 4, "bar": 5}.get(kind, 2)
+			"claw": CLAW, "ground": GROUND, "tether": TETHER, "arc": ARC, "trail": TRAIL}[kind]
+		# the fire of a hit under the claws and sweeps that cross it, the badge over everything
+		material.render_priority = {"ring": 0, "ground": 1, "trail": 2, "burst": 3, "claw": 4, "arc": 4, "tether": 4, "bar": 5}.get(kind, 2)
+		if GLOW_PASS.has(kind):
+			var glow := ShaderMaterial.new()
+			glow.shader = GLOW_PASS[kind]
+			glow.render_priority = material.render_priority
+			material.next_pass = glow
 		if kind == "ring" or kind == "ground":
 			var plane := PlaneMesh.new()
 			plane.size = Vector2(2, 2)
 			mesh.mesh = plane
 		else:
 			mesh.mesh = quad
-		if kind == "bar" or kind == "tether":
+		if kind == "bar" or kind == "tether" or kind == "trail":
 			# Drawn in clip space at a constant screen size: never culled by the node's own small box.
 			mesh.extra_cull_margin = 16384.0
+		for slot in TEXTURES.get(kind, {}):
+			material.set_shader_parameter(slot, TEXTURES[kind][slot])
+			if material.next_pass != null:
+				(material.next_pass as ShaderMaterial).set_shader_parameter(slot, TEXTURES[kind][slot])
 		mesh.material_override = material
 		node = mesh
 	node.visible = false
@@ -143,7 +213,26 @@ func take(kind: String) -> Node3D:
 	if kind in LABELS: node.get_node("Text").show()
 	return node
 
+## A parameter on an effect's material and on its glow pass (the same name in both shaders).
+func param(material: ShaderMaterial, name: StringName, value: Variant) -> void:
+	material.set_shader_parameter(name, value)
+	if material.next_pass != null:
+		(material.next_pass as ShaderMaterial).set_shader_parameter(name, value)
+
+## World units per canvas pixel at `at` (orthographic city or perspective world camera).
+func world_per_px(at: Vector3) -> float:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return 0.0
+	var high := get_viewport().get_visible_rect().size.y
+	if camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		return camera.size / high
+	var depth := maxf(0.1, -(camera.global_transform.affine_inverse() * at).z)
+	return 2.0 * depth * tan(deg_to_rad(camera.fov) * 0.5) / high
+
 func begin() -> void:
+	flash_requests.clear()
+	chunk_count = 0
 	number_requests.clear()
 	number_rects.clear()
 	number_evidence.clear()
@@ -155,6 +244,8 @@ func begin() -> void:
 func finish() -> void:
 	place_skills()
 	place_numbers()
+	place_flashes()
+	chunks.multimesh.visible_instance_count = chunk_count
 	for kind in pools:
 		var items: Array = pools[kind]
 		for index in range(used[kind], items.size()):
@@ -193,23 +284,31 @@ func spark(at: Vector3, progress: float, tint: Color, size := 1.3, seed := 0.0, 
 	material.set_shader_parameter("hot", hot)
 
 # Dust kicked up at the feet (a charge, a creature's lunge): a low, wide, soft puff. chips: stones thrown.
-func dust(at: Vector3, progress: float, size := 1.5, seed := 0.0, chips := 0.0, tint := Color(0.72, 0.62, 0.46, 0.55)) -> void:
+# `forward`: metres toward the camera (dust around a big body, so the body does not hide it).
+func dust(at: Vector3, progress: float, size := 1.5, seed := 0.0, tint := Color(0.72, 0.62, 0.46, 0.55), forward := 0.0) -> void:
 	if progress < 0.0 or progress > 1.0:
 		return
 	var node := take("dust") as MeshInstance3D
 	if node == null:
 		return
-	node.position = at + Vector3.UP * (0.35 + progress * 0.45)
+	# a big cloud's base sits on the ground (the camera-facing quad would otherwise bury its dense middle there)
+	node.position = at + Vector3.UP * (0.35 + progress * 0.45 + size * (0.8 + progress * 0.7) * 0.3)
+	if forward != 0.0:
+		var camera := get_viewport().get_camera_3d()
+		if camera != null:
+			var back := camera.global_transform.basis.z
+			node.position += Vector3(back.x, 0.0, back.z).normalized() * forward
 	var material: ShaderMaterial = node.material_override
 	material.set_shader_parameter("progress", progress)
 	material.set_shader_parameter("tint", tint)
 	material.set_shader_parameter("size", size * (0.8 + progress * 0.7))
 	material.set_shader_parameter("seed", seed)
-	material.set_shader_parameter("chips", chips)
+	material.set_shader_parameter("ground_y", at.y)
 
-# A creature's contact: starburst (mode 0) or a flash with a ring of rune marks (mode 1), at `height`
+# A creature's contact: starburst (mode 0), a flash with a ring of rune marks (mode 1) or a plain flash with a
+# ring (mode 2, a creature's death), at `height`
 # above `at`.
-func burst(at: Vector3, progress: float, tint: Color, size := 2.0, seed := 0.0, mode := 0, height := 1.1) -> void:
+func burst(at: Vector3, progress: float, tint: Color, size := 2.0, seed := 0.0, mode := 0, height := 1.1, flame := 1.0) -> void:
 	if progress < 0.0 or progress > 1.0:
 		return
 	var node := take("burst") as MeshInstance3D
@@ -217,11 +316,12 @@ func burst(at: Vector3, progress: float, tint: Color, size := 2.0, seed := 0.0, 
 		return
 	node.position = at + Vector3.UP * height
 	var material: ShaderMaterial = node.material_override
-	material.set_shader_parameter("progress", progress)
-	material.set_shader_parameter("tint", tint)
-	material.set_shader_parameter("size", size)
-	material.set_shader_parameter("seed", seed)
-	material.set_shader_parameter("mode", mode)
+	param(material, &"progress", progress)
+	param(material, &"tint", tint)
+	param(material, &"size", maxf(size, MIN_PX.burst * world_per_px(node.position) * (1.5 if mode == 1 else 1.0)) if size > 0.01 else size)
+	param(material, &"seed", seed)
+	param(material, &"mode", mode)
+	param(material, &"flame", flame)
 
 # Claw rake across the struck soldiers: `streaks` crimson streaks torn along the blow from `from` to `at`.
 func claw(at: Vector3, from: Vector3, progress: float, tint: Color, size := 2.0, streaks := 3, flip := false) -> void:
@@ -232,11 +332,11 @@ func claw(at: Vector3, from: Vector3, progress: float, tint: Color, size := 2.0,
 		return
 	node.position = at + Vector3.UP * 1.0
 	var material: ShaderMaterial = node.material_override
-	material.set_shader_parameter("progress", progress)
-	material.set_shader_parameter("tint", tint)
-	material.set_shader_parameter("size", size)
-	material.set_shader_parameter("streaks", float(streaks))
-	material.set_shader_parameter("bend", -0.22 if flip else 0.22)
+	param(material, &"progress", progress)
+	param(material, &"tint", tint)
+	param(material, &"size", maxf(size, MIN_PX.claw * world_per_px(node.position) * (0.7 if streaks < 2 else 1.0)) if size > 0.01 else size)
+	param(material, &"streaks", float(streaks))
+	param(material, &"bend", -0.22 if flip else 0.22)
 	# On screen the rake runs diagonally across the blow's direction, mirrored for alternate blows.
 	var camera := get_viewport().get_camera_3d()
 	var across := 0.0
@@ -244,7 +344,57 @@ func claw(at: Vector3, from: Vector3, progress: float, tint: Color, size := 2.0,
 		var a := camera.unproject_position(from)
 		var b := camera.unproject_position(at)
 		across = atan2(-(b.y - a.y), b.x - a.x)
-	material.set_shader_parameter("angle", across + (0.95 if flip else -0.95))
+	param(material, &"angle", across + (0.95 if flip else -0.95))
+
+# A heavy sweep of tusks or antlers through `contact`, from the creature at `from`: a bold crescent in front of
+# the creature, convex toward the struck soldiers, that crosses the contact (progress 0..1 over its life; the
+# sweep itself takes the first ~55%), `size` metres across and at least MIN_PX.arc on screen.
+func arc(contact: Vector3, from: Vector3, progress: float, tint: Color, size := 3.0, flip := false) -> void:
+	if progress < 0.0 or progress > 1.0:
+		return
+	var node := take("arc") as MeshInstance3D
+	if node == null:
+		return
+	var camera := get_viewport().get_camera_3d()
+	var hit := contact + Vector3.UP * 1.1
+	var span := maxf(size, MIN_PX.arc * world_per_px(hit)) if size > 0.01 else size
+	# the circle's centre lies behind the contact, toward the creature, one radius (0.37 of the quad) away on screen
+	var back := Vector3(from.x - contact.x, 0.0, from.z - contact.z)
+	back = back.normalized() if back.length_squared() > 0.0001 else Vector3.BACK
+	var across := 0.0
+	var centre := hit + back * span * 0.37
+	if camera != null and size > 0.01:
+		var c := camera.unproject_position(centre)
+		var h := camera.unproject_position(hit)
+		var screen := h.distance_to(c)
+		# the ground direction foreshortens on screen: move the centre so its screen distance is the radius
+		var want := 0.37 * span / maxf(world_per_px(hit), 0.0001)
+		if screen > 0.5:
+			centre = hit + back * span * 0.37 * want / screen
+			c = camera.unproject_position(centre)
+		across = atan2(-(h.y - c.y), h.x - c.x)
+	node.position = centre
+	var material: ShaderMaterial = node.material_override
+	param(material, &"progress", progress)
+	param(material, &"tint", tint)
+	param(material, &"size", span)
+	param(material, &"angle", across)
+	param(material, &"flip", 1.0 if flip else 0.0)
+
+# The smear of a lunging creature from where its body was a moment ago to where it is, `width` metres across.
+func trail(from: Vector3, to: Vector3, width: float, strength: float, tint: Color) -> void:
+	if strength <= 0.01:
+		return
+	var node := take("trail") as MeshInstance3D
+	if node == null:
+		return
+	node.position = to
+	var material: ShaderMaterial = node.material_override
+	param(material, &"from_point", from)
+	param(material, &"to_point", to)
+	param(material, &"width", width)
+	param(material, &"strength", clampf(strength, 0.0, 1.0))
+	param(material, &"tint", tint)
 
 # A mark on the ground at `at`, `radius` metres, its +X turned by `yaw` (as Node3D.rotation.y) toward the struck
 # soldiers and laid on the slope `normal` (the terrain's, so a hillside does not swallow half of it):
@@ -264,6 +414,81 @@ func ground(at: Vector3, yaw: float, radius: float, progress: float, tint: Color
 	material.set_shader_parameter("tint", tint)
 	material.set_shader_parameter("mode", mode)
 	material.set_shader_parameter("seed", seed)
+
+# A short flash of real light at a contact (lights the beast, the soldiers and the ground): `energy` at its start,
+# gone after `span` ms; `age` ms since the contact. Only the MAX_FLASHES strongest of a frame are lit.
+func flash(at: Vector3, age: float, colour: Color, energy: float, reach: float, span := 160.0) -> void:
+	if age < 0.0 or age > span:
+		return
+	var k := 1.0 - age / span
+	flash_requests.append([energy * k * k, at, colour, reach])
+
+func place_flashes() -> void:
+	# the two strongest (a linear pick: no sort, no closure on the frame)
+	var first := -1
+	var second := -1
+	for index in flash_requests.size():
+		var energy: float = flash_requests[index][0]
+		if first < 0 or energy > float(flash_requests[first][0]):
+			second = first
+			first = index
+		elif second < 0 or energy > float(flash_requests[second][0]):
+			second = index
+	for index in MAX_FLASHES:
+		var light := flashes[index]
+		var pick := first if index == 0 else second
+		if pick < 0:
+			light.visible = false
+			continue
+		var row: Array = flash_requests[pick]
+		light.visible = true
+		light.position = row[1]
+		light.light_energy = row[0]
+		light.light_color = row[2]
+		light.omni_range = row[3]
+
+# `count` earth / stone chunks thrown out of `at` by a heavy blow (toward `toward`, a unit vector on the ground,
+# or all round when zero), `age` ms after it: ballistic arcs under gravity, one bounce, then they settle and
+# shrink away. A pure function of the blow (its seed): the same on every frame, device and replay.
+func debris(at: Vector3, toward: Vector3, age: float, count: int, size: float, seed: float, colour: Color, life := 1300.0) -> void:
+	if age < 0.0 or age > life:
+		return
+	var t := age / 1000.0
+	var gravity := 16.0
+	var multimesh := chunks.multimesh
+	for i in count:
+		if chunk_count >= MAX_CHUNKS:
+			return
+		var h1 := fposmod(sin((i + 1) * 12.9898 + seed * 78.233) * 43758.5453, 1.0)
+		var h2 := fposmod(sin((i + 1) * 39.3468 + seed * 11.135) * 24634.6345, 1.0)
+		var h3 := fposmod(sin((i + 1) * 73.156 + seed * 52.235) * 13758.937, 1.0)
+		var ang := (h1 - 0.5) * (2.2 if toward != Vector3.ZERO else TAU)
+		var base := toward if toward != Vector3.ZERO else Vector3.FORWARD
+		var out := base.rotated(Vector3.UP, ang)
+		var speed := (2.0 + 3.5 * h2) * clampf(size * 2.5, 0.6, 1.6)
+		var up := 4.0 + 4.0 * h3
+		# first flight until it lands, then a low bounce (a third of the speed), then it lies there
+		var land := 2.0 * up / gravity
+		var pos := at + out * (0.2 + h3 * 0.4) * size * 4.0
+		var spin := t
+		if t < land:
+			pos += out * speed * t + Vector3.UP * (up * t - 0.5 * gravity * t * t)
+		else:
+			var t2 := t - land
+			var up2 := up * 0.3
+			var land2 := 2.0 * up2 / gravity
+			pos += out * speed * land
+			if t2 < land2:
+				pos += out * speed * 0.35 * t2 + Vector3.UP * (up2 * t2 - 0.5 * gravity * t2 * t2)
+			else:
+				pos += out * speed * 0.35 * land2
+				spin = land + land2
+		var scale := size * (0.55 + 0.6 * h2) * (1.0 - smoothstep(life * 0.75, life, age))
+		var turn := Basis(Vector3(h1, h2 + 0.3, h3).normalized(), spin * (6.0 + 6.0 * h1))
+		var lump := Basis.from_scale(Vector3(1.0 + h1 * 0.5, 0.7 + h2 * 0.3, 0.8 + h3 * 0.4) * maxf(scale, 0.001))
+		multimesh.set_instance_transform(chunk_count, Transform3D(turn * lump, pos + Vector3.UP * scale * 0.3))
+		multimesh.set_instance_color(chunk_count, colour.darkened(h3 * 0.3))
+		chunk_count += 1
 
 # Damage number that pops, rises and fades. weight 0..3 (see NUMBER_FONT).
 func number(at: Vector3, text: String, progress: float, tint: Color, big := false, ids: Array = [], target := "", final := false, weight := -1, born := 0.0) -> void:
@@ -376,6 +601,10 @@ func warm(camera: Camera3D) -> void:
 	ring(at, 0.001, Color(1, 1, 1, 0.0))
 	burst(at, 0.999, Color(1, 1, 1, 0.0), 0.001)
 	claw(at, at + side, 0.999, Color(1, 1, 1, 0.0), 0.001)
+	arc(at + side, at, 0.999, Color(1, 1, 1, 0.0), 0.001)
+	flash(at, 159.0, Color(1, 0.6, 0.3), 0.0001, 0.01)
+	debris(at, Vector3.ZERO, 1.0, 1, 0.001, 0.0, Color(0.4, 0.35, 0.3))
+	trail(at, at + side, 0.001, 1.0, Color(1, 1, 1, 0.0))
 	ground(at, 0.0, 0.001, 0.999, Color(1, 1, 1, 0.0))
 	health(at, "·", 0.5, 0.6, Color(1, 1, 1, 0.0), 1.0, "tenerys", 1, 0.0, at + side, 0.0)
 	var plate := pools.plate[maxi(0, int(used.plate) - 1)] as Label3D
@@ -400,18 +629,35 @@ func ring(centre: Vector3, radius: float, tint: Color) -> void:
 # badge and, while it fights, a red line from the badge to the troop (`tether`, Vector3.INF for none).
 # `at`: the creature's top. ratio / recent: health now and before the latest blows. flash: a blow landing.
 func health(at: Vector3, title: String, ratio: float, recent: float, tint: Color, _scale := 1.0, species := "",
-		level := 1, flash := 0.0, tether := Vector3.INF, fade := 1.0) -> void:
+		level := 1, flash := 0.0, tether := Vector3.INF, fade := 1.0, bounds := PackedVector3Array()) -> void:
 	var bar := take("bar") as MeshInstance3D
 	var plate := take("plate") as Label3D
 	if bar == null or plate == null:
 		return
+	# Round 2: the badge and the name float above the whole creature on screen, as in the reference: `bounds`, the
+	# corners of its box in the world, lift them above its highest point at any zoom and facing (a beast facing away
+	# from the camera reaches up the screen with its head).
+	var camera := get_viewport().get_camera_3d()
+	var view := get_viewport().get_visible_rect().size
+	var extra := 0.0
+	var anchor := Vector2.ZERO
+	var visible_anchor := camera != null and not camera.is_position_behind(at)
+	if visible_anchor:
+		anchor = camera.unproject_position(at) - shake_px
+		var top := anchor.y
+		for corner in bounds:
+			if not camera.is_position_behind(corner):
+				top = minf(top, camera.unproject_position(corner).y - shake_px.y)
+		extra = maxf(0.0, anchor.y - top) / view.y
+	var name_lift := NAME_LIFT + extra
+	var badge_lift := BADGE_LIFT + extra
 	bar.position = at
 	var material: ShaderMaterial = bar.material_override
 	material.set_shader_parameter("ratio", clampf(ratio, 0.0, 1.0))
 	material.set_shader_parameter("recent", clampf(maxf(ratio, recent), 0.0, 1.0))
 	material.set_shader_parameter("fill", tint if tint.a > 0.0 else Color("#d8402c"))
 	material.set_shader_parameter("height", BADGE_HEIGHT)
-	material.set_shader_parameter("lift", BADGE_LIFT)
+	material.set_shader_parameter("lift", badge_lift)
 	material.set_shader_parameter("level", float(level))
 	material.set_shader_parameter("flash", clampf(flash, 0.0, 1.0))
 	material.set_shader_parameter("fade", fade if tint.a > 0.0 else 0.0)
@@ -420,22 +666,21 @@ func health(at: Vector3, title: String, ratio: float, recent: float, tint: Color
 	plate.position = at
 	plate.modulate = Color("#ff4f3f")
 	plate.outline_modulate = Color(0.08, 0.02, 0.02, 0.95)
-	var camera := get_viewport().get_camera_3d()
 	if camera != null:
 		# fixed_size: the label's height is pixel_size × font size × (half the orthographic size, or the view
 		# depth); the em is NAME_EM of the viewport height on both cameras.
 		var per_height := 2.0 if camera.projection == Camera3D.PROJECTION_ORTHOGONAL else 2.0 * tan(deg_to_rad(camera.fov) * 0.5)
 		plate.pixel_size = NAME_EM * per_height / float(plate.font_size)
-		if not camera.is_position_behind(at):
-			var view := get_viewport().get_visible_rect().size
-			var anchor := camera.unproject_position(at) - shake_px
+		plate.offset = Vector2(0.0, name_lift / NAME_EM * float(plate.font_size))
+		if visible_anchor:
 			var h := BADGE_HEIGHT * view.y
-			var bottom := anchor.y - BADGE_LIFT * view.y
-			reserved.append(Rect2(anchor.x - h * BADGE_ASPECT * 0.5, bottom - h, h * BADGE_ASPECT, h + BADGE_LIFT * view.y + 4.0))
+			var bottom := anchor.y - badge_lift * view.y
+			reserved.append(Rect2(anchor.x - h * BADGE_ASPECT * 0.5, bottom - h, h * BADGE_ASPECT, h + 4.0))
 			# the name under it is wider than the badge: numbers keep clear of it too
 			var em := NAME_EM * view.y
 			var wide := number_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, plate.font_size).x * em / float(plate.font_size)
-			reserved.append(Rect2(anchor.x - wide * 0.5 - 4.0, anchor.y - em * 1.3, wide + 8.0, em * 1.45))
+			var name_y := anchor.y - name_lift * view.y
+			reserved.append(Rect2(anchor.x - wide * 0.5 - 4.0, name_y - em * 1.3, wide + 8.0, em * 1.45))
 	if tether != Vector3.INF:
 		var line := take("tether") as MeshInstance3D
 		if line != null:
@@ -443,6 +688,6 @@ func health(at: Vector3, title: String, ratio: float, recent: float, tint: Color
 			var lm: ShaderMaterial = line.material_override
 			lm.set_shader_parameter("from_point", at)
 			lm.set_shader_parameter("to_point", tether)
-			lm.set_shader_parameter("drop", -BADGE_LIFT)
+			lm.set_shader_parameter("drop", -badge_lift)
 			lm.set_shader_parameter("width", 0.0042)
 			lm.set_shader_parameter("tint", Color(0.96, 0.2, 0.16, 0.85 * fade) if tint.a > 0.0 else Color(1, 1, 1, 0.0))

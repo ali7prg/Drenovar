@@ -5,10 +5,11 @@ extends SceneTree
 ##   xvfb-run -a -s "-screen 0 1366x630x24" godot --path godot/project --rendering-driver opengl3 \
 ##     -s qa_beast_fight_shots.gd -- --case=R11 [--species=kamneklyk] [--level=2] --shots=/abs/dir
 ##     [--from=-1500 --to=14000 --step=100 --zoom=23 --size=1366x630]
-## --species/--level change only what is drawn (species id and level of the fixture's target), never the
-## fixture's events: the same server fight played by another beast.
+## --species/--level change only what is drawn (species id, its shown name and level of the fixture's target),
+## never the fixture's events: the same server fight played by another beast.
 
 const FPS := 30.0
+const CreatureVisuals = preload("res://src/creature_visuals.gd")
 
 var data: Dictionary
 var lab: Node
@@ -39,6 +40,12 @@ func swapped(c: Dictionary, species: String, level: int) -> Dictionary:
 				else:
 					e.species = species
 					e.spec.id = species
+				# the name the game shows for that species (creatures-v2 registry), not the fixture's own beast's
+				var shown := str(CreatureVisuals.entry(species).get("name", ""))
+				if not shown.is_empty():
+					e.spec.name = shown
+					if e.has("name"):
+						e.name = shown
 			if level > 0:
 				e.level = level
 	return out

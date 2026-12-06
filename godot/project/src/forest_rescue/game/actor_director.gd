@@ -2655,6 +2655,8 @@ func draw_fight_fx(fight: Dictionary, now: float) -> void:
 				var place: Vector3 = struck.position if struck != null and is_instance_valid(struck) else at
 				var special := String(event.get("attack", "strike")) != "strike"
 				fight_draw.burst(place.lerp(at, 0.2), age / (560.0 if special else 400.0), Color("#ff962a"), (1.75 if special else 1.2) * reach, seed, 0, 0.9)
+				fight_draw.flash(place.lerp(at, 0.2) + Vector3.UP * 1.2, age, CreatureVisuals.rage_colour(species) if special else Color("#ffa24a"),
+					5.0 if special else 3.2, reach * (2.6 if special else 2.0))
 				var knocked := 0
 				for n in (event.get("knocked", {}) as Dictionary).values():
 					knocked += int(n)
@@ -2666,14 +2668,15 @@ func draw_fight_fx(fight: Dictionary, now: float) -> void:
 			elif kind == "death" and who == "guardian":
 				fight_draw.burst(at, age / 700.0, Color("#ff2a1c"), 2.4 * reach, seed, 1, 1.2)
 				fight_draw.burst(at, age / 460.0, Color("#ffa030"), 1.4 * reach, seed, 0, 1.0)
+				fight_draw.flash(at + Vector3.UP * 1.5, age, Color("#ff4a2a"), 6.0, reach * 3.0, 240.0)
 		if ability_at > -INF and elapsed >= ability_at:
 			# the wind-up of the ability: its name in gold and the rage colour rising to the blow
 			var since := (elapsed - ability_at) * 1000.0
 			fight_draw.skill(at + Vector3.UP * 2.2, CreatureVisuals.skill_name(species), since / 2000.0)
 			if special_hit >= ability_at:
-				rage = 1.0 - smoothstep(160.0, 700.0, (elapsed - special_hit) * 1000.0)
+				rage = 1.0 - smoothstep(0.0, 200.0, (elapsed - special_hit) * 1000.0)
 			else:
-				rage = smoothstep(0.0, 450.0, since)
+				rage = smoothstep(0.0, 450.0, since) * (0.88 + 0.12 * sin(TAU * 5.5 * since / 1000.0))
 	if model != null and CreatureVisuals.owns(model):
 		var colour := CreatureVisuals.rage_colour(species)
 		CreatureVisuals.set_rage(model, Color(colour, colour.a * rage))

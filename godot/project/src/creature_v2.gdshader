@@ -45,12 +45,21 @@ void fragment() {
 	vec3 glow = texture(emission_tex, UV).rgb * emission_strength;
 	glow += emission_color * (m.r * emit_masks.x + m.g * emit_masks.y + m.b * emit_masks.z);
 	if (rage.a > 0.001) {
+		// Rage (build 1035, round 2): the hide keeps its light and dark, fur, eyes and highlights. Its colour leans
+		// to the rage colour by an overlay at about half strength (in a perceptual space: dark fur goes deep red,
+		// highlights stay light, so a pale coat does not turn into a flat fill), the brighter parts of the hide
+		// glow from within and the silhouette burns (fresnel rim).
+		vec3 rc = to_linear(rage.rgb);
+		vec3 g = sqrt(max(base, vec3(0.0)));
+		vec3 r = sqrt(rc);
+		vec3 ov = mix(2.0 * g * r, 1.0 - 2.0 * (1.0 - g) * (1.0 - r), step(vec3(0.5), g));
+		// capped so the diffuse texture and its shading still read through the colour
+		ALBEDO = mix(base, ov * ov, 0.32 * rage.a);
 		float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
-		// keep the light and dark of the hide: brightness compressed, not flattened
-		vec3 flushed = to_linear(rage.rgb) * (0.1 + sqrt(lum) * 0.75);
-		ALBEDO = mix(base, flushed, rage.a * 0.8);
-		float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-		glow = glow * (1.0 + rage.a * 2.5) + to_linear(rage.rgb) * rage.a * (0.05 + 0.75 * rim);
+		float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.5);
+		// a steep rim: fur strands and plates face every way, only the true silhouette burns; a faint inner glow
+		// follows the hide's own light and dark
+		glow = glow * (1.0 + 0.8 * rage.a) + rc * rage.a * (1.2 * rim + 0.04 * lum);
 	}
 	EMISSION = glow * life;
 }

@@ -35,6 +35,8 @@ void fragment() {
 	uv.x = seed > 0.5 ? 1.0 - uv.x : uv.x;
 	vec4 cloud = flipbook(smoke, clamp(uv, 0.01, 0.99), progress);
 	float soft = smoothstep(ground_y, ground_y + min(size * 0.15, 0.7), world_y);
-	ALBEDO = tint.rgb * cloud.rgb * 1.15;
-	ALPHA = clamp(cloud.a * tint.a * 1.3 * soft, 0.0, 1.0);
+	// round 3: lit from above, its underside in its own shadow
+	float shade = mix(1.18, 0.46, smoothstep(0.2, 0.95, UV.y));
+	ALBEDO = tint.rgb * cloud.rgb * 1.15 * shade;
+	ALPHA = clamp(cloud.a * tint.a * 1.25 * soft, 0.0, 1.0);
 }

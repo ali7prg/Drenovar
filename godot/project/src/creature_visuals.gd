@@ -165,6 +165,80 @@ static func active_ms(species: String, state: String) -> Vector2:
 		return Vector2(contact - 120.0, contact + 120.0)
 	return Vector2(float(active[0]), float(active[1])) / fps * 1000.0
 
+## Round 3 (the final fight clips throw heads, paws, tusks, antlers and the oak's fist far forward at the contact):
+## the bones each strike lands with; the frontmost of them at the clip's contact frame is where the blow lands.
+const STRIKE_BONES := {
+	"tenerys": {"attack_bite": ["Nose", "Jaw"], "attack_claw": ["Toe_Front_L", "Toe_Front_R"],
+		"attack_pounce": ["Nose", "Jaw", "Toe_Front_L", "Toe_Front_R"]},
+	"kamneklyk": {"attack_tusk": ["Tusk_L", "Tusk_R"], "attack_stomp": ["Toe_Front_L", "Toe_Front_R"],
+		"attack_charge": ["Tusk_L", "Tusk_R", "Nose"]},
+	"velkor": {"attack_antler_sweep": ["Antler_L", "Antler_R", "Nose"], "attack_charge": ["Antler_L", "Antler_R", "Nose"]},
+	"kornelom": {"attack_slam": ["Arm_L_03", "Arm_R_03"], "attack_roots": ["Arm_L_03", "Arm_R_03"]},
+}
+static var _contacts := {}
+
+## Round 3: where the striking part (the frontmost of STRIKE_BONES) is at the clip's contact frame, in the actor's
+## own unscaled space (+X ahead, origin on the ground): the authored clip itself, sampled once per species and clip
+## (no pose is read from the playing model, so every frame, replay and device agrees). Vector3.INF when unknown.
+static func contact_offset(actor: Node3D, state: String) -> Vector3:
+	var species := species_of(actor)
+	var short := short_name(species, state)
+	if _contacts.has(species) and _contacts[species].has(short):
+		return _contacts[species][short]
+	var result := Vector3.INF
+	if not actor.is_inside_tree():
+		return result  # asked again once it is placed
+	var players := actor.find_children("*", "AnimationPlayer", true, false)
+	var skeletons := actor.find_children("*", "Skeleton3D", true, false)
+	var row := clip_row(species, short)
+	var bones: Array = STRIKE_BONES.get(species, {}).get(short, [])
+	if not players.is_empty() and not skeletons.is_empty() and not row.is_empty() and not bones.is_empty():
+		var anim := (players[0] as AnimationPlayer).get_animation(StringName("%s__%s" % [species, short]))
+		var skeleton := skeletons[0] as Skeleton3D
+		if anim != null:
+			var t := float(row.get("contact_s", 0.0))
+			var tracks := {}
+			for i in anim.get_track_count():
+				var bone := skeleton.find_bone(String(anim.track_get_path(i).get_concatenated_subnames()))
+				if bone >= 0:
+					if not tracks.has(bone):
+						tracks[bone] = {}
+					tracks[bone][anim.track_get_type(i)] = i
+			var poses := {}
+			var to_actor := actor.global_transform.affine_inverse() * skeleton.global_transform
+			for name in bones:
+				var bone := skeleton.find_bone(String(name))
+				if bone < 0:
+					continue
+				var at := to_actor * _bone_pose(skeleton, anim, tracks, poses, bone, t).origin
+				if result == Vector3.INF or at.x > result.x:
+					result = at
+	if not _contacts.has(species):
+		_contacts[species] = {}
+	_contacts[species][short] = result
+	return result
+
+## A bone's pose in skeleton space at time `t` of `anim` (its tracks, or its rest where it has none).
+static func _bone_pose(skeleton: Skeleton3D, anim: Animation, tracks: Dictionary, poses: Dictionary, bone: int, t: float) -> Transform3D:
+	if poses.has(bone):
+		return poses[bone]
+	var rest := skeleton.get_bone_rest(bone)
+	var pos := rest.origin
+	var rot := rest.basis.get_rotation_quaternion()
+	var scl := rest.basis.get_scale()
+	var own: Dictionary = tracks.get(bone, {})
+	if own.has(Animation.TYPE_POSITION_3D):
+		pos = anim.position_track_interpolate(own[Animation.TYPE_POSITION_3D], t)
+	if own.has(Animation.TYPE_ROTATION_3D):
+		rot = anim.rotation_track_interpolate(own[Animation.TYPE_ROTATION_3D], t)
+	if own.has(Animation.TYPE_SCALE_3D):
+		scl = anim.scale_track_interpolate(own[Animation.TYPE_SCALE_3D], t)
+	var local := Transform3D(Basis(rot) * Basis.from_scale(scl), pos)
+	var parent := skeleton.get_bone_parent(bone)
+	var pose := _bone_pose(skeleton, anim, tracks, poses, parent, t) * local if parent >= 0 else local
+	poses[bone] = pose
+	return pose
+
 ## True when the clip carries its body itself (a manifest forward curve: pounce, charge).
 static func moves(species: String, state: String) -> bool:
 	var curve: Array = clip_row(species, short_name(species, state)).get("motion", {}).get("forward_m", [])

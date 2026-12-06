@@ -2659,8 +2659,28 @@ func draw_fight_fx(fight: Dictionary, now: float) -> void:
 				var struck: Rig = rigs.get("squad_%d" % (int(event.get("order", 0)) % count))
 				var place: Vector3 = struck.position if struck != null and is_instance_valid(struck) else at
 				var special := String(event.get("attack", "strike")) != "strike"
-				fight_draw.burst(place.lerp(at, 0.2), age / (560.0 if special else 400.0), Color("#ff962a"), (1.75 if special else 1.2) * reach, seed, 0, 0.9)
-				fight_draw.flash(place.lerp(at, 0.2) + Vector3.UP * 1.2, age, CreatureVisuals.rage_colour(species) if special else Color("#ffa24a"),
+				# Round 3: the hit star where the clip's striking part is at its contact frame (jaw, paw, tusk, antler;
+				# CreatureVisuals.contact_offset), pulled toward the struck soldier (round 3b: up to about half the
+				# guardian's reach, as on the maps); the oak's blow is on the ground at its fist, with no star over it.
+				var contact := place.lerp(at, 0.2) + Vector3.UP * 0.9
+				var shown := guardian_strike_now(creature, fight, t)
+				if model != null and CreatureVisuals.owns(model) and not shown.is_empty() and not String(shown.spec.short).is_empty():
+					var offset := CreatureVisuals.contact_offset(model, String(shown.spec.short))
+					if offset != Vector3.INF:
+						var bone := model.global_transform * offset
+						var pull := Vector3(place.x - bone.x, 0.0, place.z - bone.z)
+						var most := 0.2 if species == "kornelom" else 0.55
+						contact = bone + pull.normalized() * minf(pull.length() * 0.5, most * reach) if pull.length_squared() > 0.0001 else bone
+				if species == "kornelom":
+					# round 3b: dark cracks, a dust ring with a lit rim and a warm flash, earth clods and wood chips
+					var ground := Vector3(contact.x, at.y, contact.z)
+					fight_draw.ground(ground, 0.0, 1.3 * reach, age / 1300.0, Color(0.16, 0.11, 0.07), 1, seed)
+					fight_draw.impact(ground, age / 1000.0, 3.0 * reach, seed, 0, Color(0.5, 0.42, 0.31, 0.92), 1.0)
+					fight_draw.debris(ground, Vector3.ZERO, age, 12, 0.16 * reach, seed, Color(0.35, 0.27, 0.19))
+					fight_draw.debris(ground, Vector3.ZERO, age - 30.0, 8, 0.11 * reach, fposmod(seed + 0.5, 1.0), Color(0.66, 0.53, 0.36), 1100.0)
+				else:
+					fight_draw.burst(contact, age / (620.0 if special else 520.0), Color("#ff962a"), (1.8 if special else 1.4) * reach, seed, 0, 0.0)
+				fight_draw.flash(contact + Vector3.UP * 0.3, age, CreatureVisuals.rage_colour(species) if special else Color("#ffa24a"),
 					5.0 if special else 3.2, reach * (2.6 if special else 2.0))
 				var knocked := 0
 				for n in (event.get("knocked", {}) as Dictionary).values():

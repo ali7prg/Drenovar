@@ -2843,8 +2843,9 @@ func present_battle_fx(id: String, p: Vector3, encounter: Dictionary, army: Dict
 			rage = maxf(rage, smoothstep(-w.x, -w.x * 0.55, age) * (1.0 - smoothstep(0.0, 200.0, age)) * pulse)
 			var lead := w.x * 0.8
 			battle_fx.skill(p + Vector3.UP * height * 0.55, CreatureVisuals.skill_name(species), (age + lead) / (lead + 1200.0))
+		# (the effects aim at the struck soldiers; the striking part is where the body, which faces the fight's way, has it)
 		beast_strike_fx(species, style, str(blow.clip), special, p, target, reach, age, seed, w, actor.scale.x if actor != null else 1.0,
-			strike_heading(route, p, target))
+			strike_heading(route, p, target), strike_point(actor, species, str(blow.clip), special, p, battle_yaw(route), w))
 		if age >= 0.0 and float(blow.damage) > 0.0:
 			# one orange-red number per blow at the struck soldiers: the sum over them, a special blow bigger
 			battle_fx.number(target, "-%d" % roundi(float(blow.damage)), age / (1100.0 if special else 900.0),
@@ -2871,13 +2872,16 @@ func present_battle_fx(id: String, p: Vector3, encounter: Dictionary, army: Dict
 	return fallen_at
 
 ## Build 1035: one creature strike's look, from its windup to its fading marks (age: ms from the contact).
-## Every contact throws an orange-yellow starburst with a white-hot core and sparks; then each species its own:
-## Tenerys rakes crimson claw streaks (a bite: one crescent) and leaves scratches on the ground, Kamneklyk's
-## tusks sweep a blazing arc and throw stone chips (its stomp cracks the ground), Velkor's antlers sweep a wide
-## arc with a green rune flash (its charge a rune circle), Kornelom's slam sends a shockwave and its roots crack
-## the earth up to the soldiers. A special attack is bigger and shakes the picture a little.
+## Round 3b: a beast's blow throws a hit star between its striking jaw, paw, tusk or antler and the struck soldiers
+## (a white-hot core for two or three frames, a gold to orange halo, uneven gold rays, crackling orange lightning,
+## sparks; light only); then each species its own: Tenerys tears three curved crimson claw slashes across the
+## soldiers (a bite: one crescent; «Кровавый прыжок»: one broad crescent sweeping round under them), Kamneklyk's tusks rip a gold-orange energy crescent upward and throw stone chips (its
+## stomp is the ground's: a dust ring, short cracks, stone crumbs), Velkor's antlers sweep an emerald energy crescent
+## (its charge a rune circle), Kornelom's slam lands on the ground at its fist (dark cracks, a dust ring with a lit
+## rim, a warm flash, earth clods and wood chips flying, no star) and its roots crack the earth up to the soldiers
+## and burst up among them. A special attack is bigger and shakes the picture a little.
 func beast_strike_fx(species: String, style: Dictionary, clip: String, special: bool, p: Vector3, target: Vector3,
-		reach: float, age: float, seed: float, window: Vector2, body_scale: float, heading := INF) -> void:
+		reach: float, age: float, seed: float, window: Vector2, body_scale: float, heading := INF, bone := Vector3.INF) -> void:
 	# sizes follow the creature (reach: its half length on this map, level included)
 	var r := reach
 	var impact := float(style.get("impact", 1.0)) * (1.3 if special else 1.0)
@@ -2888,94 +2892,142 @@ func beast_strike_fx(species: String, style: Dictionary, clip: String, special: 
 		dir = Vector3(sin(heading), 0.0, cos(heading))
 	# a ground mark's +X toward the struck soldiers
 	var yaw := -atan2(dir.z, dir.x)
-	# The blow lands where the creature reaches: its muzzle, claws or tusks toward the soldier (a pounce or a
-	# charge carries it as far as its clip does), never out among soldiers it cannot reach.
-	var leap := CreatureVisuals.motion_at(species, clip, window.x / 1000.0).x * body_scale
-	var strike := ground_point(p + dir * minf(to.length() * 0.9, r * 1.05 + leap))
-	var contact := strike.lerp(target, 0.15)
+	var earthy := species == "kornelom"
+	# a hoof's stomp and the oak's slam hit the ground: their blow is the ground's (no star)
+	var grounded := earthy or clip == "attack_stomp"
+	# Round 3: the blow lands where the clip's striking part is at its contact frame (jaw, tusk, paw, antler, the
+	# oak's fist: strike_point); round 3b: a beast's star is pulled toward the struck soldiers (up to about half its
+	# reach), between the beast and the troop, so the head, tusks and antlers show and the numbers over the beast
+	# stay clear of its core; a stomp lands just ahead of the forefeet, the slam at the fist. Without a strike point,
+	# where the creature reaches.
+	var contact: Vector3
+	var strike: Vector3
+	if bone != Vector3.INF:
+		var pull := Vector3(target.x - bone.x, 0.0, target.z - bone.z)
+		# (a stomp's forefoot lands under the boar's head: its ring is centred a little ahead of the hooves, toward
+		# the soldiers, on ground the head does not hide)
+		var most := (0.2 if earthy else 0.7) if grounded else 0.55
+		contact = bone + pull.normalized() * minf(pull.length() * 0.5, most * r) if pull.length_squared() > 0.0001 else bone
+		strike = ground_point(contact)
+	else:
+		var leap := CreatureVisuals.motion_at(species, clip, window.x / 1000.0).x * body_scale
+		strike = ground_point(p + dir * minf(to.length() * 0.9, r * 1.05 + leap))
+		contact = strike.lerp(target, 0.15) + Vector3.UP * 1.1
+	# the sweeps run beside and ahead of the striking head, toward the struck soldiers
+	var toward := Vector3(target.x - contact.x, 0.0, target.z - contact.z)
+	var ahead := toward.normalized() if toward.length_squared() > 0.0001 else dir
 	# Timing from the clip's manifest (ms relative to the contact = the server event): its active window, and the
 	# events of the special clips; a new clip moves the effects with it.
 	var active := CreatureVisuals.active_ms(species, clip) - Vector2(window.x, window.x)
 	var sweep := clampf(active.y - active.x + 140.0, 250.0, 350.0)
 	var lead := clampf(-active.x, 60.0, 160.0)
-	if age >= 0.0:
-		# a beast's blow strikes fire; the oak's branches and roots strike earth and wood: a dusty flash, no flames
-		var earthy := species == "kornelom"
-		battle_fx.burst(contact, age / (700.0 if special else 520.0), Color("#c9a77a") if earthy else Color("#ff962a"), 1.25 * impact * r, seed,
-			0, 1.1, 0.0 if earthy else 1.0)
-	# real light: the beast, the soldiers and the ground light up for a moment (the special in the beast's colour)
-	var flash_colour := CreatureVisuals.rage_colour(species) if special else (Color("#f0d6a8") if species == "kornelom" else Color("#ffa24a"))
-	battle_fx.flash(contact + Vector3.UP * 1.2, age, flash_colour, 5.0 if special else 3.2, r * (2.6 if special else 2.0))
+	if age >= 0.0 and not grounded:
+		# the hit star (the reference wolf's): the strike pose shows through it after its first frames; smaller on
+		# the boar's tusk sweep, so the tusks show
+		var star := Color("#7ee08a") if species == "velkor" else Color("#ff962a")
+		var big := 0.85 if species == "kamneklyk" and special else 1.55
+		battle_fx.burst(contact, age / (620.0 if special else 520.0), star, big * impact * r, seed, 0, 0.0, 1.0)
+	# real light: the beast, the soldiers and the ground light up for a moment (the special in the beast's colour);
+	# a stomp only a little
+	var flash_colour := CreatureVisuals.rage_colour(species) if special else (Color("#f0d6a8") if earthy else Color("#ffa24a"))
+	var energy := (5.0 if special else 3.2) * (0.6 if grounded and not earthy else 1.0)
+	battle_fx.flash((strike if grounded else contact) + Vector3.UP * 0.6, age, flash_colour, energy, r * (2.6 if special else 2.0))
 	if special:
 		add_shake(age, 0.0065, 360.0, seed)
 	match species:
 		"tenerys":
+			# the claw marks tear across the struck soldiers, ahead of the striking jaw or paw (clear of the wolf's
+			# head) toward them (round 3b: the curved slashes alone; the long straight furrows they left on the ground
+			# read as beams)
+			var rake := ground_point(contact + ahead * clampf(toward.length() * 0.3, 0.35 * r, 0.6 * r))
 			if special:
-				battle_fx.claw(contact, p, (age + lead) / 760.0, Color("#d60b12"), 1.9 * r, 3, seed > 0.5)
-				if age >= 0.0:
-					ground_mark(strike, yaw + 0.6, 1.6 * r, age / 1500.0, Color("#e0101a"), 0, seed)
+				# «Кровавый прыжок»: one broad dark-crimson crescent sweeps round under the soldiers it lands on,
+				# through the contact zone in front of the wolf (never over its head), fading in about half a second
+				battle_fx.claw(ground_point(target), p, (age + lead) / 680.0, Color("#a0051a"), 1.55 * r, 1, seed > 0.5, true)
 			elif clip == "attack_claw":
-				battle_fx.claw(contact, p, (age + lead) / 600.0, Color("#d0101a"), 1.15 * r, 3, seed > 0.5)
-				if age >= 0.0:
-					ground_mark(strike, yaw + 0.6, 1.0 * r, age / 1100.0, Color("#d0101a"), 0, seed)
+				battle_fx.claw(rake, p, (age + lead) / 600.0, Color("#b8061a"), 1.3 * r, 3, seed > 0.5)
 			else:
-				battle_fx.claw(contact, p, (age + lead * 0.6) / 460.0, Color("#d81a1c"), 0.85 * r, 1, seed > 0.5)
+				battle_fx.claw(rake, p, (age + lead * 0.6) / 480.0, Color("#c0081c"), 0.85 * r, 1, seed > 0.5)
 		"kamneklyk":
 			if clip == "attack_stomp":
-				# the stomp cracks the earth in front of its forefeet, out past its body
-				var front := ground_point(p + dir * r * 1.0)
+				# Round 3b: the stomp is the ground's, under the forefeet: a ring of dust racing out, short dark cracks,
+				# stone crumbs thrown up, at most a small warm flash on the ground
 				var stamp := CreatureVisuals.event_ms(species, clip, "dust", window.x) - window.x
 				if age >= stamp - 40.0:
-					ground_mark(front, yaw, 1.7 * r, (age - stamp + 40.0) / 1300.0, Color("#ff9a3c"), 1, seed)
-					ground_mark(front, yaw, 1.8 * r, (age - stamp + 40.0) / 700.0, Color(0.5, 0.4, 0.3, 0.95), 2, seed)
-				battle_fx.dust(front, (age - stamp) / 900.0, 1.2 * r, seed, Color(0.5, 0.43, 0.35, 0.85))
-				battle_fx.debris(front, Vector3.ZERO, age - stamp, 12, 0.16 * r, seed, Color(0.4, 0.36, 0.31))
+					ground_mark(strike, yaw, 1.2 * r, (age - stamp + 40.0) / 1100.0, Color(0.16, 0.12, 0.09), 1, seed)
+				# (the ring races out from under the boar onto open ground within a few frames)
+				battle_fx.impact(strike, (age - stamp) / 700.0, 4.2 * r, seed, 1, Color(0.4, 0.33, 0.26, 0.95), 0.55)
+				battle_fx.dust(strike, (age - stamp) / 900.0, 1.0 * r, seed, Color(0.5, 0.43, 0.35, 0.85))
+				battle_fx.debris(strike, Vector3.ZERO, age - stamp, 14, 0.15 * r, seed, Color(0.46, 0.43, 0.39))
 				add_shake(age - stamp, 0.0035, 280.0, seed)
 			else:
-				# the tusks sweep a bold arc through the contact, over the clip's active window
-				# pale gold, so the crescent stands out from the orange fire of the hit it passes through
-				battle_fx.arc(contact, p, (age + lead) / (sweep * 1.8), Color("#ffd884"), (2.6 if special else 2.2) * r, seed > 0.5)
-				battle_fx.dust(contact, age / 750.0, (0.9 if special else 0.65) * r, seed, Color(0.5, 0.43, 0.35, 0.85))
-				battle_fx.debris(contact, dir, age, 8 if special else 4, 0.11 * r, seed, Color(0.4, 0.36, 0.31), 1000.0)
+				# the tusks rip upward: a gold-orange energy crescent rising beside and ahead of them
+				battle_fx.arc(contact + ahead * 0.45 * r, p, (age + lead) / (sweep * 1.8), Color("#ff9a1f"), (1.5 if special else 1.25) * r, false, true)
+				battle_fx.dust(strike, age / 750.0, (0.9 if special else 0.65) * r, seed, Color(0.5, 0.43, 0.35, 0.85))
+				battle_fx.debris(strike, dir, age, 8 if special else 4, 0.11 * r, seed, Color(0.4, 0.36, 0.31), 1000.0)
 				if special and age >= 0.0:
 					ground_mark(strike, yaw, 1.4 * r, age / 700.0, Color(0.6, 0.5, 0.38, 0.9), 2, seed)
 		"velkor":
-			# the antlers sweep wide through the contact
-			battle_fx.arc(contact, p, (age + lead) / (sweep * 1.8), Color("#4cf070"), (2.6 if special else 2.2) * r, seed > 0.5)
+			# the antlers sweep wide: an emerald energy crescent beside and ahead of the head (the antlers and crown
+			# show); the strike itself is the hit star, green-tinted
+			battle_fx.arc(contact + ahead * 0.5 * r, p, (age + lead) / (sweep * 1.8), Color("#19e05a"), (2.6 if special else 2.2) * r, seed > 0.5)
 			if age >= 0.0:
-				battle_fx.burst(contact, age / 700.0, Color("#55d675"), (1.9 if special else 1.3) * r, seed, 1)
 				if special:
 					ground_mark(strike, yaw, 1.4 * r, age / 1300.0, Color("#5ee07e"), 3, seed)
-					battle_fx.debris(contact, dir, age, 6, 0.1 * r, seed, Color(0.37, 0.33, 0.26), 1000.0)
+					battle_fx.debris(strike, dir, age, 6, 0.1 * r, seed, Color(0.37, 0.33, 0.26), 1000.0)
 		"kornelom":
 			if special:
 				# the roots tear the earth from under the oak (the clip's roots_tear) up to the soldiers, then burst
-				# out among them (its shockwave)
+				# out among them (its shockwave): torn ground, a spray of dirt, earth and root chips
 				var root := ground_point(p + dir * r * 0.45)
 				var span := maxf(1.4 * r, root.distance_to(target) * 1.15)
 				var tear := CreatureVisuals.event_ms(species, clip, "roots_tear", window.x - 800.0) - window.x
 				var wave := CreatureVisuals.event_ms(species, clip, "shockwave", window.x) - window.x
 				ground_mark(root, yaw, span, (age - tear) / (2500.0 + tear), Color("#ffb23c"), 1, seed)
 				if age >= wave:
-					ground_mark(target, yaw, 1.6 * r, (age - wave) / 850.0, Color(0.55, 0.43, 0.3, 0.95), 2, seed)
+					ground_mark(target, yaw, 1.2 * r, (age - wave) / 1300.0, Color(0.16, 0.11, 0.07), 1, fposmod(seed + 0.3, 1.0))
+				battle_fx.impact(target, (age - wave) / 1000.0, 2.5 * r, seed, 2, Color(0.47, 0.39, 0.29, 0.92), 0.6)
 				battle_fx.dust(target, (age - wave) / 1000.0, 1.3 * r, seed, Color(0.46, 0.39, 0.3, 0.85))
-				battle_fx.debris(target, Vector3.ZERO, age - wave, 14, 0.14 * r, seed, Color(0.33, 0.25, 0.17))
+				battle_fx.debris(target, Vector3.ZERO, age - wave, 14, 0.15 * r, seed, Color(0.33, 0.25, 0.17))
+				battle_fx.debris(target, Vector3.ZERO, age - wave - 40.0, 6, 0.11 * r, fposmod(seed + 0.5, 1.0), Color(0.6, 0.47, 0.31), 1100.0)
 			else:
-				var slam := ground_point(p + dir * r * 0.9)
+				# the slam lands on the ground at the fist, in front of the trunk: dark cracks, a ring of dust racing
+				# out with a lit rim, a warm flash on the ground, earth clods and wood chips flying up
 				var thud := CreatureVisuals.event_ms(species, clip, "dust", window.x) - window.x
 				if age >= thud:
-					ground_mark(slam, yaw, 1.7 * r, (age - thud) / 760.0, Color(0.55, 0.43, 0.3, 0.95), 2, seed)
-				battle_fx.dust(slam, (age - thud) / 900.0, 1.2 * r, seed, Color(0.48, 0.41, 0.32, 0.85))
-				battle_fx.debris(slam, Vector3.ZERO, age - thud, 12, 0.15 * r, seed, Color(0.35, 0.27, 0.19))
-				battle_fx.debris(slam, Vector3.ZERO, age - thud - 30.0, 6, 0.1 * r, fposmod(seed + 0.5, 1.0), Color(0.62, 0.5, 0.34), 1100.0)
+					ground_mark(strike, yaw, 1.3 * r, (age - thud) / 1300.0, Color(0.16, 0.11, 0.07), 1, seed)
+				battle_fx.impact(strike, (age - thud) / 1000.0, 3.0 * r, seed, 0, Color(0.5, 0.42, 0.31, 0.92), 1.0)
+				battle_fx.dust(strike, (age - thud) / 900.0, 1.0 * r, seed, Color(0.48, 0.41, 0.32, 0.85))
+				battle_fx.debris(strike, Vector3.ZERO, age - thud, 14, 0.17 * r, seed, Color(0.35, 0.27, 0.19))
+				battle_fx.debris(strike, Vector3.ZERO, age - thud - 30.0, 10, 0.12 * r, fposmod(seed + 0.5, 1.0), Color(0.66, 0.53, 0.36), 1100.0)
 				add_shake(age - thud, 0.004, 300.0, seed)
+
+## The way a creature faces in its fight with the army on `route` (its actor turns to it): the engage plan's yaw,
+## else back along the army's own heading.
+func battle_yaw(route: Dictionary) -> float:
+	var plan: Dictionary = route.get("engage", {})
+	return float(plan.yaw) if not plan.is_empty() else float(route.get("heading", 0.0)) + PI
+
+## Round 3: where a strike lands in the world: the clip's striking part at its contact frame
+## (CreatureVisuals.contact_offset), with the creature where the clip and its lunge carry it at the contact and
+## facing `heading` (its body's yaw in the fight, battle_yaw). Vector3.INF for a model without one.
+func strike_point(actor: Node3D, species: String, clip: String, special: bool, p: Vector3, heading: float, window: Vector2) -> Vector3:
+	if actor == null or not CreatureVisuals.owns(actor):
+		return Vector3.INF
+	var offset := CreatureVisuals.contact_offset(actor, clip)
+	if offset == Vector3.INF:
+		return Vector3.INF
+	var moved := body_motion(species, clip, window.x / 1000.0, 0.0, special, actor.scale.x)
+	var base := ground_point(p + Vector3(sin(heading), 0.0, cos(heading)) * moved.x + Vector3(-cos(heading), 0.0, sin(heading)) * moved.y)
+	return base + Basis(Vector3.UP, heading + CREATURE_YAW) * (offset * actor.scale.x)
 
 ## Round 2: where a creature's body is now (the mean of its skeleton's bones, on the ground): a fallen creature's
 ## dust rises where the body landed, whichever way it fell. Only while its death dust plays (a few dozen bones).
 func body_centre(actor: Node3D, fallback: Vector3) -> Vector3:
 	if actor == null:
 		return fallback
-	var skeleton := actor.get_meta("fx_skeleton", null) as Skeleton3D
+	# (get_meta with a null default still reports a missing key as an error: ask first)
+	var skeleton: Skeleton3D = actor.get_meta("fx_skeleton") as Skeleton3D if actor.has_meta("fx_skeleton") else null
 	if skeleton == null or not is_instance_valid(skeleton):
 		var found := actor.find_children("*", "Skeleton3D", true, false)
 		if found.is_empty():
@@ -3020,8 +3072,7 @@ func creature_bounds(encounter: Dictionary, actor: Node3D) -> PackedVector3Array
 ## The heading a fighting creature strikes along (present_creatures turns it toward the soldier it strikes, at most
 ## 0.75 rad off its place in the fight): the same rule, so the blow's effects land where its body reaches.
 func strike_heading(route: Dictionary, p: Vector3, target: Vector3) -> float:
-	var plan: Dictionary = route.get("engage", {})
-	var base := float(plan.yaw) if not plan.is_empty() else float(route.get("heading", 0.0)) + PI
+	var base := battle_yaw(route)
 	var toward := atan2(target.x - p.x, target.z - p.z)
 	return base + clampf(angle_difference(base, toward), -0.75, 0.75)
 
@@ -3033,6 +3084,11 @@ func ground_mark(at: Vector3, yaw: float, radius: float, progress: float, tint: 
 	var east := ground_point(at + Vector3(d, 0, 0)).y - ground_point(at - Vector3(d, 0, 0)).y
 	var south := ground_point(at + Vector3(0, 0, d)).y - ground_point(at - Vector3(0, 0, d)).y
 	var normal := Vector3(-east, 2.0 * d, -south).normalized()
+	# (on a bank or a shore the terrain drops away steeply: a mark tilted past ~30 degrees stood up like a flame)
+	var lean := Vector2(normal.x, normal.z)
+	if lean.length() > 0.5:
+		lean = lean.normalized() * 0.5
+		normal = Vector3(lean.x, sqrt(0.75), lean.y)
 	battle_fx.ground(ground_point(at), yaw, radius, progress, tint, mode, seed, normal)
 
 ## Build 1035: the creature falls: a red flash of light and a starburst at the killing blow, a little shake, and
@@ -3048,18 +3104,35 @@ func creature_death_fx(species: String, p: Vector3, height: float, reach: float,
 	battle_fx.flash(p + Vector3.UP * height * 0.6, age, Color("#ff4a2a"), 6.0, reach * 3.0, 240.0)
 	add_shake(age, 0.009, 480.0, seed)
 	var ground_ms := CreatureVisuals.event_ms(species, "death", "ground_contact", 1000.0)
-	# a dense, dark brown-grey cloud where the body lands, along its length (it falls along its own axis, either
-	# way), a little toward the camera so the body does not hide it, with clods of earth thrown out
+	# Round 3: the body lands: puffs of dust roll out low along the ground from under it, all round its length,
+	# rise and thin over ~1.5 s; those on the camera's side stay small and low and the rest go round and behind
+	# it (depth-tested), so the corpse stays in sight.
 	var land := age - ground_ms
 	var along := axis if axis != Vector3.ZERO else Vector3.RIGHT
-	if land >= 0.0 and land <= 1700.0:
+	if land >= -50.0 and land <= 1700.0:
 		p = body_centre(actor, p)
-	var earth := Color(0.32, 0.27, 0.22, 0.92)
-	battle_fx.dust(p, land / 1500.0, 1.5 * reach, seed, earth, reach * 0.4)
-	battle_fx.dust(p + along * reach * 0.7, (land - 90.0) / 1350.0, 1.15 * reach, fposmod(seed + 0.37, 1.0), earth, reach * 0.4)
-	battle_fx.dust(p - along * reach * 0.7, (land - 170.0) / 1350.0, 1.1 * reach, fposmod(seed + 0.71, 1.0),
-		Color(0.38, 0.33, 0.27, 0.88), reach * 0.4)
+		var across := Vector3(-along.z, 0.0, along.x)
+		var camera := get_viewport().get_camera_3d()
+		var toward := Vector3.BACK
+		if camera != null:
+			toward = camera.global_transform.basis.z
+			toward = Vector3(toward.x, 0.0, toward.z).normalized()
+		for i in 7:
+			var ang := TAU * float(i) / 7.0 + seed * TAU
+			var out := (along * cos(ang) * 1.0 + across * sin(ang) * 0.55)
+			var dir_out := out.normalized()
+			var front := dir_out.dot(toward)
+			var k := clampf((land - float(i % 3) * 60.0) / 1500.0, -1.0, 1.0)
+			var roll := 1.0 - pow(1.0 - clampf(k, 0.0, 1.0), 2.0)
+			# the camera's side rolls out further and stays small, clear of the body
+			var spot := ground_point(p + out * reach * ((0.55 + 0.55 * roll) if front < 0.25 else (0.95 + 0.7 * roll)))
+			var big := reach * (0.95 if front < 0.25 else 0.5)
+			battle_fx.puff(spot, k, big, fposmod(seed + float(i) * 0.137, 1.0),
+				Color(0.5, 0.44, 0.35, 0.95) if front < 0.25 else Color(0.54, 0.47, 0.38, 0.75))
 	battle_fx.debris(p, Vector3.ZERO, land, 8, 0.11 * reach, seed, Color(0.33, 0.27, 0.2), 1100.0)
+	if earthy:
+		# the oak's fall throws pale wood chips as well
+		battle_fx.debris(p, Vector3.ZERO, land - 40.0, 8, 0.09 * reach, fposmod(seed + 0.5, 1.0), Color(0.62, 0.5, 0.34), 1200.0)
 
 ## A short decaying shake (shares of the view height) `age` ms after its blow, summed into this frame's.
 func add_shake(age: float, amount: float, span: float, seed: float) -> void:

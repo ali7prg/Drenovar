@@ -27,22 +27,23 @@ const BURST := preload("res://src/fx_burst.gdshader")
 const CLAW := preload("res://src/fx_claw.gdshader")
 const GROUND := preload("res://src/fx_ground.gdshader")
 const TETHER := preload("res://src/fx_tether.gdshader")
-# Round 2: the light of the hits is added (blend_add) in a second pass over a darker first pass that keeps their
-# shape on bright ground; the tusk / antler sweep and the lunge smear.
-const BURST_GLOW := preload("res://src/fx_burst_glow.gdshader")
+# Round 2: the light of the claw marks, the lunge smear and (round 3b) a blow on the ground is added (blend_add) in
+# a second pass over a first pass of pigment (blood, earth, dust) that keeps their shape on bright ground. Round 3b:
+# the hit star and the tusk / antler sweep are light only: one additive pass, so they never darken what is under
+# them.
 const CLAW_GLOW := preload("res://src/fx_claw_glow.gdshader")
 const ARC := preload("res://src/fx_arc.gdshader")
-const ARC_GLOW := preload("res://src/fx_arc_glow.gdshader")
 const TRAIL := preload("res://src/fx_trail.gdshader")
 const TRAIL_GLOW := preload("res://src/fx_trail_glow.gdshader")
-const GLOW_PASS := {"burst": BURST_GLOW, "claw": CLAW_GLOW, "arc": ARC_GLOW, "trail": TRAIL_GLOW}
+const IMPACT := preload("res://src/fx_impact.gdshader")
+const IMPACT_GLOW := preload("res://src/fx_impact_glow.gdshader")
+const GLOW_PASS := {"claw": CLAW_GLOW, "trail": TRAIL_GLOW, "impact": IMPACT_GLOW}
 # Round 2 (the owner: "real effects, not drawn"): flipbooks and masks baked by
 # godot/tools/battle_fx/make_fx_atlases.py, real light flashes and earth chunks thrown on ballistic arcs.
-const FIRE_TEX := preload("res://assets/fx/fx_fire_4x4.png")
 const SMOKE_TEX := preload("res://assets/fx/fx_smoke_4x4.png")
 const STREAK_TEX := preload("res://assets/fx/fx_streaks.png")
 const GROUND_TEX := preload("res://assets/fx/fx_ground.png")
-const TEXTURES := {"burst": {&"fire": FIRE_TEX}, "dust": {&"smoke": SMOKE_TEX}, "claw": {&"streak": STREAK_TEX},
+const TEXTURES := {"dust": {&"smoke": SMOKE_TEX}, "claw": {&"streak": STREAK_TEX},
 	"arc": {&"streak": STREAK_TEX}, "trail": {&"streak": STREAK_TEX}, "ground": {&"marks": GROUND_TEX}}
 ## Light flashes at once: the Mobile renderer lights each mesh with at most 8 omni lights (and every light costs
 ## each object it touches), so a fight keeps to two short flashes; the strongest win.
@@ -50,11 +51,11 @@ const MAX_FLASHES := 2
 ## Earth and stone chunks thrown by heavy blows (one MultiMesh, drawn in a single call).
 const MAX_CHUNKS := 32
 ## Smallest size on screen (canvas px at 630 high) of a hit's effects, so they read at the default zooms too.
-const MIN_PX := {"burst": 96.0, "claw": 120.0, "arc": 230.0}
+const MIN_PX := {"burst": 96.0, "claw": 120.0, "arc": 230.0, "impact": 150.0}
 const SKILL_FONT := preload("res://assets/ui/fonts/Philosopher-Bold.ttf")
 const HEADS := ["tenerys", "kamneklyk", "velkor", "kornelom"]
-const POOL := {"slash": 16, "spark": 14, "dust": 12, "number": 10, "ring": 3, "bar": 3, "plate": 3,
-	"burst": 8, "claw": 6, "ground": 8, "tether": 3, "skill": 2, "arc": 6, "trail": 3}
+const POOL := {"slash": 16, "spark": 14, "dust": 18, "number": 10, "ring": 3, "bar": 3, "plate": 3,
+	"burst": 8, "claw": 6, "ground": 8, "tether": 3, "skill": 2, "arc": 6, "trail": 3, "impact": 4}
 const LABELS := ["number", "skill"]
 ## Badge: height and its bottom above the anchor, shares of the viewport height (fx_badge.gdshader);
 ## the creature's name under it (em height, same unit).
@@ -175,9 +176,9 @@ func make(kind: String, quad: QuadMesh) -> Node3D:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var material := ShaderMaterial.new()
 		material.shader = {"slash": SLASH, "spark": SPARK, "dust": DUST, "ring": RING, "bar": BAR, "burst": BURST,
-			"claw": CLAW, "ground": GROUND, "tether": TETHER, "arc": ARC, "trail": TRAIL}[kind]
+			"claw": CLAW, "ground": GROUND, "tether": TETHER, "arc": ARC, "trail": TRAIL, "impact": IMPACT}[kind]
 		# the fire of a hit under the claws and sweeps that cross it, the badge over everything
-		material.render_priority = {"ring": 0, "ground": 1, "trail": 2, "burst": 3, "claw": 4, "arc": 4, "tether": 4, "bar": 5}.get(kind, 2)
+		material.render_priority = {"ring": 0, "ground": 1, "impact": 1, "trail": 2, "burst": 3, "claw": 4, "arc": 4, "tether": 4, "bar": 5}.get(kind, 2)
 		if GLOW_PASS.has(kind):
 			var glow := ShaderMaterial.new()
 			glow.shader = GLOW_PASS[kind]
@@ -218,6 +219,12 @@ func param(material: ShaderMaterial, name: StringName, value: Variant) -> void:
 	material.set_shader_parameter(name, value)
 	if material.next_pass != null:
 		(material.next_pass as ShaderMaterial).set_shader_parameter(name, value)
+
+## Round 3: how much bigger a fight's effects and numbers are drawn when the camera is far out (the world map's
+## default zoom, 42): 1 up to the city's default zoom and the world's close zoom (28), growing to 1.6 at 42 and
+## beyond, so they stay readable there; close up nothing changes.
+func far_boost(at: Vector3) -> float:
+	return 1.0 + 0.6 * smoothstep(0.037, 0.052, world_per_px(at))
 
 ## World units per canvas pixel at `at` (orthographic city or perspective world camera).
 func world_per_px(at: Vector3) -> float:
@@ -305,6 +312,24 @@ func dust(at: Vector3, progress: float, size := 1.5, seed := 0.0, tint := Color(
 	material.set_shader_parameter("seed", seed)
 	material.set_shader_parameter("ground_y", at.y)
 
+# Round 3: a puff of dust rolling low along the ground (a creature's fall): its base on the ground at `at`,
+# `size` metres across, swelling and thinning with `progress`; depth-tested, so a body in front of it hides it.
+func puff(at: Vector3, progress: float, size: float, seed: float, tint: Color) -> void:
+	if progress < 0.0 or progress > 1.0:
+		return
+	var node := take("dust") as MeshInstance3D
+	if node == null:
+		return
+	var grown := size * (0.75 + progress * 0.55) * far_boost(at)
+	# the quad is 1.1 x size high (fx_dust.gdshader): its bottom a little under the ground, its top in the air
+	node.position = at + Vector3.UP * grown * 0.42
+	var material: ShaderMaterial = node.material_override
+	material.set_shader_parameter("progress", progress)
+	material.set_shader_parameter("tint", tint)
+	material.set_shader_parameter("size", grown)
+	material.set_shader_parameter("seed", seed)
+	material.set_shader_parameter("ground_y", at.y)
+
 # A creature's contact: starburst (mode 0), a flash with a ring of rune marks (mode 1) or a plain flash with a
 # ring (mode 2, a creature's death), at `height`
 # above `at`.
@@ -316,15 +341,26 @@ func burst(at: Vector3, progress: float, tint: Color, size := 2.0, seed := 0.0, 
 		return
 	node.position = at + Vector3.UP * height
 	var material: ShaderMaterial = node.material_override
+	var wpp := world_per_px(node.position)
+	var drawn := maxf(size, MIN_PX.burst * wpp * (1.5 if mode == 1 else 1.0)) * far_boost(node.position) if size > 0.01 else size
 	param(material, &"progress", progress)
 	param(material, &"tint", tint)
-	param(material, &"size", maxf(size, MIN_PX.burst * world_per_px(node.position) * (1.5 if mode == 1 else 1.0)) if size > 0.01 else size)
+	param(material, &"size", drawn)
 	param(material, &"seed", seed)
 	param(material, &"mode", mode)
 	param(material, &"flame", flame)
+	# Round 3b: the damage numbers keep off a hit star's hot core and halo while it burns (place_numbers)
+	if mode == 0 and progress < 0.5 and size > 0.01 and wpp > 0.0:
+		var camera := get_viewport().get_camera_3d()
+		if not camera.is_position_behind(node.position):
+			var half := clampf(0.2 * drawn / wpp, 16.0, 70.0)
+			reserved.append(Rect2(camera.unproject_position(node.position) - shake_px - Vector2(half, half), Vector2(half, half) * 2.0))
 
-# Claw rake across the struck soldiers: `streaks` crimson streaks torn along the blow from `from` to `at`.
-func claw(at: Vector3, from: Vector3, progress: float, tint: Color, size := 2.0, streaks := 3, flip := false) -> void:
+# Claw marks of a blow from `from` (the creature) at `at`: `streaks` 3 a rake, three parallel curved slashes
+# across the struck soldiers, convex toward them (a little askew, mirrored for alternate blows); 1 a bite's single
+# crescent. `around` (round 3b, «Кровавый прыжок»): one broad crescent sweeping round the struck soldiers at `at`,
+# under them and a little toward the creature, so it passes through the contact zone in front of the beast.
+func claw(at: Vector3, from: Vector3, progress: float, tint: Color, size := 2.0, streaks := 3, flip := false, around := false) -> void:
 	if progress < 0.0 or progress > 1.0:
 		return
 	var node := take("claw") as MeshInstance3D
@@ -334,52 +370,88 @@ func claw(at: Vector3, from: Vector3, progress: float, tint: Color, size := 2.0,
 	var material: ShaderMaterial = node.material_override
 	param(material, &"progress", progress)
 	param(material, &"tint", tint)
-	param(material, &"size", maxf(size, MIN_PX.claw * world_per_px(node.position) * (0.7 if streaks < 2 else 1.0)) if size > 0.01 else size)
+	param(material, &"size", maxf(size, MIN_PX.claw * world_per_px(node.position) * (0.7 if streaks < 2 else 1.0)) * far_boost(node.position) if size > 0.01 else size)
 	param(material, &"streaks", float(streaks))
-	param(material, &"bend", -0.22 if flip else 0.22)
-	# On screen the rake runs diagonally across the blow's direction, mirrored for alternate blows.
+	param(material, &"flip", 1.0 if flip else 0.0)
+	param(material, &"curve", 1.0 if around else 0.0)
+	# The marks' convex side (the quad's +Y) on screen: toward the struck soldiers, or under them for `around`.
 	var camera := get_viewport().get_camera_3d()
-	var across := 0.0
+	var facing := Vector2(0.0, -1.0)
 	if camera != null:
 		var a := camera.unproject_position(from)
 		var b := camera.unproject_position(at)
-		across = atan2(-(b.y - a.y), b.x - a.x)
-	param(material, &"angle", across + (0.95 if flip else -0.95))
+		var blow := Vector2(b.x - a.x, a.y - b.y)
+		blow = blow.normalized() if blow.length_squared() > 1.0 else Vector2(0.0, -1.0)
+		facing = (Vector2(0.0, -1.0) - blow * 0.35).normalized() if around else blow.rotated(-0.3 if flip else 0.3)
+	param(material, &"angle", atan2(-facing.x, facing.y))
 
-# A heavy sweep of tusks or antlers through `contact`, from the creature at `from`: a bold crescent in front of
-# the creature, convex toward the struck soldiers, that crosses the contact (progress 0..1 over its life; the
-# sweep itself takes the first ~55%), `size` metres across and at least MIN_PX.arc on screen.
-func arc(contact: Vector3, from: Vector3, progress: float, tint: Color, size := 3.0, flip := false) -> void:
+# A heavy sweep of tusks or antlers through `contact`, from the creature at `from`: an energy crescent (round 3b:
+# a thin white-hot edge over a band of its colour, fx_arc.gdshader) in front of the creature, convex toward the
+# struck soldiers, that crosses `contact` (progress 0..1 over its life; the sweep itself takes the first half),
+# `size` metres across and at least MIN_PX.arc on screen. `rip`: the sweep
+# rises through the contact (a tusk's upward rip): the circle's centre beside it on screen, on the creature's side.
+func arc(contact: Vector3, from: Vector3, progress: float, tint: Color, size := 3.0, flip := false, rip := false) -> void:
 	if progress < 0.0 or progress > 1.0:
 		return
 	var node := take("arc") as MeshInstance3D
 	if node == null:
 		return
 	var camera := get_viewport().get_camera_3d()
-	var hit := contact + Vector3.UP * 1.1
-	var span := maxf(size, MIN_PX.arc * world_per_px(hit)) if size > 0.01 else size
-	# the circle's centre lies behind the contact, toward the creature, one radius (0.37 of the quad) away on screen
+	var hit := contact
+	var span := maxf(size, MIN_PX.arc * world_per_px(hit)) * far_boost(hit) if size > 0.01 else size
+	# the circle's centre lies behind the contact, toward the creature, one radius (0.38 of the quad) away on screen
 	var back := Vector3(from.x - contact.x, 0.0, from.z - contact.z)
 	back = back.normalized() if back.length_squared() > 0.0001 else Vector3.BACK
 	var across := 0.0
-	var centre := hit + back * span * 0.37
+	var centre := hit + back * span * 0.38
+	var sweep_up := flip
 	if camera != null and size > 0.01:
-		var c := camera.unproject_position(centre)
 		var h := camera.unproject_position(hit)
-		var screen := h.distance_to(c)
-		# the ground direction foreshortens on screen: move the centre so its screen distance is the radius
-		var want := 0.37 * span / maxf(world_per_px(hit), 0.0001)
-		if screen > 0.5:
-			centre = hit + back * span * 0.37 * want / screen
-			c = camera.unproject_position(centre)
-		across = atan2(-(h.y - c.y), h.x - c.x)
+		var want := 0.38 * span / maxf(world_per_px(hit), 0.0001)
+		if rip:
+			var side := 1.0 if h.x >= camera.unproject_position(from).x else -1.0
+			var depth := maxf(0.1, -(camera.global_transform.affine_inverse() * hit).z)
+			centre = camera.project_position(h - Vector2(side * want, 0.0), depth)
+			across = 0.0 if side > 0.0 else PI
+			sweep_up = side > 0.0
+		else:
+			var c := camera.unproject_position(centre)
+			var screen := h.distance_to(c)
+			# the ground direction foreshortens on screen: move the centre so its screen distance is the radius
+			if screen > 0.5:
+				centre = hit + back * span * 0.38 * want / screen
+				c = camera.unproject_position(centre)
+			across = atan2(-(h.y - c.y), h.x - c.x)
 	node.position = centre
 	var material: ShaderMaterial = node.material_override
 	param(material, &"progress", progress)
 	param(material, &"tint", tint)
 	param(material, &"size", span)
 	param(material, &"angle", across)
-	param(material, &"flip", 1.0 if flip else 0.0)
+	param(material, &"flip", 1.0 if sweep_up else 0.0)
+
+# Round 3b: a heavy blow on the ground at `at` (Kornelom's slam, its roots bursting up, Kamneklyk's stomp), drawn
+# facing the camera as the ground circle would look under its tilt, so it reads on a raft or a bank too: dark cracks,
+# a dust ring racing out with a lit rim, a brief warm flash on the ground (`warmth`), no star; `size` metres across
+# (the ring's widest), at least MIN_PX.impact on screen. Mode 0 the slam, 1 a stomp, 2 roots tearing up (a spray of
+# dirt).
+func impact(at: Vector3, progress: float, size: float, seed: float, mode := 0, tint := Color(0.5, 0.42, 0.32, 0.9), warmth := 1.0) -> void:
+	if progress < 0.0 or progress > 1.0:
+		return
+	var node := take("impact") as MeshInstance3D
+	if node == null:
+		return
+	node.position = at
+	var camera := get_viewport().get_camera_3d()
+	var material: ShaderMaterial = node.material_override
+	param(material, &"progress", progress)
+	param(material, &"size", maxf(size, MIN_PX.impact * world_per_px(at)) * far_boost(at))
+	param(material, &"seed", seed)
+	param(material, &"mode", mode)
+	param(material, &"tint", tint)
+	param(material, &"warmth", warmth)
+	# a circle on the ground looks this much flatter than wide from the camera
+	param(material, &"squash", clampf(absf(camera.global_transform.basis.z.y), 0.25, 1.0) if camera != null else 0.55)
 
 # The smear of a lunging creature from where its body was a moment ago to where it is, `width` metres across.
 func trail(from: Vector3, to: Vector3, width: float, strength: float, tint: Color) -> void:
@@ -392,7 +464,7 @@ func trail(from: Vector3, to: Vector3, width: float, strength: float, tint: Colo
 	var material: ShaderMaterial = node.material_override
 	param(material, &"from_point", from)
 	param(material, &"to_point", to)
-	param(material, &"width", width)
+	param(material, &"width", width * far_boost(to))
 	param(material, &"strength", clampf(strength, 0.0, 1.0))
 	param(material, &"tint", tint)
 
@@ -556,7 +628,7 @@ func place_numbers() -> void:
 		var label := item.get_node("Text") as Label
 		var weight: int = clampi(int(request.weight), 0, 3)
 		label.text = request.text
-		label.add_theme_font_size_override("font_size",NUMBER_FONT[weight])
+		label.add_theme_font_size_override("font_size",roundi(NUMBER_FONT[weight] * (1.0 + 0.55 * (far_boost(request.at) - 1.0))))
 		label.add_theme_constant_override("outline_size",NUMBER_OUTLINE[weight])
 		label.add_theme_color_override("font_color", request.tint)
 		label.reset_size()
@@ -602,6 +674,7 @@ func warm(camera: Camera3D) -> void:
 	burst(at, 0.999, Color(1, 1, 1, 0.0), 0.001)
 	claw(at, at + side, 0.999, Color(1, 1, 1, 0.0), 0.001)
 	arc(at + side, at, 0.999, Color(1, 1, 1, 0.0), 0.001)
+	impact(at, 0.999, 0.001, 0.0, 0, Color(1, 1, 1, 0.0), 0.0)
 	flash(at, 159.0, Color(1, 0.6, 0.3), 0.0001, 0.01)
 	debris(at, Vector3.ZERO, 1.0, 1, 0.001, 0.0, Color(0.4, 0.35, 0.3))
 	trail(at, at + side, 0.001, 1.0, Color(1, 1, 1, 0.0))

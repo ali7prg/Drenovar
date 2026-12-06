@@ -1,11 +1,9 @@
 {
-  "revision": "2",
+  "revision": "1",
   "publish": true,
   "platforms": [
-    "windows",
-    "macos",
-    "linux"
+    "windows"
   ],
-  "note": "PC build 1034, revision 2: the 1034 changes (graphics Auto, frames near 60, quest medallion with Claim, 45 quests, moving a building with the mouse, minimise and exit buttons) for Windows, macOS (baked Metal shaders) and Linux; macOS minimise leaves full screen first.",
-  "qa": "godot/runtime-audit-1034/QA-1034-RU.md"
+  "note": "PC build 1035, revision 1, Windows only: build 1034 plus the creatures (Viking Rise style beast window, per-species voices, full-body attack, hit and death clips, fight VFX round 3).",
+  "qa": "HANDOFF/ANIMALS-1035-RU.md"
 }

@@ -125,14 +125,21 @@ def attack_charge(q):
                     spec = q.swing(FR, p, 0.5 * bump(4, 8, 11, fr) + 0.4 * bump(11, 14, 17, fr)) if p[1] > 0.004 else q.planted(FR, p)
                 if k in rear and rear[k][0] < fr < rear[k][2]:
                     # the toss heaves the front end up through the target: both forefeet leave the ground and
-                    # come down braced into the brake
-                    h = bump(rear[k][0], rear[k][1], rear[k][2], fr)
-                    spec = q.swing(k, np.asarray(spec["toe"], float) + np.array([0.0, rear[k][3] * h, 0.0]), 0.35 * h)
+                    # come down braced into the brake (one smooth arc from the gallop's spot at lift-off to its
+                    # spot at touch-down, the swing's curl handed over gently)
+                    f0, fp, f1, hgt = rear[k]
+                    p0, p1 = np.asarray(gal(f0, k)["toe"], float), np.asarray(gal(f1, k)["toe"], float)
+                    s_ = (fr - f0) / float(f1 - f0)
+                    e = s_ * s_ * s_ * (s_ * (6 * s_ - 15) + 10)
+                    h = bump(f0, fp, f1, fr)
+                    spec = q.swing(k, p0 + (p1 - p0) * e + np.array([0.0, hgt * h, 0.0]),
+                                   max(gal.flex(f0, k) * (1.0 - e), 0.35 * h))
                 out[k] = spec
                 continue
             out[k] = ret(fr, k)
         return out
-    return q.build(N, lay, legs, ctl=lambda fr: np.array([F[min(fr, N)], 0.0, 0.0]))
+    # (no swing easing: the gallop's own footfalls already keep the hooves under 50 deg/frame)
+    return q.build(N, lay, legs, ctl=lambda fr: np.array([F[min(fr, N)], 0.0, 0.0]), swing_max_deg=None)
 
 
 def hit(q):
@@ -174,7 +181,7 @@ def death(q):
     """84 f: collapse 10, ground_contact 40, dead 84. The crown is thrown back with a cry, the spirit staggers back
     a step; the forelegs fold and it drops onto its knees, the hind end sinks, then it rolls over onto its right
     side and lands on frame 40 (the trunk's real contact), the great antlers swinging down and striking the ground,
-    the head rolling over so the crown lies flat along the ground; the legs fall out along the ground, a last breath, still."""
+    the head rolling and turning over so the crown lies along the ground, no tine standing up; the legs fall out along the ground, a last breath, still."""
     from death import death as die
     N = 84
     lay = Layers().keys({
@@ -189,8 +196,9 @@ def death(q):
         "cp": [(0, 0.0), (3, 0.05), (14, -0.05), (84, -0.04, "hold")],
         "n1p": [(0, 0.0), (2, 0.32), (5, 0.26), (14, -0.08), (26, -0.18), (40, -0.22), (84, -0.22, "hold")],
         "n1r": [(0, 0.0), (20, 0.05), (40, 0.0), (46, -0.45), (84, -0.45, "hold")],
-        "hr": [(0, 0.0), (36, 0.0), (41, -0.45), (47, -1.30), (52, -1.25), (84, -1.25, "hold")],
-        "hp": [(0, 0.0), (2, 0.14), (12, -0.08), (40, -0.10), (84, -0.08, "hold")],
+        "hr": [(0, 0.0), (36, 0.0), (41, -0.61), (47, -1.77), (52, -1.70), (84, -1.70, "hold")],
+        "hy": [(0, 0.0), (36, 0.0), (47, 0.90), (84, 0.90, "hold")],
+        "hp": [(0, 0.0), (2, 0.14), (12, -0.08), (40, -0.10), (47, 0.60), (84, 0.60, "hold")],
         "jaw": [(0, 0.0), (2, 0.40), (6, 0.32), (16, 0.18), (40, 0.12), (44, 0.18), (60, 0.10), (84, 0.10, "hold")],
         "earp": [(0, 0.0), (2, -0.6), (30, -0.35), (84, -0.35, "hold")],
         "mane": [(0, 0.0), (3, 0.15), (20, 0.0), (84, 0.0, "hold")],

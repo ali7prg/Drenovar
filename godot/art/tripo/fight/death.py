@@ -356,8 +356,8 @@ def death(q, N, lay, contact, legs, neck_root="Neck_01", tail_root="Tail_01", ho
     T_out = np.array(T_out)
     R_out = np.array(R_out)
     leg_bones = [i for k in legs for i in b.legs[k]["idx"][1:]]
-    # despike the fall (up to the landing): later the legs lie on the floor and their corrections must stay exact
-    R_out = despike(R_out, leg_bones, min(N - hold, contact + 12))
+    # despike the legs over the whole fall and settle (a leg flopping down onto the floor is eased over more frames)
+    R_out = despike(R_out, leg_bones, N - hold, passes=40)
     R_out = despike(R_out, [ix[n] for n in (neck_root, tail_root) if n in ix], N - hold)
     # what the leg corrections pushed under the floor (a shoulder or thigh under the falling body): the whole model
     # is raised by it, spread and smoothed over neighbouring frames

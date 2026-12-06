@@ -146,6 +146,8 @@ class Body:
         self.ik_err = {}
         self.ik_frames = {}
         self.cur_frame = 0
+        self.tilt_plan = None     # {leg: [deg per frame]}: least heel tilt (quad.build eases the heel up and down)
+        self.tilt_log = {}        # (leg, frame) -> heel tilt the paw needed (deg)
         self.knee_prev = {}
         self.aim_prev = {}
 
@@ -234,9 +236,11 @@ class Body:
         lo_d, hi_d = (l1 + l2) * 0.88, (l1 + l2) * 0.97
         C = toe - m * l3
         d0 = float(np.linalg.norm(C - A))
+        u = unit(toe - A)
+        full = float(np.degrees(np.arccos(np.clip(np.dot(m, u), -1.0, 1.0))))
+        need = 0.0
         if d0 > lo_d:
             dt = lo_d + (hi_d - lo_d) * np.tanh((d0 - lo_d) / (hi_d - lo_d))
-            u = unit(toe - A)
             lo_, hi_ = 0.0, 1.0
             for _ in range(30):
                 t = 0.5 * (lo_ + hi_)
@@ -245,7 +249,15 @@ class Body:
                     lo_ = t
                 else:
                     hi_ = t
-            m = unit(m * (1 - hi_) + u * hi_)
+            need = float(np.degrees(np.arccos(np.clip(np.dot(m, unit(m * (1 - hi_) + u * hi_)), -1.0, 1.0))))
+        self.tilt_log[(key, self.cur_frame)] = need
+        plan = self.tilt_plan.get(key) if self.tilt_plan else None
+        ang = max(need, float(plan[self.cur_frame]) if plan is not None and self.cur_frame < len(plan) else 0.0)
+        if ang > 1e-3 and full > 1e-3:
+            # turn the metatarsus toward the hip by `ang` (a heel raised more than needed only bends the leg more)
+            ax = np.cross(m, u)
+            if np.linalg.norm(ax) > 1e-9:
+                m = unit(q_rotate(q_axis(unit(ax), np.radians(min(ang, full))), m))
             C = toe - m * l3
         pole_dir = spec.get("pole")
         if pole_dir is None:

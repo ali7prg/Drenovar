@@ -131,12 +131,15 @@ authored directly on the installed runtime skeleton: the creatures-v2 source rig
 the owner's Tripo FBX are not in the repository, so the retarget route above cannot rebuild them. `fight/` is
 numpy only and reproducible: a clip depends on the skeleton, the meshes, the manifest and the idle's frame 0
 (the base pose, never replaced). Poses are virtual rotations in the creature frame (+X nose, +Y up, +Z right),
-legs are solved by IK with planted paw joints (the heel eases up near the end of the reach), steps into a strike
+legs are solved by IK with planted paw joints (near the end of the reach the heel rises about the planted toe; the
+tilt each paw needs is eased over neighbouring frames, at most 9 deg/frame, and a planted paw whose pads would sink
+is raised a few millimetres on its spot), joints of a paw in the air are eased to <= 27 deg/frame, steps into a strike
 keep pace with the body (`body_step`), the charges gallop and then bound back along the manifest's return curve
 with every stance hoof held on its world spot (`Gallop`, `Retreat`), tails get damped follow-through, a clearance
 pass keeps swinging paws, tails, heads and the trunk over the floor, and `death.py` lays the
 body on its side (planted legs released one by one, each limp leg brought along an IK path to a lying pose,
-then smoothed, despiked to <= 22 deg/frame and lifted where anything still goes under). `tree.py` does the same
+then smoothed, despiked to <= 22 deg/frame over the whole fall and settle, and lifted where anything still goes
+under). `tree.py` does the same
 for the walking oak (limbs, roots, a topple about its base).
 
 Clip names, frame counts, fps, loop flags, event frames and the root motion (`motion.forward_m`) stay as the

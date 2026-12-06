@@ -147,7 +147,7 @@ class Quad:
 
     def build(self, N, prm_fn, legs_fn=None, extra_fn=None, ctl=None, chain_targets=None, world_fn=None,
               off_fn=None, post=None, clear=True, tail_clear=0.035, paw_clear=0.016, head_clear=0.03,
-              body_clear=0.006, heel_clear=None):
+              body_clear=0.006, heel_clear=0.004, tilt_slope=9.0, swing_max_deg=27.0):
         """prm_fn(fr) -> params; legs_fn(fr, prm) -> leg specs; extra_fn(fr) -> {bone: quat}; ctl(fr) -> model
         offset of the controller (world motion, for the overlap springs); chain_targets(name, fr, prm) ->
         [(p, y)] per bone (default: tailp/taily spread over the tail). Pass 1 bakes the body with the chains at their
@@ -156,14 +156,16 @@ class Quad:
         any of its leg's surface comes within paw_clear of the floor, the tail is lifted at its root where it comes
         within tail_clear, the head by the neck where it comes within head_clear, and the whole body (pelvis offset)
         where the trunk's surface (chest, belly, girdles: no leg below the girdle, tail or head) comes within
-        body_clear, and the heel (metatarsus) of a planted paw turned up about the Toe joint where it comes within
-        heel_clear (all corrections spread and smoothed over neighbouring frames), and the clip re-baked."""
+        body_clear, and a planted paw raised a little on its spot where its pads (paw and metatarsus surface) come
+        within heel_clear (all corrections spread and smoothed over neighbouring frames), and the clip re-baked. The heel
+        tilt a paw needs near the end of the leg's reach (core: the metatarsus turns about the planted Toe joint) is
+        eased: it rises at most tilt_slope degrees a frame ahead of the need and comes down as slowly (more tilt only
+        bends the leg more), so a stretched paw rolls onto its toe instead of flipping in one frame."""
         b = self.b
         lift = {k: np.zeros(N + 1) for k in b.legs}
         tail_fix = np.zeros(N + 1)
         head_fix = np.zeros(N + 1)
         body_fix = np.zeros(N + 1)
-        heel = {k: np.zeros(N + 1) for k in b.legs}
         head_ids = [b.ix[n] for n in HEAD_BONES if n in b.ix]
         not_trunk = set(head_ids) | {b.ix[n] for n in self.tail}
         for L_ in b.legs.values():
@@ -201,9 +203,9 @@ class Quad:
                 off["Pelvis"] = off.get("Pelvis", 0.0) + np.array([0.0, body_fix[fr], 0.0])
             legs = dict(legs_fn(fr, prm) if legs_fn else self.stance())
             for k_, spec in legs.items():
-                if spec is not None and not spec.get("swing") and heel[k_][fr] > 0:
+                if spec is not None and not spec.get("swing") and plant_lift[k_][fr] > 0:
                     spec = dict(spec)
-                    spec["meta"] = q_mul(qz(-heel[k_][fr]), spec.get("meta", I4))
+                    spec["toe"] = np.asarray(spec["toe"], float) + np.array([0.0, plant_lift[k_][fr], 0.0])
                     legs[k_] = spec
                 if spec is not None and spec.get("swing"):
                     swinging[k_][fr] = True
@@ -213,39 +215,67 @@ class Quad:
                         legs[k_] = spec
             return {"rot": rot, "off": off, "legs": legs, "world": world_fn(fr) if world_fn else None}
         tg = {name: [targets(name, fr, prm_fn(fr)) for fr in range(N + 1)] for name in self.chains}
+        b.tilt_plan = None
+        b.tilt_log = {}
+
+        heel_req = {k: np.zeros(N + 1) for k in b.legs}
+        plant_lift = {k: np.zeros(N + 1) for k in b.legs}
+
+        def tilt_envelope():
+            env = {}
+            for k in b.legs:
+                req = np.array([b.tilt_log.get((k, f), 0.0) for f in range(N + 1)])
+                req = np.maximum(req, heel_req[k])
+                fr_ = np.arange(N + 1)
+                env[k] = np.max(req[None, :] - tilt_slope * np.abs(fr_[:, None] - fr_[None, :]), axis=1)
+                env[k] = np.maximum(env[k], 0.0)
+            return env
         p1 = b.bake(N, lambda fr: pose(fr, {name: tg[name][fr] for name in self.chains}))
+        b.tilt_plan = tilt_envelope()
         dyn = {}
         for name, (bones, k, c, lag, gains) in self.chains.items():
             if not bones:
                 continue
             dyn[name] = self._dynamics(p1, bones, tg[name], k, c, lag, gains, ctl, N)
         tail_dom = self.tail
-        for it in range(5):
+        for it in range(6):
+            more_plant = False
             out = b.bake(N, lambda fr: pose(fr, {name: dyn[name][fr] for name in dyn}))
+            if heel_clear is not None:
+                # a planted paw whose pads (paw / metatarsus surface) sink into the floor as the leg takes the
+                # weight is raised a little on its spot (spread over neighbouring frames)
+                need_plant = {k: np.zeros(N + 1) for k in b.legs}
+                for fr in range(N + 1):
+                    Ps = b.skin(out["T"][fr], out["R"][fr])
+                    for k, L_ in b.legs.items():
+                        if swinging[k][fr]:
+                            continue
+                        for m, Pm in zip(b.rig.meshes, Ps):
+                            sel = np.isin(m["dom"], list(L_["idx"][3:]))
+                            if sel.any():
+                                need_plant[k][fr] = max(need_plant[k][fr], heel_clear - float(Pm[sel, 1].min()))
+                for k in b.legs:
+                    d = np.clip(need_plant[k], 0, None)
+                    if d.max() > 0.002:
+                        plant_lift[k] += _spread(d * 1.1, 1) * ~swinging[k]
+                        more_plant = True
+            env = tilt_envelope()
+            more = any(float(np.max(env[k] - b.tilt_plan[k])) > 1.5 for k in b.legs)
+            for k in b.legs:
+                b.tilt_plan[k] = np.maximum(b.tilt_plan[k], env[k])
             if not clear:
+                if more:
+                    continue
                 break
             need_leg = {k: np.zeros(N + 1) for k in b.legs}
             need_tail = np.zeros(N + 1)
             need_head = np.zeros(N + 1)
             need_body = np.zeros(N + 1)
-            need_heel = {k: np.zeros(N + 1) for k in b.legs}
             for fr in range(N + 1):
                 Ps = b.skin(out["T"][fr], out["R"][fr])
                 for m, Pm, tsel in zip(b.rig.meshes, Ps, trunk_sel):
                     if body_clear is not None and tsel.any():
                         need_body[fr] = max(need_body[fr], body_clear - float(Pm[tsel, 1].min()))
-                    if heel_clear is not None:
-                        for k, L_ in b.legs.items():
-                            if swinging[k][fr]:
-                                continue
-                            sel = m["dom"] == L_["idx"][3]
-                            if not sel.any():
-                                continue
-                            j = int(np.argmin(np.where(sel, Pm[:, 1], 1e9)))
-                            y = float(Pm[j, 1])
-                            if y < heel_clear - 0.002:
-                                lever = max(0.08, abs(float(Pm[j, 0] - out["P"][fr][L_["idx"][4]][0])))
-                                need_heel[k][fr] = max(need_heel[k][fr], (heel_clear - y) / lever)
                     for k, L_ in b.legs.items():
                         if not swinging[k][fr]:
                             continue
@@ -282,12 +312,13 @@ class Quad:
             if need_body.max() > 0.002:
                 done = False
                 body_fix += _spread(np.clip(need_body, 0, None) * 1.1, 2)
-            for k in b.legs:
-                if need_heel[k].max() > 0.01:
-                    done = False
-                    heel[k] += _spread(need_heel[k] * 1.15, 1) * ~swinging[k]
-            if done:
+
+            if done and not more and not more_plant:
                 break
+        out = b.bake(N, lambda fr: pose(fr, {name: dyn[name][fr] for name in dyn})) if (more or more_plant) else out
+        b.tilt_plan = None
+        if swing_max_deg:
+            out["R"] = ease_swings(b, out["T"], out["R"], swinging, swing_max_deg, paw_clear)
         out["pass1"] = p1
         out["swing"] = {k: v.copy() for k, v in swinging.items()}
         if post:
@@ -388,6 +419,65 @@ def path(keys):
     return lambda fr: np.array([t(fr)["v"] for t in tr])
 
 
+def ease_swings(b, T, R, swinging, max_deg, clear=0.016, air=0.05, passes=60):
+    """A lifted leg whose joints turn faster than max_deg in a frame (the paw tucked or thrown at lift-off, slammed
+    down at touch-down) is eased over its neighbouring frames in the air: only frames where the paw is well off the
+    ground (Toe joint above `air`) are changed (weighted quaternion average), and a change that would bring the leg's
+    surface within `clear` of the floor is dropped; the frames it stands on keep their exact IK pose as anchors."""
+    R = R.copy()
+    for k in range(1, len(R)):
+        flip = np.einsum("ij,ij->i", R[k], R[k - 1]) < 0
+        R[k][flip] *= -1
+    kern = np.array([1.0, 2.0, 3.0, 2.0, 1.0])
+    n = len(R)
+    R0 = R.copy()
+    W = [b.sk.fk(T[f], R[f]) for f in range(n)]
+    for key, L_ in b.legs.items():
+        idx = L_["idx"]
+        free = np.array([bool(swinging[key][f]) and W[f][idx[4]][1, 3] > air for f in range(n)])
+        if not free.any():
+            continue
+        for _ in range(passes):
+            changed = False
+            for j in idx[1:]:
+                q = R[:, j]
+                ang = np.degrees(2 * np.arccos(np.clip(np.abs(np.einsum("ij,ij->i", q[1:], q[:-1])), 0, 1)))
+                bad = [f for f in np.nonzero(ang > max_deg)[0] if free[f] or free[f + 1]]
+                if not bad:
+                    continue
+                changed = True
+                src = q.copy()
+                for f in bad:
+                    for k in (f - 1, f, f + 1, f + 2):
+                        if 0 <= k < n and free[k]:
+                            acc = np.zeros(4)
+                            for o, wk in zip(range(-2, 3), kern):
+                                acc += wk * src[min(max(k + o, 0), n - 1)]
+                            q[k] = acc / np.linalg.norm(acc)
+                R[:, j] = q
+            if not changed:
+                break
+        # an eased frame that brings the paw near the floor keeps its IK pose
+        for f in np.nonzero(free)[0]:
+            if np.allclose(R[f, idx[1:]], R0[f, idx[1:]]):
+                continue
+            Ps = b.skin(T[f], R[f])
+            low = min(float(Pm[np.isin(m["dom"], list(idx[2:])), 1].min()) for m, Pm in zip(b.rig.meshes, Ps)
+                      if np.isin(m["dom"], list(idx[2:])).any())
+            if low < clear:
+                R[f, idx[1:]] = R0[f, idx[1:]]
+    return R
+
+
+def _between(p, a, b):
+    """A swinging paw (model frame) kept between where it lifted off and where it lands along the body's axis: at
+    speed the world path would carry it beyond both (behind the leg's reach right after lift-off, the leg flipping
+    to reach it)."""
+    p = np.asarray(p, float).copy()
+    p[0] = min(max(p[0], min(a[0], b[0])), max(a[0], b[0]))
+    return p
+
+
 def _spread(d, r):
     """Max over +-r frames, then a smoothing pass: a correction that starts and ends gently."""
     n = len(d)
@@ -461,17 +551,19 @@ class Gallop:
                     # the braking stance: lands ahead, and by the skid (or, held in the world, by the end of the
                     # creep) it is not further behind than the leg reaches
                     far = self.F[min(self.creep_end, n - 1)] if hold == "world" else self.F[skid]
-                    wx = min(max(self.F[a] + 0.2, far - 0.85 * reach if hold == "world" else far - reach),
+                    rk = reach.get(key[0], 0.42) if isinstance(reach, dict) else reach
+                    wx = min(max(self.F[a] + 0.2, far - 0.85 * rk if hold == "world" else far - rk),
                              self.F[a] + 0.45)
                 else:
                     wx = self.F[(a + z) // 2]
                 W = b.toe0(key) + np.array([wx, 0.0, 0.0])
+                rk = reach.get(key[0], 0.42) if isinstance(reach, dict) else reach
                 if a > 0 and z < skid:
                     # a stance ends before the paw falls further behind its base spot than the leg reaches
-                    while z > a + 1 and (W[0] - self.F[z]) < b.toe0(key)[0] - reach:
+                    while z > a + 1 and (W[0] - self.F[z]) < b.toe0(key)[0] - rk:
                         z -= 1
                 elif a == 0:
-                    while z > 1 and self.F[z] > reach:
+                    while z > 1 and self.F[z] > rk:
                         z -= 1
                 spots.append((a, z, W))
             self.plans[key] = spots
@@ -494,11 +586,24 @@ class Gallop:
                 s = (fr - z) / float(a2 - z)
                 e = s * s * s * (s * (6 * s - 15) + 10)
                 Wt = W + (W2 - W) * e + np.array([0.0, self.lift * np.sin(np.pi * s) ** 1.5 * min(1.0, np.linalg.norm(W2 - W) / 0.6), 0.0])
-                return q.swing(key, Wt - Fx, np.sin(np.pi * s) * min(1.0, (a2 - z) / 9.0), kind)
+                return q.swing(key, _between(Wt - Fx, W - np.array([F[z], 0, 0]), W2 - np.array([F[min(a2, len(F) - 1)], 0, 0])),
+                               np.sin(np.pi * s) * min(1.0, (a2 - z) / 9.0), kind)
         return None
 
     def phase(self, fr, stride):
         return self.F[min(fr, len(self.F) - 1)] / stride
+
+    def flex(self, fr, key):
+        """Flex weight of the paw's swing at frame fr (0 while it stands)."""
+        spots = self.plans[key]
+        for i, (a, z, W) in enumerate(spots):
+            if a <= fr <= z:
+                return 0.0
+            if i + 1 < len(spots) and z < fr < spots[i + 1][0]:
+                a2 = spots[i + 1][0]
+                s = (fr - z) / float(a2 - z)
+                return float(np.sin(np.pi * s) * min(1.0, (a2 - z) / 9.0))
+        return 0.0
 
     def spot(self, key, fr):
         """World spot (model point at controller 0) of the stance `key` stands in at frame fr, or None."""
@@ -591,7 +696,8 @@ class Retreat:
                 s = (fr - z) / float(a2 - z)
                 e = s * s * s * (s * (6 * s - 15) + 10)
                 Wt = W + (W2 - W) * e + np.array([0.0, self.lift * np.sin(np.pi * s) ** 1.5 * min(1.0, np.linalg.norm(W2 - W) / 0.6), 0.0])
-                return q.swing(key, Wt - Fx, np.sin(np.pi * s) * min(1.0, (a2 - z) / 10.0), kind)
+                return q.swing(key, _between(Wt - Fx, W - np.array([F[z], 0, 0]), W2 - np.array([F[min(a2, self.n - 1)], 0, 0])),
+                               np.sin(np.pi * s) * min(1.0, (a2 - z) / 10.0), kind)
         return None
 
     def body(self, fr):

@@ -26,10 +26,10 @@ def attack_tusk(q):
     lay = Layers(breathing(26, 0.8)).keys({
         "px": [(0, 0.0), (4, -0.03), (9, 0.04), (11, 0.03), (13, 0.40), (15, 0.68), (17, 0.71), (20, 0.69),
                (23, 0.62), (27, 0.35), (31, 0.09), (34, -0.01), (36, 0.0)],
-        "py": [(0, 0.0), (4, 0.01), (9, -0.06), (11, -0.07), (13, -0.08), (15, -0.08), (18, -0.05), (20, -0.05),
-               (23, -0.12), (25, -0.09), (29, -0.03), (36, 0.0)],
-        "pp": [(0, 0.0), (4, 0.03), (9, -0.06), (11, -0.07), (13, -0.06), (15, -0.04), (18, 0.13), (20, 0.15),
-               (23, 0.02), (25, -0.04), (29, -0.01), (36, 0.0)],
+        "py": [(0, 0.0), (4, 0.01), (9, -0.06), (11, -0.07), (13, -0.08), (15, -0.08), (18, -0.05), (21, -0.05),
+               (24, -0.12), (26, -0.09), (30, -0.03), (36, 0.0)],
+        "pp": [(0, 0.0), (4, 0.03), (9, -0.06), (11, -0.07), (13, -0.06), (15, -0.04), (17, 0.05), (19, 0.13),
+               (21, 0.13), (24, 0.01), (26, -0.04), (30, -0.01), (36, 0.0)],
         "s1p": [(0, 0.0), (9, -0.04), (13, -0.02), (15, 0.0), (19, 0.06), (24, -0.02), (30, 0.0), (36, 0.0)],
         "cp": [(0, 0.0), (9, -0.10), (13, -0.06), (15, -0.04), (18, 0.12), (21, 0.10), (24, -0.04), (30, 0.0),
                (36, 0.0)],
@@ -51,7 +51,7 @@ def attack_tusk(q):
     # (lift-off frame, peak, touch-down, height) of the forefeet thrown up by the rip; then the steps back
     steps_in = {FR: ([0.38, 0.0, 0.0], (10, 15)), FL: ([0.32, 0.0, 0.0], (11, 16)),
                 HL: ([0.46, 0.0, 0.0], (11, 16)), HR: ([0.43, 0.0, 0.0], (12, 17))}
-    rear = {FR: (16, 19, 23, 0.16), FL: (17, 20, 23, 0.12)}
+    rear = {FR: (15, 19, 25, 0.14), FL: (15, 20, 25, 0.11)}
     back = {FR: (24, 30), FL: (26, 32), HL: (25, 31), HR: (27, 33)}
 
     def legs(fr, prm):
@@ -59,15 +59,16 @@ def attack_tusk(q):
         for key, (d, go) in steps_in.items():
             a = b.toe0(key)
             t = a + np.array(d)
-            if fr <= go[1] + 1:
+            if key in rear and rear[key][0] < fr < rear[key][2]:
+                # the rip heaves the front end up: the forefoot leaves the ground as the shoulder rises
+                h = bump(rear[key][0], rear[key][1], rear[key][2], fr)
+                p, w = t + np.array([0.02 * h, rear[key][3] * h, 0.0]), 0.3 * h
+            elif fr <= go[1] + 1:
                 p, w = body_step(a, t, go[0], go[1], fr, prm["px"], lay(go[0])["px"], lay(go[1])["px"], 0.10,
                                  flex=0.5)
             else:
                 f0, f1 = back[key]
                 p, w = body_step(t, a, f0, f1, fr, prm["px"], lay(f0)["px"], lay(f1)["px"], 0.08, flex=0.45)
-                if key in rear and rear[key][0] < fr < rear[key][2]:
-                    h = bump(rear[key][0], rear[key][1], rear[key][2], fr)
-                    p, w = t + np.array([0.02 * h, rear[key][3] * h, 0.0]), 0.3 * h
             out[key] = q.swing(key, p, w) if w > 0 else q.planted(key, p)
         return out
     return q.build(N, lay, legs, body_clear=0.02)        # the chest fur skims over the ground, never on it
@@ -208,7 +209,8 @@ def attack_charge(q):
     F = np.array(b.man["clips"]["attack_charge"]["motion"]["forward_m"], float)
     stride = 1.9
     gal = Gallop(q, F, start=27, skid=48, stride=stride, duty=0.40,
-                 offsets={HL: 0.16, HR: 0.26, FL: 0.58, FR: 0.70}, lift=0.20, reach=0.26, hold="world", creep_end=R0)
+                 offsets={HL: 0.16, HR: 0.26, FL: 0.58, FR: 0.70}, lift=0.20, reach={"Front": 0.26, "Hind": 0.18},
+                 hold="world", creep_end=R0)
     ret = Retreat(q, F, R0, {k: gal.spot(k, R0) for k in b.legs}, reach_back=0.24,
                   reach_fwd={FL: 0.18, FR: 0.26, HL: 0.26, HR: 0.26}, flight=4,
                   lift=0.20, lag={HL: 0, HR: 0, FL: 1, FR: 1}, hop=0.07, land=0.07)
@@ -247,7 +249,7 @@ def attack_charge(q):
     scrape = path([(2, a), (6, a + [0.20, 0.13, 0.0]), (9, a + [0.18, 0.0, 0.0]), (12, a + [-0.12, 0.0, 0.0]),
                    (14, a + [0.02, 0.12, 0.0]), (16, a + [0.16, 0.0, 0.0]), (19, a + [-0.12, 0.0, 0.0]),
                    (22, a + [0.0, 0.08, 0.0]), (24, a)])
-    rear = {FR: (40, 44, 48, 0.20), FL: (41, 45, 48, 0.16)}  # forefeet off the ground in the toss (f0, peak, f1, m)
+    rear = {FR: (39, 44, 48, 0.20), FL: (40, 45, 48, 0.16)}  # forefeet off the ground in the toss (f0, peak, f1, m)
 
     def legs(fr, prm):
         out = {}
@@ -259,14 +261,21 @@ def attack_charge(q):
                     spec = q.swing(FR, p, 0.6 * bump(2, 5, 9, fr) + 0.6 * bump(12, 14, 16, fr)) if p[1] > 0.004 else q.planted(FR, p)
                 if k in rear and rear[k][0] < fr < rear[k][2]:
                     # the toss heaves the front end up through the target: both forefeet leave the ground and
-                    # come down braced into the brake
-                    h = bump(rear[k][0], rear[k][1], rear[k][2], fr)
-                    spec = q.swing(k, np.asarray(spec["toe"], float) + np.array([0.0, rear[k][3] * h, 0.0]), 0.35 * h)
+                    # come down braced into the brake (one smooth arc from the gallop's spot at lift-off to its
+                    # spot at touch-down, the swing's curl handed over gently)
+                    f0, fp, f1, hgt = rear[k]
+                    p0, p1 = np.asarray(gal(f0, k)["toe"], float), np.asarray(gal(f1, k)["toe"], float)
+                    s_ = (fr - f0) / float(f1 - f0)
+                    e = s_ * s_ * s_ * (s_ * (6 * s_ - 15) + 10)
+                    h = bump(f0, fp, f1, fr)
+                    spec = q.swing(k, p0 + (p1 - p0) * e + np.array([0.0, hgt * h, 0.0]),
+                                   max(gal.flex(f0, k) * (1.0 - e), 0.35 * h))
                 out[k] = spec
                 continue
             out[k] = ret(fr, k)
         return out
-    return q.build(N, lay, legs, ctl=lambda fr: np.array([F[min(fr, N)], 0.0, 0.0]))
+    # (no swing easing: the gallop's own footfalls already keep the hooves under 50 deg/frame)
+    return q.build(N, lay, legs, ctl=lambda fr: np.array([F[min(fr, N)], 0.0, 0.0]), swing_max_deg=None)
 
 
 def roar(q):

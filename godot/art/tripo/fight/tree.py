@@ -224,7 +224,7 @@ def attack_roots(t):
     """84 f: roots_tear 18, contact = shockwave = dust 42, roots_erupt 45, recovery 50. The oak gathers, leaning
     back, arms rising; on frame 18 its free roots tear up out of the earth with a jolt that runs up the trunk; it
     rears, arched back, arms high and wide, maw agape, roots writhing in the air; then everything comes down at once
-    on frame 42 - trunk bowed, arms flung down, roots driven into the soil - and three frames later the outer root
+    on frame 42 - trunk bowed, arms flung down, roots driven down onto the soil - and three frames later the outer root
     ends burst up out of the ground around it; a long settle with the crown still shivering. The two roots that rest
     on the soil (BL, FR) and the root plate never move."""
     N = 84
@@ -266,8 +266,9 @@ def attack_roots(t):
         t.shake(rot, fr, 42, D(7.0), freq=3.0, decay=2.0)
         t.limb(rot, "Head", D(3.0) * ring(fr, 42, 2.2, 2.5))
         return rot, off
-    # the two resting roots stay on the soil when the trunk drives down on the slam (their skin follows the trunk)
-    return t.bake(N, pose, roots=PINNED, root_clear=0.0)
+    # every root stays on (not in) the soil: the resting ones when the trunk drives down on the slam (their skin
+    # follows the trunk), the free ones when they are driven back down onto it
+    return t.bake(N, pose, roots=True, root_clear=0.003)
 
 
 def hit(t):

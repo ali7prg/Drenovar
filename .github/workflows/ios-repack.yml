@@ -41,8 +41,18 @@ jobs:
       - name: Read version
         id: meta
         run: |
-          version=$(grep -oP 'application/short_version="\K[^"]+' godot/project/export_presets.cfg)
-          build=$(grep -oP '^application/version="\K[^"]+' godot/project/export_presets.cfg)
+          # 1035: the desktop presets (macOS) carry application/version too: read the iOS preset only.
+          read -r version build < <(python3 - <<'PY'
+          import re
+          text = open('godot/project/export_presets.cfg', encoding='utf-8').read()
+          for chunk in re.split(r'(?m)^\[preset\.\d+\]$', text)[1:]:
+              if re.search(r'(?m)^name="iOS"$', chunk):
+                  print(re.search(r'(?m)^application/short_version="([^"]+)"', chunk).group(1),
+                        re.search(r'(?m)^application/version="([^"]+)"', chunk).group(1))
+                  break
+          PY
+          )
+          test -n "$version" && test -n "$build" || { echo "::error::no iOS preset version in export_presets.cfg"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "ipa=DRENOVAR-game-$build.ipa" >> "$GITHUB_OUTPUT"

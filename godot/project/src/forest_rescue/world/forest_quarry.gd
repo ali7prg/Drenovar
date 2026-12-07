@@ -111,7 +111,6 @@ func build(center: Vector2, axis: float, mine: Vector2, glade: Vector2, glade_r:
 		material.set_shader_parameter("albedo_color", Color(1.12, 1.02, 0.84))     # warm cream (art/01 quarry)
 		material.set_shader_parameter("limestone_base_y", h0)
 		material.set_shader_parameter("ao_floor", 0.3)
-		material.set_shader_parameter("vertex_wind", false)
 	mesh.surface_set_material(0, material)
 	var node := MeshInstance3D.new()
 	node.name = "QuarryTerraces"

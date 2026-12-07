@@ -7,6 +7,7 @@ const REPORT_ROW := "res://src/report_row.gd"
 var v6_panels = V6Panels.new(self)
 
 const Landscape = preload("res://src/landscape.gd")
+const OwnerTrees = preload("res://src/trees/owner_trees.gd")  # build 1035: forest-yard rule (clearings)
 const Minimap = preload("res://src/minimap.gd")
 const LaunchScreen = preload("res://src/launch_screen.gd")
 const TouchScroll = preload("res://src/touch_scroll.gd")
@@ -2152,8 +2153,11 @@ func inspect_construction_order(order: Dictionary) -> void:
 
 func show_clearings() -> void:
 	open_modal(Lang.t("Расчистка рощ"), "right")
+	var pickable := {}  # build 1035: a grove the forest-yard rule left without trees reads as cleared (no area job)
+	for tree in stage.selectable_trees if is_instance_valid(stage) and stage.map_name == "city" else []:
+		pickable[tree.id] = true
 	for grove in data.clearings:
-		if grove.id in state.city.progress.get("cleared", []):
+		if grove.id in state.city.progress.get("cleared", []) or OwnerTrees.clearing_empty(grove, state.city, data, pickable):
 			row(modal_body, grove.name + Lang.t(" · расчищена"))
 			continue
 		button(modal_body, Lang.t("%s · уровень %d") % [grove.name, int(grove.level)], func():

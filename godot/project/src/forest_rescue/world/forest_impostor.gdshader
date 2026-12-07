@@ -10,7 +10,6 @@ render_mode unshaded, cull_disabled, depth_draw_opaque, skip_vertex_transform;
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform float grid = 8.0;
-uniform float sway = 0.06;
 uniform float alpha_cut = 0.5;
 uniform bool grade_on = true;      // QA toggle (ForestImpostors.set_grade_enabled)
 
@@ -33,11 +32,8 @@ void vertex() {
 		right = INV_VIEW_MATRIX[0].xyz;
 		up = INV_VIEW_MATRIX[1].xyz;
 	}
-	float phase = fract(dot(origin.xz, vec2(0.0713, 0.1131)));
-	float a = 6.28318530718 * (TIME / 8.0 + phase);
-	// Gentle top sway, base fixed (loops every 8 s like lf_forest_wind).
-	float x = VERTEX.x + (UV.y < 0.5 ? 1.0 : 0.0) * sway * (0.62 * sin(a) + 0.28 * sin(2.0 * a + 1.3));
-	world = origin + right * x * w + up * VERTEX.y * h;
+	// Build 1035: no sway (the owner wants no wind animation; trees only move when felled).
+	world = origin + right * VERTEX.x * w + up * VERTEX.y * h;
 	if (INSTANCE_CUSTOM.b < 0.5) {
 		world = origin;           // hidden: drawn by its occluder-fade copy right now
 	}

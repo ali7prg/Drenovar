@@ -23,6 +23,7 @@ const WATER_SHADER = preload("res://src/water.gdshader")
 const BIOME_SHADER = preload("res://src/biome.gdshader")
 const MEADOW_SHADER = preload("res://src/meadow.gdshader")
 const FOREST_SHADER = preload("res://src/forest.gdshader")
+const OwnerTrees = preload("res://src/trees/owner_trees.gd")  # build 1035: the owner's three trees
 const SCENERY_SHADER = preload("res://src/scenery.gdshader")
 const WORLD_ROAD_SHADER = preload("res://src/world_road.gdshader")
 const CityWorks = preload("res://src/city_works.gd")
@@ -1162,11 +1163,12 @@ func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, s
 	var details: Dictionary = {}
 	if rebuild_ground or eligible_trees.is_empty():
 		eligible_trees.clear()
+		var yard_ctx := OwnerTrees.yard_context(city, data)  # build 1035: the server's forest-yard rule
 		for tree in data.woods:
 			if tree.village and not city.get("kingdom") is Dictionary:
 				continue
 			var at := array_point(tree.p)
-			if inside_exclusions(at.x, at.z, exclusions) or on_street(Vector2(at.x, at.z), 1.5) or walls.blocks(at.x, at.z):
+			if inside_exclusions(at.x, at.z, exclusions) or on_street(Vector2(at.x, at.z), 1.5) or walls.blocks(at.x, at.z) or OwnerTrees.tree_gone(tree, yard_ctx):
 				continue
 			var detail: int = {"":0, "mid":1, "far":2}.get(tree.lod, 2)
 			eligible_trees.append({"tree": tree, "p": at, "cell": Vector2i(floori(at.x / 4.0), floori(at.z / 4.0)),
@@ -1189,6 +1191,10 @@ func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, s
 		if not batches.has(key):
 			batches[key] = {"model":entry.model, "best":entry.detail, "placements":[]}
 		batches[key].placements.append(entry.transform)
+	# build 1035: every tree is one of the owner's three models (src/trees/owner_trees.gd)
+	if OwnerTrees.available():
+		OwnerTrees.batch_city_forest(self, group, eligible_trees, felled, CITY_TREE_CELL_SIZE)
+		batches.clear()
 	for key in batches:
 		var batch: Dictionary = batches[key]
 		var cells := group_placements(batch.placements, CITY_TREE_CELL_SIZE)
@@ -1305,10 +1311,15 @@ func build_world_scenery() -> void:
 	var distant_canopies := {}
 	var slice_started := Time.get_ticks_usec()
 	var counted := 0
+	var owner_trees: Array = []  # build 1035: the world map's trees are the owner's three models
+	var owner_on := OwnerTrees.available()
 	for item in data.environment:
 		counted += 1
 		if counted % 256 == 0:
 			slice_started = await setup_slice(slice_started)
+		if owner_on and OwnerTrees.WORLD_TREES.has(item.id):
+			owner_trees.append(item)
+			continue
 		if not batches.has(item.id):
 			batches[item.id] = []
 		batches[item.id].append(model_transform(item.x, item.y, item.z, item.rotation, item.scale))
@@ -1318,6 +1329,9 @@ func build_world_scenery() -> void:
 			if not distant_canopies.has(key):
 				distant_canopies[key] = []
 			distant_canopies[key].append(model_transform(item.x, item.y, item.z, 0.0, item.scale * canopy.scale))
+	if not owner_trees.is_empty():
+		OwnerTrees.batch_world_trees(self, scenery, owner_trees, data.environmentModels, WORLD_CAMERA_TILT)
+		slice_started = await setup_slice(slice_started)
 	for key in distant_canopies:
 		var transforms: Array = distant_canopies[key]
 		batch_silhouettes(scenery, data.distantModels[key], group_placements(transforms), transforms.size(),

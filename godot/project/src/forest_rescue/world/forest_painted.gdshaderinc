@@ -5,8 +5,8 @@
 //   ALBEDO = albedo * mix(1, lambert(sun), painted_light_mix) * mix(0.42, 1, COLOR_0.a^2)
 // painted_light_mix: meta paintedLightMix (trees 0.3, props/landmarks 0.35), lf_foliage_vol 0.5.
 // Cards seen edge-on fade out: alpha *= smoothstep(0.10, 0.30, |dot(face normal, view dir)|).
-// Wind from COLOR_0 (R sway 0 trunk base -> 1 tips, G leaf flutter, B per-branch phase), 8 s
-// loop (all harmonics integer multiples of the base frequency), per-instance phase.
+// Build 1035 (owner: no wind animation at all): nothing sways — the vertex stage only places the
+// vertex; COLOR_0 still carries the kit's ambient occlusion in A (R/G/B wind channels are unused).
 // Unshaded (no second lighting pass); still casts shadows and takes the city depth fog.
 
 #ifdef FADE
@@ -108,13 +108,9 @@ vec3 grade_factors(vec3 p) {
 }
 uniform bool use_ao = true;
 uniform vec2 edge_fade = vec2(0.10, 0.30);
-uniform bool vertex_wind = true;
-uniform float wind_strength = 1.0;
-uniform float loop_seconds = 8.0;
-uniform vec3 wind_dir = vec3(0.83, 0.0, 0.56);
-uniform float trunk_amp = 0.05;
-uniform float branch_amp = 0.14;
-uniform float leaf_amp = 0.04;
+// Build 1035 (the owner's unit-height Tripo trees, no vertex AO): soft occlusion toward the trunk base and
+// the crown underside, 1 - height_ao at the ground to 1 from 55 % of the height; 0 = off.
+uniform float height_ao = 0.0;
 // Whole-tree occluder fade (ForestOccluders): a tree that would hide an adventure actor from the
 // fixed city camera is drawn by a separate copy with the FADE variant (forest_wind_fade*.gdshader)
 // that composites it over the opaque scene behind it (screen copy) at `tree_opacity` (≥ 0.35) —
@@ -136,21 +132,10 @@ uniform sampler2D behind_tex : hint_screen_texture, filter_linear, repeat_disabl
 #endif
 
 void vertex() {
-	vec3 o = MODEL_MATRIX[3].xyz;
-	if (vertex_wind) {
-		float t = TIME * 6.2831853 / loop_seconds;
-		float sway = COLOR.r;
-		float flutter = COLOR.g;
-		float phase = COLOR.b * 6.2831853;
-		float inst = fract(sin(dot(o.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
-		vec3 ldir = normalize((vec4(normalize(vec3(wind_dir.x, 0.0, wind_dir.z)), 0.0) * MODEL_MATRIX).xyz);
-		float trunk = sway * sway * trunk_amp * (sin(t + inst) + 0.35 * sin(2.0 * t + inst * 1.3));
-		float branch = sway * branch_amp * (0.6 * sin(2.0 * t + phase + inst) + 0.4 * sin(3.0 * t + phase * 1.7 + inst));
-		float leaf = flutter * leaf_amp * sin(11.0 * t + phase * 3.1 + dot(VERTEX, vec3(3.1, 2.3, 2.9)));
-		VERTEX += ldir * (trunk + branch) * wind_strength;
-		VERTEX += NORMAL * leaf * wind_strength;
-	}
 	v_ao = use_ao ? mix(ao_floor, 1.0, COLOR.a * COLOR.a) : 1.0;
+	if (height_ao > 0.0) {
+		v_ao *= mix(1.0 - height_ao, 1.0, smoothstep(0.0, 0.55, VERTEX.y));
+	}
 	v_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (INSTANCE_CUSTOM.r > 0.5) {

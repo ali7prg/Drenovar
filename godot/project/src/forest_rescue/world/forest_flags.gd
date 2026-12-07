@@ -118,6 +118,11 @@ const WORLD_LAYER := [
 	"res://src/forest_rescue/world/forest_path.gdshader",
 	"res://src/forest_rescue/world/forest_river.gdshader",
 	"res://src/forest_rescue/game/wall_guard.gd",
+	# build 1035: the owner's trees (also preloaded by landscape.gd / city_works.gd: cached by then)
+	"res://src/trees/owner_tree.gdshader",
+	"res://src/trees/owner_tree_card.gdshader",
+	"res://src/trees/yard_rule.gd",
+	"res://src/trees/owner_trees.gd",
 	WORLD_LAYER_SCRIPT,
 ]
 

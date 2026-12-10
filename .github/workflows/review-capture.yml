@@ -1,0 +1,31 @@
+name: DRENOVAR Windows review capture
+on:
+  push:
+    branches: [codex/drenovar-review-capture-20261210]
+    paths: ['.github/workflows/review-capture.yml', 'qa/review-capture/**']
+permissions:
+  contents: read
+jobs:
+  sample:
+    runs-on: windows-2022
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: qa/review-capture
+          persist-credentials: false
+      - name: Record and encode sample
+        shell: python
+        run: |
+          from pathlib import Path
+          import runpy
+          runpy.run_path(str(Path('qa/review-capture/record.py')), run_name='__main__')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drenovar-windows-capture-sample
+          path: |
+            ${{ runner.temp }}/review/evidence/*.mp4
+            ${{ runner.temp }}/review/evidence/*.log
+            ${{ runner.temp }}/review/evidence/takes.json
+          retention-days: 5

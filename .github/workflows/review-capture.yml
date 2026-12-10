@@ -1,20 +1,36 @@
 name: DRENOVAR Windows review capture
 on:
   push:
-    branches: [codex/drenovar-review-capture-20261210]
+    branches: [codex/drenovar-review-light-check-20261210]
     paths: ['.github/workflows/review-capture.yml', 'qa/review-capture/**']
 permissions:
   contents: read
+  actions: read
 jobs:
   sample:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - run: 48560830458
+            name: release-lineage
+          - run: 48560885845
+            name: newest-source
     runs-on: windows-2022
-    timeout-minutes: 26
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: qa/review-capture
           persist-credentials: false
-      - name: Record and encode sample
+      - uses: actions/download-artifact@v4
+        with:
+          name: exports-linux-job
+          path: ${{ runner.temp }}/review/source
+          repository: ali7prg/Drenovar
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+      - name: Record a short sample from the Windows export
         shell: python
         run: |
           from pathlib import Path
@@ -23,7 +39,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: drenovar-windows-capture-sample
+          name: windows-light-check-${{ matrix.name }}
           path: |
             ${{ runner.temp }}/review/evidence/*.mp4
             ${{ runner.temp }}/review/evidence/*.log

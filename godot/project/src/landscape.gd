@@ -1674,6 +1674,8 @@ func present_city(state: Dictionary, staged := false) -> void:
 	# no single frame carries the whole settlement. Later updates stay synchronous.
 	var city: Dictionary = state.city
 	forest_last_state = state  # [forest_rescue_v1 hook] for the lazy world layer
+	if forest_world == null and map_name == "city" and (not state.get("adventure") is Dictionary or forest_attach_state in ["off", "failed"]):
+		load("res://src/fog/edge_clouds.gd").track(self)  # [fog-1035 hook] clouds at the edge of the known land
 	if forest_world != null:
 		forest_world.apply_state_hint(state)  # [forest_rescue_v1 hook]
 	var progress: Dictionary = city.get("progress", {})

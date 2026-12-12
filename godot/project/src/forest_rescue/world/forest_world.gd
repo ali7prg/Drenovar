@@ -1286,13 +1286,16 @@ func area_displayed(x: float, z: float, radius: float) -> bool:
 	return false
 
 
-## Fog cull: keep an instance only if it stands on explored ground or inside the 3 m blend band.
-const FOG_BAND := 3.0
+## Fog cull: keep an instance only if it stands on explored ground or inside the fog's translucent band
+## (build 1035: the cloud deck thins over ~12 m at the edge and trees show through it, veiled by the deck
+## like the ground; 11 m into the fog its coverage is ≥ 0.9, deeper nothing is drawn; ForestFog.tree_kept
+## also drops trees in dense cloud under a low camera-near capped deck).
+const FOG_BAND := 11.0
 var fog_cull_stats := {"ms": 0.0, "culled": 0}
 
 
 func _instance_kept(x: float, z: float) -> bool:
-	return fog == null or fog.sdf_at(x, z) >= -FOG_BAND
+	return fog == null or fog.tree_kept(x, z, FOG_BAND)
 
 
 ## Spatial bucketing for the fog cull: a canopy cell whose fog distance samples (3×3, 0.5 m steps) are
@@ -1306,6 +1309,7 @@ func _cell_cull_key(cell: int) -> int:
 	for dz in [-h, 0.0, h]:
 		for dx in [-h, 0.0, h]:
 			key = key * 31 + int(round(clampf(fog.sdf_at(c.x + dx, c.y + dz), -40.0, 40.0) * 2.0))
+			key = key * 31 + int(round(clampf(fog.cap_at(c.x + dx, c.y + dz), 0.0, 20.0)))
 	return key
 
 

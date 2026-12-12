@@ -65,7 +65,10 @@ func run() -> void:
 		check(group != null and group.get_child_count() == 4, "Formation missing")
 		if group == null:
 			continue
-		var speed: float = case.distance / (case.ms / 1000.0)
+		# (build 1030: a column in sight walks its planned lane once it is ready — around the obstacles of
+		# the home square here — so its ground speed is the length it really walks over the march's time)
+		var walked: float = float(stage.army_routes[army.id].distances[-1]) if stage.army_routes.has(army.id) else case.distance
+		var speed: float = walked / (case.ms / 1000.0)
 		for unit: Node3D in group.get_children():
 			var unit_id := String(unit.name).split("_")[0]
 			var expected: Array = Landscape.gait_for(unit_id, speed)

@@ -1,0 +1,46 @@
+name: macOS and Linux check of DRENOVAR 1034 (the archive's own executable)
+
+# The published PC archive of qa/pc-1034/request.json («tag») on GitHub's macOS 15 (Apple Silicon,
+# Metal) and Ubuntu 24.04 (no graphics card: Mesa lavapipe under Xvfb), against the TEST server
+# drenovar-game-test (never production): qa/pc-1034/unix_check.py.
+on:
+  push:
+    branches: ['claude/relaxed-goldberg-m3ezfs']
+    paths: [qa/pc-1034/request.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+        scenario: [first, exit, gpu]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /qa/pc-1034/
+      - name: Display and Vulkan (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libvulkan1 > /dev/null
+      - name: Machine
+        run: |
+          uname -a
+          if [ "$RUNNER_OS" = macOS ]; then system_profiler SPDisplaysDataType | head -12; fi
+      - name: Play the scenario
+        run: python3 qa/pc-1034/unix_check.py ${{ matrix.scenario }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pc1034-${{ matrix.os }}-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/pc1034
+          retention-days: 14

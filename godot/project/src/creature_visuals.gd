@@ -1,4 +1,6 @@
 extends RefCounted
+const PcGraphics = preload("res://src/pc/pc_graphics.gd")   # PC: LOD1 kept further (1.0 on the phone)
+const Lang = preload("res://src/i18n/loc.gd")
 
 ## creatures-v2 visual binding (see godot/art/creatures-v2/README.md).
 ##
@@ -24,6 +26,13 @@ const V010 := {"idle": "Idle", "combat_idle": "Idle", "walk": "Walk", "run": "Ru
 const SPECIAL_EVENTS := ["antler_charge", "pounce", "tusk_sweep", "shockwave"]
 ## LOD1 <-> LOD2 hysteresis around the switch distance (fraction of it).
 const LOD_HYSTERESIS := 0.12
+## Species taken out of the game (owner, 2026-11-29: Горный Драгор is gone): a guardian or battle a
+## server published before the change is drawn as the species that took its place; the world map and
+## the city skip a retired species (it has no creatureModels row), so it is never drawn as itself.
+const RETIRED := {"dragor": "kornelom"}
+
+static func shown_species(species: String) -> String:
+	return str(RETIRED.get(species, species))
 
 static var _enabled := -1
 static var _registry := {}
@@ -48,7 +57,7 @@ static func set_enabled(on: bool) -> void:
 
 static func registry() -> Dictionary:
 	if _registry.is_empty() and FileAccess.file_exists(REGISTRY):
-		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(REGISTRY))
+		var parsed: Variant = JSON.parse_string(Lang.localize_json(FileAccess.get_file_as_string(REGISTRY)))
 		if parsed is Dictionary:
 			_registry = parsed
 	return _registry
@@ -141,6 +150,21 @@ static func motion_at(species: String, state: String, t: float) -> Vector2:
 			out.y = v
 	return out
 
+## Length (s) of the species' authored 45° turn clip, 0 when it has none (or no yaw curve for it).
+static func turn_step_s(species: String) -> float:
+	var row := clip_row(species, "turn_left")
+	return float(row.get("length_s", 0.0)) if not (row.get("motion", {}).get("yaw", []) as Array).is_empty() else 0.0
+
+## Controller yaw (rad, left positive) of a turn clip at time t (s): the manifest's per-frame curve.
+static func turn_yaw(species: String, state: String, t: float) -> float:
+	var row := clip_row(species, short_name(species, state))
+	var curve: Array = row.get("motion", {}).get("yaw", [])
+	if curve.is_empty():
+		return 0.0
+	var f := clampf(t * float(row.get("fps", 30.0)), 0.0, float(curve.size() - 1))
+	var i := int(floor(f))
+	return lerpf(float(curve[i]), float(curve[mini(i + 1, curve.size() - 1)]), f - float(i))
+
 ## Native ground speed (m/s at scale 1) of a locomotion clip, for tempo matching.
 static func clip_speed(species: String, state: String) -> float:
 	return float(clip_row(species, short_name(species, state)).get("speed_mps", 0.0))
@@ -159,7 +183,7 @@ static func _material(species: String, level: int, source: Material, group: Stri
 	var src := source as BaseMaterial3D
 	var e := entry(species)
 	var lv: Dictionary = e.get("levels", {}).get(str(level), {}).duplicate()
-	# "groups": per material group overrides of the level (e.g. Dragor's skin creases glow less than plate seams)
+	# "groups": per material group overrides of the level (e.g. one material group glowing less than another)
 	var over = lv.get("groups", {}).get(group, {}) if lv.get("groups") is Dictionary else {}
 	if over is Dictionary:
 		lv.merge(over, true)
@@ -190,7 +214,7 @@ static func install(actor: Node3D, species: String, level: int, actor_scale: flo
 		return
 	var e := entry(species)
 	level = clampi(level, 1, 3)
-	var lod_m := float(e.get("lod_switch_m", 50.0)) * actor_scale
+	var lod_m := float(e.get("lod_switch_m", 50.0)) * actor_scale * PcGraphics.creature_lod_scale
 	var meshes: Array = []
 	var parts: Array = []
 	for part: MeshInstance3D in actor.find_children("*", "MeshInstance3D", true, false):

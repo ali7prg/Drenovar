@@ -1,4 +1,5 @@
 extends Node3D
+const Lang = preload("res://src/i18n/loc.gd")
 
 # Visible work in the city:
 # - tree felling: a lumberjack walks to the tree and swings the axe, chips fly;
@@ -11,6 +12,7 @@ extends Node3D
 # leg nodes are rotated), so no new animation assets are needed.
 
 const BuildReveal = preload("res://src/build_reveal.gd")
+const OwnerTrees = preload("res://src/trees/owner_trees.gd")
 
 var stage: Node3D
 var data: Dictionary
@@ -692,7 +694,7 @@ func observe_city(city: Dictionary, plots: Dictionary) -> void:
 			var before: int = known_levels.get(building.id, 0)
 			var worked: bool = seen_work.has(str(building.id)) or seen_work.has(str(building.plotId))
 			if before != int(building.level) and plots.has(building.plotId) and worked:
-				celebrate(plots[building.plotId], "Построено!" if before == 0 else "Уровень %d" % int(building.level))
+				celebrate(plots[building.plotId], Lang.t("Построено!") if before == 0 else Lang.t("Уровень %d") % int(building.level))
 	known_felled = felled
 	known_levels = levels
 	primed = true
@@ -707,32 +709,66 @@ func topple_tree(id: String) -> void:
 	var trunk: Vector3 = stage.array_point(tree.p)
 	if not stage.camera.is_position_in_frustum(trunk + Vector3.UP * 2.0):
 		return
-	var model: String = "tree" + str(int(tree.variant))
-	if not data.models.has(model):
+	# Build 1035: the owner's model of the same species and size as the tree that stood there.
+	var look := falling_look(tree)
+	if look.is_empty():
 		return
+	# Build 1035: the tree falls sideways across the screen (along the camera's right axis, so the fall reads
+	# from the fixed city camera), to the side away from the woodcutter; accelerating like a real fall, a small
+	# bounce and dust on impact, it lies a moment, then sinks into the ground. No shrinking in the air.
+	var height := float(look[1])
+	var right: Vector3 = stage.camera.global_transform.basis.x
+	right.y = 0.0
+	right = right.normalized() if right.length_squared() > 0.01 else Vector3.RIGHT
+	var side := 1.0 if (hash(id) & 1) == 0 else -1.0
+	if lumber_tree == id:
+		var toward := (lumber_at - trunk).dot(right)
+		if absf(toward) > 0.15:
+			side = -signf(toward)
+	var away: Vector3 = right * side
 	var pivot := Node3D.new()
 	add_child(pivot)
 	pivot.position = trunk
-	var away: Vector3 = trunk - (lumber_at if lumber_tree == id else stage.camera.global_position)
-	away.y = 0.0
-	away = away.normalized() if away.length_squared() > 0.01 else Vector3.RIGHT
 	pivot.rotation.y = atan2(away.x, away.z)
-	var copy: Node3D = stage.add_model(pivot, data.models[model].path,
-		Transform3D(Basis(Vector3.UP, float(tree.angle) - pivot.rotation.y).scaled(Vector3.ONE * float(tree.scale)), Vector3.ZERO))
+	var copy: MeshInstance3D = OwnerTrees.falling_copy(look)
+	copy.transform = Transform3D(Basis(Vector3.UP, float(tree.angle) - pivot.rotation.y).scaled(Vector3.ONE * height), Vector3.DOWN * 0.05)
+	pivot.add_child(copy)
 	copy.name = "Falling"
+	pivot.set_meta("fall_direction", away)
 	var fall := create_tween()
 	if wait > 0.0:
 		fall.tween_interval(minf(wait, 30.0))
 	# The recording creaks, then crashes about 1.3 s in: as the trunk lands.
 	fall.tween_callback(func(): Sound.sfx("city/tree_fall", trunk))
-	fall.tween_property(pivot, "rotation:x", deg_to_rad(86.0), 1.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	var reward := "+%d дерева" % int(tree.get("wood", 0))
+	fall.tween_property(pivot, "rotation:x", deg_to_rad(FALL_ANGLE), FALL_SECONDS).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	var reward := Lang.t("+%d дерева") % int(tree.get("wood", 0))
 	fall.tween_callback(func():
-		dust.global_position = trunk + away * 4.0 + Vector3.UP * 0.4
-		dust.restart()
+		if dust != null:
+			dust.global_position = trunk + away * (height * 0.55) + Vector3.UP * 0.4
+			dust.restart()
 		float_text(trunk + Vector3.UP * 4.0, reward, Color("#ffd28a")))
-	fall.tween_property(pivot, "scale", Vector3.ONE * 0.01, 0.7).set_delay(0.5)
+	# the bounce: the crown springs back a little and drops again
+	fall.tween_property(pivot, "rotation:x", deg_to_rad(FALL_ANGLE - 7.0), 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	fall.tween_property(pivot, "rotation:x", deg_to_rad(FALL_ANGLE + 1.5), 0.17).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	fall.tween_interval(LIE_SECONDS)
+	fall.tween_property(pivot, "position:y", trunk.y - height * 0.5, 1.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	fall.tween_callback(pivot.queue_free)
+
+const FALL_ANGLE := 87.0
+const FALL_SECONDS := 1.4
+const LIE_SECONDS := 1.2
+
+## [owner species, height m, material] of a resource tree as it stands now: the forest layer's look and
+## painted material when the layer draws the trees, else the 1021 forest's (OwnerTrees.resource_look).
+func falling_look(tree: Dictionary) -> Array:
+	if not OwnerTrees.available():
+		return []
+	var world: Variant = stage.get("forest_world")
+	if world != null and is_instance_valid(world) and world.has_method("owner_tree_look"):
+		var look: Array = world.owner_tree_look(String(tree.id))
+		if not look.is_empty():
+			return look
+	return OwnerTrees.resource_look(tree)
 
 func celebrate(at: Vector3, text: String) -> void:
 	if not stage.camera.is_position_in_frustum(at + Vector3.UP * 3.0):

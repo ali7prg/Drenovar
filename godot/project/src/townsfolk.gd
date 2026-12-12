@@ -284,6 +284,17 @@ func setup(owner_stage: Node3D) -> void:
 
 # ------------------------------------------------------------------ ground
 
+## The ground under the town was levelled anew (building pads, landscape.gd make_pads and
+## apply_pads_to_ground): every height read from it is read again. The heights were kept for the
+## life of the town, so after the town grew (Town Hall III to V) the walkers' feet floated up to
+## 0.19 m over the drawn ground, or sank into it (QA 1032-pc3).
+func ground_changed() -> void:
+	heights.fill(NAN)
+	terrain_tiles.clear()
+	terrain_last = 0
+	for p in people:
+		p.ground_at = Vector2.INF
+
 func grid_height(ix: int, iz: int) -> float:
 	var i := (iz + 64) * 129 + ix + 64
 	var h := heights[i]
@@ -3252,7 +3263,11 @@ func present(t: float) -> void:
 	var started := Time.get_ticks_usec()
 	if stage == null or stage.town_rebuilds == 0:
 		return
-	if layout_changed():
+	# PC: a new street layout may still be on its worker thread (landscape.gd plan_town_later): the
+	# people plan on the streets that are about to be drawn, not on the old ones (QA 1032-pc3: the
+	# Town Hall V plan was made on the Town Hall III streets and walked through 865 samples of the
+	# new buildings). Until it lands the current people keep their walks.
+	if layout_changed() and str(stage.get("town_plan_task_key")).is_empty():
 		rebuild()
 	var dt := clampf(t - last_time, 0.0, 0.25) if last_time >= 0.0 else 0.0
 	var jumped := last_time < 0.0 or absf(t - last_time) > 1.0

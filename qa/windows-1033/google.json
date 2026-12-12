@@ -1,0 +1,10 @@
+{
+  "note": "A real Google sign-in in the delivered 1033 pc4 DRENOVAR.exe against the production server; the Google account is chosen by the owner on a phone; it is linked beforehand to the QA test profile below (never the owner's profile).",
+  "archive": {
+    "url": "https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1033-pc4/DRENOVAR-Windows-x64.zip",
+    "sha256": "c96a52ec13ae7b8016bcec123696276dc41defd75a79a09176173e82b65265ba"
+  },
+  "server": "https://drenovar-game.ali069587.workers.dev",
+  "expected_player": "4124f5e7-3a9d-4bab-9185-7eae617372ae",
+  "wait_minutes": 200
+}

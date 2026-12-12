@@ -104,6 +104,13 @@ func town(hall: int) -> void:
 		add_building("SUP-01", "v1-9", 2)
 	await stage.present_city(game.state)
 	await frames(3)
+	# PC (DRENOVAR_PC=1, the desktop builds): a new street layout is laid out on a worker thread and
+	# the city is presented again when it lands; the walkers plan on that layout.
+	var street_wait := 0
+	while not str(stage.get("town_plan_task_key")).is_empty() and street_wait < 1800:
+		street_wait += 1
+		await process_frame
+	await frames(3)
 	# The game's frame loop (stage.present_workers) starts the plan; main.gd's loop is off here.
 	tf.present(Time.get_unix_time_from_system())
 	# The townsfolk plan in the background (a few ms per frame).
@@ -588,7 +595,8 @@ func scenario(hall: int, expected: int) -> void:
 	print("%s: %d sharp turns (> 0.5 rad in one frame) in %d walking frames" % [label, sharp_turns, walk_frames])
 	check(sharp_turns * 500 <= walk_frames, "%s: %d sharp turns of the walked line in %d walking frames" % [label, sharp_turns, walk_frames])
 	check(stride_samples > 100 and stride_fail == 0, "%s: ground speed differs from the stride by %.1f %% (%d of %d)" % [label, stride_worst * 100.0, stride_fail, stride_samples])
-	check(worst_close <= MOMENT, "%s: two people closer than 0.6 m for %.2f s" % [label, worst_close])
+	# Counted in whole frames: 45 frames of 1/30 s summed as floats come to a hair over 1.5 s.
+	check(worst_close <= MOMENT + DT * 0.5, "%s: two people closer than 0.6 m for %.2f s" % [label, worst_close])
 	print("%s: %d turns back (> 120 deg between 0.15 m steps), %d twice within 2 m / 3 s; standing: %d frames moved (worst %.4f m)" % [label, reversals, jitter, drift, drift_worst])
 	check(jitter == 0, "%s: %d times someone turned back twice within 2 m and 3 s (stepping on the spot)" % [label, jitter])
 	check(drift == 0, "%s: %d frames someone standing at a stop moved (up to %.4f m)" % [label, drift, drift_worst])

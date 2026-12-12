@@ -1,6 +1,6 @@
 extends SceneTree
 
-# creatures-v2 (velkor, tenerys, kamneklyk, dragor) in the real client code:
+# creatures-v2 (velkor, tenerys, kamneklyk, kornelom) in the real client code:
 # - the existing species ids map to the new runtime GLBs (registry), rollback flag restores the old ones;
 # - each GLB carries exactly its authored clips (12/12/14/14), no alias copies;
 # - the eight old states Idle/Walk/Run/Alert/Attack/Hit/Death/Roar and the server's special event of each
@@ -8,15 +8,17 @@ extends SceneTree
 # - combat v0.1.0 drives the authored clips (no animation library added) with manifest contact timing;
 # - two instances of one species play different clips independently; levels share textures, differ in
 #   material parameters and overlays; level materials are shared between instances of the same level;
-#   per-group level overrides (Dragor III skin vs plate seams) reach the right meshes;
+#   per-group level overrides (registry "groups") reach the right meshes;
 # - 20 spawn/despawn cycles do not accumulate nodes or resources; the death clip ends above the ground.
 # Run: godot --headless --path godot/project -s qa_creatures_v2.gd
 
 const CreatureVisuals = preload("res://src/creature_visuals.gd")
 const CombatV010 = preload("res://combat_v010/runtime/combat_v010_presenter.gd")
-const EXPECTED := {"velkor": 12, "kamneklyk": 12, "tenerys": 14, "dragor": 14}
-const BONES := {"velkor": [40, 56], "kamneklyk": [36, 48], "tenerys": [44, 60], "dragor": [48, 64]}
-const SPECIAL := {"velkor": "antler_charge", "tenerys": "pounce", "kamneklyk": "tusk_sweep", "dragor": "shockwave"}
+const EXPECTED := {"velkor": 12, "kamneklyk": 12, "tenerys": 14, "kornelom": 11}
+const BONES := {"velkor": [40, 56], "kamneklyk": [36, 48], "tenerys": [44, 60], "kornelom": [30, 40]}
+const SPECIAL := {"velkor": "antler_charge", "tenerys": "pounce", "kamneklyk": "tusk_sweep", "kornelom": "shockwave"}
+# sockets authored per species (the oak has hands and two attack centres instead of four feet and a tail)
+const SOCKETS_MIN := {"kornelom": 7}
 
 var checks := 0
 var failures := 0
@@ -43,7 +45,9 @@ func run() -> void:
 		if not CreatureVisuals.active(species):
 			continue
 		var path := CreatureVisuals.model_path(species, 1, legacy)
-		check(path != legacy and path.ends_with(species + "_runtime.gltf"), species + ": new versioned asset path " + path)
+		# a species added after 0.5.9 (kornelom) has no older model: its game.json entry is the runtime asset
+		var newcomer := legacy == str(CreatureVisuals.entry(species).get("model", ""))
+		check((newcomer or path != legacy) and path.ends_with(species + "_runtime.gltf"), species + ": new versioned asset path " + path)
 		# rollback: the old visual reference stays valid and is used when the flag is off
 		CreatureVisuals.set_enabled(false)
 		check(CreatureVisuals.model_path(species, 2, game_json.creatureModels[species][1]) == game_json.creatureModels[species][1], species + ": rollback returns the old asset")
@@ -85,7 +89,7 @@ func run() -> void:
 		check(skel.get_bone_count() >= BONES[species][0] and skel.get_bone_count() <= BONES[species][1], "%s: %d bones within %s" % [species, skel.get_bone_count(), BONES[species]])
 		var sockets := a.find_children("socket_*", "", true, false)
 		row.sockets = sockets.size()
-		check(sockets.size() >= 9, "%s: sockets present (%d)" % [species, sockets.size()])
+		check(sockets.size() >= int(SOCKETS_MIN.get(species, 9)), "%s: sockets present (%d)" % [species, sockets.size()])
 		# levels: overlays and materials
 		var mats_a := {}
 		var mats_b := {}
@@ -106,7 +110,9 @@ func run() -> void:
 				check(not part.visible, "%s: level I hides overlay %s" % [species, part.name])
 			mats_a[String(part.name)] = part.get_surface_override_material(0)
 			check(part.get_surface_override_material(0) is ShaderMaterial, "%s: %s uses the creature shader" % [species, part.name])
-		if species != "dragor":
+		# fur-card meshes belong to the procedurally built species; the owner's 3D models (registry
+		# "source": "tripo") carry their fur in the model itself
+		if str(CreatureVisuals.entry(species).get("source", "")) != "tripo":
 			check(fur >= 2, "%s: fur cards at LOD1 and LOD2 (%d)" % [species, fur])
 		row.fur_card_meshes = fur
 		for part: MeshInstance3D in b.find_children("*", "MeshInstance3D", true, false):
@@ -121,7 +127,7 @@ func run() -> void:
 		var ma: ShaderMaterial = mats_a[any_name]
 		var mb: ShaderMaterial = mats_b[any_name]
 		check(ma.get_shader_parameter("albedo_tex") == mb.get_shader_parameter("albedo_tex"), species + ": levels share the same textures")
-		# per-group level overrides (registry "groups"), e.g. Dragor III: skin creases glow less than plate seams
+		# per-group level overrides (registry "groups"): a group's level III glow can differ from the others
 		var lv3: Dictionary = CreatureVisuals.entry(species).get("levels", {}).get("3", {})
 		var labels: Dictionary = CreatureVisuals.entry(species).get("groups", {})
 		var overridden := 0

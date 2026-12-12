@@ -3,7 +3,7 @@ extends RefCounted
 ##   res://assets/forest_rescue/forest/forest_kit.json  (if present: explicit species → files)
 ##   res://assets/forest_rescue/forest/<asset_id>*.glb   (fallback discovery by file name)
 ## Inside a GLB, meshes named *_LOD0/_LOD1/_LOD2 (optionally *_v1.._v3_*) give variants/LODs.
-## Wind vertex colours (COLOR_0): R branch sway, G leaf flutter, B phase, A ambient occlusion.
+## Vertex colours (COLOR_0): A = ambient occlusion (R/G/B were wind channels; build 1035: nothing sways).
 ## Kit v2: every surface gets the painted-light material (forest_painted.gdshaderinc) with k from
 ## <asset>.meta.json paintedLightMix (lf_foliage_vol 0.5); meshes keep their authored real-metre
 ## size (meta heightM/footprintM) — the world layer scales instances, it never normalises.
@@ -46,7 +46,6 @@ var data: Dictionary                    # game.json (for legacy stand-ins)
 var scenery_material: Material          # landscape material for legacy city details
 var missing: Dictionary = {}            # asset id -> reason
 var loaded: Dictionary = {}             # asset id -> source path
-var wind_enabled := true
 static var materials: Array = []         # every painted kit ShaderMaterial (forest instances)
 static var fog_receivers: Array = []     # every painted ShaderMaterial (fog-aware mist fade/silhouettes)
 static var light_dir := Vector3(0.45, 0.74, 0.5)   # direction TO the sun (set by ForestWorld)
@@ -405,7 +404,7 @@ func _wind_mesh(mesh: Mesh, transform: Transform3D, k := DEFAULT_LIGHT_MIX) -> M
 				arrays[Mesh.ARRAY_NORMAL] = normals
 		copy.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		var original := source.surface_get_material(s)
-		copy.surface_set_material(s, painted_material(original, arrays[Mesh.ARRAY_COLOR] != null, k, wind_enabled))
+		copy.surface_set_material(s, painted_material(original, arrays[Mesh.ARRAY_COLOR] != null, k))
 	return copy
 
 
@@ -414,11 +413,12 @@ static var _painted: Dictionary = {}     # (material id, flags) -> shared Shader
 
 ## Painted-light override for a GLB material (kit trees/understory and landmarks share it).
 ## k: meta paintedLightMix; lf_foliage_vol surfaces use 0.5. Cached per source material.
-static func painted_material(original: Material, has_colors: bool, k: float, wind := true, fade := true) -> Material:
+## _no_wind: kept for the callers' argument order only — build 1035 removed every wind / sway.
+static func painted_material(original: Material, has_colors: bool, k: float, _no_wind := false, fade := true) -> Material:
 	if not original is BaseMaterial3D:
 		return original
 	var base := original as BaseMaterial3D
-	var key := "%d:%s:%s:%.3f:%s:%s" % [base.get_instance_id(), has_colors, base.resource_name, k, wind, fade]
+	var key := "%d:%s:%s:%.3f:%s" % [base.get_instance_id(), has_colors, base.resource_name, k, fade]
 	if _painted.has(key) and is_instance_valid(_painted[key]):
 		return _painted[key]
 	var name := String(base.resource_name).to_lower()
@@ -440,7 +440,6 @@ static func painted_material(original: Material, has_colors: bool, k: float, win
 	material.set_shader_parameter("light_dir_world", (crown_light_dir if crown else light_dir).normalized())
 	material.set_shader_parameter("wrap_light", crown)       # pass 4: lit top-left without black backs
 	material.set_shader_parameter("use_ao", has_colors)
-	material.set_shader_parameter("vertex_wind", has_colors and wind)
 	material.set_shader_parameter("grade_regions", is_forest_material(name))
 	if fade:
 		materials.append(material)
@@ -452,8 +451,10 @@ static func painted_material(original: Material, has_colors: bool, k: float, win
 ## Pass 2: the art/01 region colour grade applies to the forest's own materials only (kit
 ## vegetation, rocks, logs, landmark / arena / camp materials) — never actors, cages, mechanisms,
 ## artifacts or anything of the city.
+## Build 1035: + the owner's trees ("owner_tree_*"), graded like their impostors (forest_impostor.gdshader grades
+## every card), so a tree does not change colour between its 3D LOD, its impostor and its falling copy.
 const FOREST_MATERIAL_PREFIXES := ["lf_bark", "lf_foliage", "lf_rock", "lf_env_", "lm_", "lf_arena", "m_lf_arena",
-	"lf_proc_", "lf_props_supplies", "lf_boss_arena"]
+	"lf_proc_", "lf_props_supplies", "lf_boss_arena", "owner_tree"]
 
 
 ## Registers a ShaderMaterial copied from a painted material (per-species colour, limestone / wet looks)

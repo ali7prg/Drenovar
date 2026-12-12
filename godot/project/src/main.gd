@@ -1,4 +1,5 @@
 extends Node
+const Lang = preload("res://src/i18n/loc.gd")
 
 const V6Panels = preload("res://src/v6_panels.gd")
 # Rows of the chronicle (stage 4a): compiled after launch with the V6 windows (warm_views).
@@ -6,6 +7,7 @@ const REPORT_ROW := "res://src/report_row.gd"
 var v6_panels = V6Panels.new(self)
 
 const Landscape = preload("res://src/landscape.gd")
+const OwnerTrees = preload("res://src/trees/owner_trees.gd")  # build 1035: forest-yard rule (clearings)
 const Minimap = preload("res://src/minimap.gd")
 const LaunchScreen = preload("res://src/launch_screen.gd")
 const TouchScroll = preload("res://src/touch_scroll.gd")
@@ -32,16 +34,25 @@ const TITLE_FONT = preload("res://assets/ui/NotoSerif-Regular.ttf")
 const ForestFlags = preload("res://src/forest_rescue/world/forest_flags.gd")
 const ForestProgress = preload("res://src/forest_progress.gd")
 const SafeArea = preload("res://src/safe_area.gd")
+# PC builds (Windows, macOS, Linux): window, keyboard/mouse camera, graphics profile (src/pc/).
+const PcProfile = preload("res://src/pc/pc_profile.gd")
+const PcAutoplay = preload("res://src/pc/pc_autoplay.gd")
+const AccountFlow = preload("res://src/pc/account_flow.gd")
 # DRENOVAR-V6-ROSTER-5: spearman, swordsman, longbowman, crossbowman, knight (ENG-05/07/08/09/10 retired).
 const RECRUIT_ORDER := ["ENG-01", "ENG-02", "ENG-03", "ENG-04", "ENG-06"]
 const RECRUIT_FACILITIES := {"MIL-01":"Казармы пехоты", "MIL-02":"Стрельбище", "MIL-03":"Конюшня"}
-const RESOURCE_NAMES := {"food":"Еда","wood":"Дерево","stone":"Камень","iron":"Железо","coins":"Монеты"}
+var RESOURCE_NAMES := {"food":Lang.t("Еда"),"wood":Lang.t("Дерево"),"stone":Lang.t("Камень"),"iron":Lang.t("Железо"),"coins":Lang.t("Монеты")}
 ## The highest building level the game offers for now (owner, stage 3): the level scenes above V
 ## are not made yet, so nothing in the client takes a building past it: the V6 building window
 ## and its quote, the action ring, the construction strip, the commands and the legacy flows
 ## all read this one constant. Raise it when the level-VI models ship.
 const MAX_OPEN_BUILDING_LEVEL := 5
-const SOON_LINE := "Новые уровни зданий скоро появятся"
+## The world map opens with a finished Town Hall III, like the Forest of the Lost (QA 1032-pc3:
+## the Map medallion took a Town Hall I or II settlement to the world). Every way a player has
+## into it (the HUD medallion, the menu tile, a march to follow) goes through open_world_map(),
+## which checks it; show_scene() itself stays the plain scene switch (tools and QA).
+const WORLD_MAP_HALL := 3
+var SOON_LINE := Lang.t("Новые уровни зданий скоро появятся")
 const SCENE_REUSE_SECONDS := 40.0
 const SCENE_REUSE_HARD_LIMIT := 60.0
 # With VRAM-compressed textures both scenes fit together, so the inactive one is
@@ -218,6 +229,17 @@ var next_minimap_draw := 0
 var forest_game: Node # FOREST_RESCUE hook (null until the server offers the adventure)
 ## Story chapters for Town Hall I–V: quest flag, journal, the intro and the chapter II talk (build 1025).
 var story_flow: Node = preload("res://src/story/story_flow.gd").new()
+## PC (1034): minimise and exit in the top right corner (src/pc/window_controls.gd).
+const WindowControls = preload("res://src/pc/window_controls.gd")
+var window_controls: Node
+# PC builds (1033): the accounts of this computer (src/pc/account_flow.gd); null on the phone and offline QA.
+var account_flow: Node = null
+# A window that must be answered (the account choice): Esc and the close button do not dismiss it.
+var modal_required := false
+# The ChatGPT restore of a 1032 base from the sign-in window: the fresh device key import-old binds.
+var chatgpt_restore_session := ""
+# Bumped by every profile switch: an answer sent for an earlier profile is dropped (send_request).
+var profile_generation := 0
 var forest_game_loading := false
 var forest_load_started_msec := -1
 var forest_progress: Control   # 1023: «Лес потерянных · готовим лес» while the layers load
@@ -237,9 +259,9 @@ var diagnostics := SessionDiagnostics.new()
 # Combat diagnostics overlay and event log (off unless switched on in the
 # smoothness panel or with --combat-diagnostics); see src/combat_diagnostics.gd.
 var combat_diagnostics: CanvasLayer = null
-const OFFLINE_NOTICE := "Нет связи · повторяем"
-const SERVER_NOTICE := "Сервер не отвечает · повторяем"
-const LINK_HINT_TEXT := "Связь…"
+var OFFLINE_NOTICE := Lang.t("Нет связи · повторяем")
+var SERVER_NOTICE := Lang.t("Сервер не отвечает · повторяем")
+var LINK_HINT_TEXT := Lang.t("Связь…")
 var offline_notice_shown := false
 # 1022 network rules (drenovar-server v6/docs/STATUS-1022-SERVER.md §10–11): transient failures
 # are repeated silently with the same Idempotency-Key.
@@ -308,9 +330,34 @@ var drag_samples: Array = []
 var retry_keys: Dictionary = {}
 var fling_velocity := Vector2.ZERO
 var fling_point := Vector2.ZERO
+# PC builds only (PcProfile.wanted()): null on the phone.
+var pc_profile: Node = null
+# PC: when the keyboard, the wheel or the right/middle button last moved the camera (msec).
+var pc_camera_input_msec := -100000
+
+# PC acceptance runs (--autoplay): main-thread milliseconds of the named steps of the last frame,
+# read by the autopilot's hitch log (src/pc/pc_autoplay.gd); empty and unused otherwise.
+var probe_frame: Dictionary = {}
+var probe_last_frame: Dictionary = {}
+var probing := not PcAutoplay.requested().is_empty()
+
+func probe_add(label: String, started_usec: int) -> void:
+	if probing:
+		probe_frame[label] = float(probe_frame.get(label, 0.0)) + (Time.get_ticks_usec() - started_usec) / 1000.0
+
+## The player is moving the camera right now (a finger, a drag, or on a PC the keys or the
+## wheel within the last 0.25 s): scripted camera moves (the forest intro) yield to it.
+func user_moved_camera() -> bool:
+	return not fingers.is_empty() or dragging or Time.get_ticks_msec() - pc_camera_input_msec < 250
 
 func _ready() -> void:
 	last_ok_msec = Time.get_ticks_msec()
+	if PcProfile.wanted():
+		pc_profile = PcProfile.new(self)
+		add_child(pc_profile)
+	# Acceptance runs of the PC builds only (--autoplay=<route>, src/pc/pc_autoplay.gd).
+	if not PcAutoplay.requested().is_empty():
+		add_child(PcAutoplay.new(self, PcAutoplay.requested()))
 	Input.use_accumulated_input = false
 	frame_samples.resize(240)
 	motion_samples.resize(120)
@@ -338,6 +385,10 @@ func _ready() -> void:
 			diagnostics.path = arg.trim_prefix("--diagnostics=")
 	if hosted_override:
 		loopback = false
+	# PC builds (1033): the first launch, the guest, the sign-in methods and the saved profiles.
+	if pc_profile != null and not loopback and not smoke:
+		account_flow = AccountFlow.new(self)
+		add_child(account_flow)
 	diagnostics.start(str(ProjectSettings.get_setting("application/config/version")), Time.get_unix_time_from_system())
 	if "--combat-diagnostics" in OS.get_cmdline_user_args() or CombatDiagnostics.stored_enabled():
 		set_combat_diagnostics(true, false)
@@ -352,7 +403,7 @@ func _ready() -> void:
 	# Give the branded screen a frame before parsing game data and loading meshes.
 	await get_tree().process_frame
 	await get_tree().process_frame
-	data = JSON.parse_string(FileAccess.get_file_as_string("res://assets/game.json"))
+	data = JSON.parse_string(Lang.localize_json(FileAccess.get_file_as_string("res://assets/game.json")))
 	# Generated from the versioned V6 art recipes before export. Original I–V
 	# entries stay untouched; VI–XI have their own full-size scenes.
 	var v6_art: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://assets/city/architecture-v6/manifest.json"))
@@ -363,7 +414,7 @@ func _ready() -> void:
 			data.levelModels[type].merge(v6_art.levels[type], false)
 		for unit_id: String in v6_art.get("units", {}):
 			data.unitModels[unit_id] = {"field":v6_art.units[unit_id].path, "drill":""}
-			data.englishRoster.append({"id":unit_id,"name":"Таран","unit_class":"Осадная машина","training_building":"SIEGE","power":0})
+			data.englishRoster.append({"id":unit_id,"name":Lang.t("Таран"),"unit_class":Lang.t("Осадная машина"),"training_building":"SIEGE","power":0})
 	state = data.demo
 	add_child(hud)
 	build_ui()
@@ -378,7 +429,12 @@ func _ready() -> void:
 	if loopback:
 		await sync_account(true)
 	else:
-		session = SessionStore.read_session()
+		if account_flow != null:
+			# The profiles of this computer (DPAPI on Windows; a 1032 install brings its key along).
+			await account_flow.load_vault()
+			session = account_flow.vault.active()
+		else:
+			session = SessionStore.read_session()
 		resume_pending_main_login()
 		if not session.is_empty() and not SessionStore.is_device(session) and LIVE_SERVER != OLD_SERVER_URL and endpoint == LIVE_SERVER:
 			# A login of the old server: never sent to this one; offered for the transfer.
@@ -390,7 +446,11 @@ func _ready() -> void:
 			show_cached_state(SessionStore.read_state(session, endpoint))
 			if login_proof.is_empty():
 				restore_account()
-	launch.show_step("Готовим поселение…", 52 if restore_running else 72)
+		elif account_flow != null:
+			# First launch: the intro and the choice stand on a local fresh settlement (nothing is
+			# asked of the server until «Continue on this account»).
+			show_cached_state(account_flow.first_launch_state())
+	launch.show_step(Lang.t("Готовим поселение…"), 52 if restore_running else 72)
 	var launch_started := Time.get_ticks_msec()
 	# Under the launch screen the city is built in large slices (Landscape.launching).
 	Landscape.launching = true
@@ -400,11 +460,11 @@ func _ready() -> void:
 	if restore_running and not showing_cached_state:
 		# First launch after an update (no local copy yet): wait a little for the
 		# server so the player lands in their own city, not in the demo one.
-		launch.show_step("Загружаем ваше поселение…", 86)
+		launch.show_step(Lang.t("Загружаем ваше поселение…"), 86)
 		var deadline := Time.get_ticks_msec() + 6000
 		while restore_running and Time.get_ticks_msec() < deadline:
 			await get_tree().process_frame
-	if endpoint == LIVE_SERVER and (not v6_panels.enabled() or not login_proof.is_empty()) and not smoke:
+	if (endpoint == LIVE_SERVER or account_flow != null) and (not v6_panels.enabled() or not login_proof.is_empty() or account_flow != null) and not smoke:
 		# «Аккаунт» opens after the launch (below) and is a lazy view (premium UI stage 4b):
 		# its script compiles on a worker while the first frames are drawn.
 		v6_panels.request_view("menu_view")
@@ -414,14 +474,24 @@ func _ready() -> void:
 	launch.finish()
 	launch_done = true
 	apply_frame_pacing()
+	var probe_t := Time.get_ticks_usec()
 	warm_panel_textures()
+	probe_add("warm_panel_textures", probe_t)
+	probe_t = Time.get_ticks_usec()
 	# Unit portraits (cards, queues, army) decode on worker threads now, not on first use.
 	UnitStage.warm_portraits(data.get("unitModels", {}).keys() + ["SIEGE-RAM-01"])
+	probe_add("warm_portraits", probe_t)
+	probe_t = Time.get_ticks_usec()
 	warm_windows()
+	probe_add("warm_windows", probe_t)
+	probe_t = Time.get_ticks_usec()
 	maybe_start_forest_game() # FOREST_RESCUE hook: only after the city is interactive
+	probe_add("start_forest_game", probe_t)
 	if restoring_session and not showing_cached_state:
-		message.text = "Подключаемся к поселению…"
-	if endpoint == LIVE_SERVER and (not v6_panels.enabled() or not login_proof.is_empty()) and not smoke:
+		message.text = Lang.t("Подключаемся к поселению…")
+	if account_flow != null:
+		account_flow.after_launch()
+	elif endpoint == LIVE_SERVER and (not v6_panels.enabled() or not login_proof.is_empty()) and not smoke:
 		show_account()
 	if smoke:
 		await run_smoke()
@@ -437,7 +507,7 @@ const FIRST_FRAMES_MS := 4000
 func settle_first_frames(launch) -> Vector2:
 	if DisplayServer.get_name() == "headless" or not is_instance_valid(launch):
 		return Vector2.ZERO
-	launch.show_step("Рисуем поселение…", 92)
+	launch.show_step(Lang.t("Рисуем поселение…"), 92)
 	var started := Time.get_ticks_msec()
 	var previous := Time.get_ticks_usec()
 	var frames := 0
@@ -505,7 +575,7 @@ func build_ui() -> void:
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	outer.add_child(bar)
 	setup_resource_icons()
-	profile_button = hud_action(bar, "Профиль", "profile", show_account)
+	profile_button = hud_action(bar, Lang.t("Профиль"), "profile", show_account)
 	profile_button.name = "ProfileButton"
 	add_child(story_flow)
 	story_flow.attach(self, outer)
@@ -527,18 +597,28 @@ func build_ui() -> void:
 	bar.add_child(wallet)
 	for key in RESOURCE_NAMES:
 		add_resource_button(wallet, key)
+	if pc_profile != null:
+		# PC (1034): «–» and «×» in the screen's top right corner (src/pc/window_controls.gd); the
+		# counters keep clear of them.
+		var corner := Control.new()
+		corner.name = "WindowControlsRoom"
+		corner.custom_minimum_size = Vector2(40, 0)
+		corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.add_child(corner)
+		window_controls = WindowControls.new(self)
+		root.add_child(window_controls)
 	# One soft oak ribbon behind the counters (the counters themselves stay plate-less).
 	wallet.draw.connect(draw_wallet_band.bind(wallet))
 	wallet.sort_children.connect(wallet.queue_redraw)
 	var navigation := HBoxContainer.new()
 	navigation.add_theme_constant_override("separation", 5)
 	navigation.alignment = BoxContainer.ALIGNMENT_END
-	nav_buttons.city = hud_action(navigation, "Город", "city", show_scene.bind("city"))
-	nav_buttons.world = hud_action(navigation, "Карта", "world", show_scene.bind("world"))
-	nav_buttons.build = hud_action(navigation, "Строить", "build", show_build_menu)
-	nav_buttons.army = hud_action(navigation, "Армия", "army", show_armies)
-	nav_buttons.reports = hud_action(navigation, "Отчёты", "reports", show_reports)
-	nav_buttons.menu = hud_action(navigation, "Меню", "menu", show_controls_menu)
+	nav_buttons.city = hud_action(navigation, Lang.t("Город"), "city", show_scene.bind("city"))
+	nav_buttons.world = hud_action(navigation, Lang.t("Карта"), "world", open_world_map)
+	nav_buttons.build = hud_action(navigation, Lang.t("Строить"), "build", show_build_menu)
+	nav_buttons.army = hud_action(navigation, Lang.t("Армия"), "army", show_armies)
+	nav_buttons.reports = hud_action(navigation, Lang.t("Отчёты"), "reports", show_reports)
+	nav_buttons.menu = hud_action(navigation, Lang.t("Меню"), "menu", show_controls_menu)
 	var space := Control.new()
 	space.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -610,6 +690,9 @@ func build_ui() -> void:
 	forest_progress = ForestProgress.new()
 	forest_progress.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	root.add_child(forest_progress)
+	if pc_profile != null:
+		# PC: the plate is a panel over the map; a click on it must not open what lies behind it.
+		forest_progress.mouse_filter = Control.MOUSE_FILTER_STOP
 	relocation_pins = Control.new()
 	relocation_pins.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(relocation_pins)
@@ -621,8 +704,8 @@ func build_ui() -> void:
 	relocation_tools.offset_left = -145
 	relocation_tools.offset_top = 66
 	relocation_tools.offset_right = 145
-	button(relocation_tools, "Свободные места", show_relocation_list)
-	button(relocation_tools, "Закрыть ×", close_modal)
+	button(relocation_tools, Lang.t("Свободные места"), show_relocation_list)
+	button(relocation_tools, Lang.t("Закрыть ×"), close_modal)
 	relocation_pins.hide()
 	dimmer = ColorRect.new()
 	dimmer.color = Color("#050c0980")
@@ -779,7 +862,7 @@ func build_ui() -> void:
 	modal.minimum_size_changed.connect(fit_full_modal)
 	modal.resized.connect(fit_full_modal)
 	result_notice = Button.new()
-	result_notice.text = "Бой завершён · Открыть результат"
+	result_notice.text = Lang.t("Бой завершён · Открыть результат")
 	result_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	result_notice.offset_left = -220
 	result_notice.offset_right = 220
@@ -818,7 +901,7 @@ func show_toast_change() -> void:
 		message.self_modulate.a = 0.0
 		return
 	if message.text != message_warn_text:
-		message_tone = "good" if message.text.begins_with("Готово") or message.text.ends_with("скопирован") or message.text.contains("завершен") else "info"
+		message_tone = "good" if message.text.begins_with(Lang.t("Готово")) or message.text.ends_with(Lang.t("скопирован")) or message.text.contains(Lang.t("завершен")) else "info"
 	message.queue_redraw()
 	if reduced_motion:
 		message.self_modulate.a = 1.0
@@ -870,12 +953,83 @@ func set_power_saving(on: bool) -> void:
 func apply_frame_pacing() -> void:
 	if power_saving:
 		Engine.max_fps = POWER_SAVING_MAX_FPS
+	elif pc_profile != null and pc_profile.background_fps() > 0:
+		# PC (1033): the game behind another window or minimised draws only a few frames a second
+		# (it played on at the full refresh rate under Task Manager: the GPU at 100 % for nothing).
+		Engine.max_fps = pc_profile.background_fps()
 	elif OS.has_feature("mobile"):
 		Engine.max_fps = PHONE_MAX_FPS
+	elif pc_profile != null:
+		# PC (1033): never more frames than the screen shows. V-Sync paces the game, but a graphics
+		# driver set to «V-Sync off» (common on laptops) made it draw hundreds of frames a second that
+		# no screen displays: the GPU at 100 %. The cap is the screen's refresh rate (+1, so V-Sync
+		# stays the pacer when it works).
+		Engine.max_fps = pc_profile.refresh_cap()
 	else:
 		Engine.max_fps = 0
 	if is_inside_tree():
-		get_viewport().scaling_3d_scale = POWER_SAVING_3D_SCALE if power_saving else 1.0
+		# (a software rasterizer's light level draws the 3D smaller still: PcGraphics.scale_3d)
+		get_viewport().scaling_3d_scale = minf(POWER_SAVING_3D_SCALE if power_saving else 1.0, PcProfile.PcGraphics.scale_3d())
+
+## PC builds: full screen, the graphics level and the keys, at the top of «Плавность на этом устройстве».
+func add_pc_settings(parent: Container) -> void:
+	var screen := CheckButton.new()
+	screen.name = "FullscreenSwitch"
+	screen.text = Lang.t("Полный экран · F11 или Alt+Enter")
+	screen.button_pressed = get_window().mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
+	screen.focus_mode = Control.FOCUS_NONE
+	screen.custom_minimum_size.y = 52
+	screen.toggled.connect(func(on: bool): pc_profile.set_fullscreen(on))
+	parent.add_child(screen)
+	# 1034: the graphics as a choice of four, «Авто» first (it was one switch, «Высокое» on by default).
+	var caption: Label = UiKit.label(parent, Lang.t("Качество графики"), 18, UiKit.INK, UiKit.LABEL_FONT, false)
+	caption.name = "GraphicsCaption"
+	var choices := HBoxContainer.new()
+	choices.name = "GraphicsChoices"
+	choices.add_theme_constant_override("separation", 8)
+	parent.add_child(choices)
+	var group := ButtonGroup.new()
+	var graphics: Node = pc_profile.graphics
+	for entry: Array in [["auto", Lang.t("Авто")], ["high", Lang.t("Высокое")], ["balanced", Lang.t("Сбалансированное")], ["light", Lang.t("Лёгкое")]]:
+		var option := Button.new()
+		option.name = "GraphicsChoice_" + entry[0]
+		option.text = entry[1]
+		option.toggle_mode = true
+		option.button_group = group
+		option.button_pressed = graphics.choice == entry[0]
+		option.focus_mode = Control.FOCUS_NONE
+		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UiKit.style_button(option, "primary" if graphics.choice == entry[0] else "tertiary", 16)
+		option.custom_minimum_size.y = 50
+		option.pressed.connect(func():
+			graphics.set_choice(entry[0])
+			for other in choices.get_children():
+				UiKit.style_button(other, "primary" if other == option else "tertiary", 16)
+				other.custom_minimum_size.y = 50
+			graphics_note.text = graphics_line())
+		choices.add_child(option)
+	graphics_note = UiKit.label(parent, graphics_line(), 15, UiKit.INK_MUTED)
+	graphics_note.name = "GraphicsNote"
+	for line: Array in PcProfile.control_lines():
+		row(parent, "%s: %s" % [line[0], line[1]])
+
+var graphics_note: Label
+
+## Under the graphics choice: what «Авто» does and the level drawn now.
+func graphics_line() -> String:
+	var graphics: Node = pc_profile.graphics
+	var names := {"high": Lang.t("высокое"), "balanced": Lang.t("сбалансированное"), "light": Lang.t("лёгкое")}
+	var now := str(names.get(graphics.level, graphics.level))
+	if graphics.choice == "auto":
+		var line := Lang.t("Рекомендуется. Игра сама держит плавность: если кадры идут рывками, качество снижается. Сейчас: %s.") % now
+		if graphics.cpu_drawn:
+			line += " " + Lang.t("Видеокарта не используется (%s).") % RenderingServer.get_video_adapter_name()
+		return line
+	if graphics.choice == "high":
+		return Lang.t("Сглаживание 4x, мягкие тени и затенение: для мощной видеокарты. Если игра идёт рывками, выберите «Авто».")
+	if graphics.choice == "light":
+		return Lang.t("Для слабых компьютеров: меньше эффектов, изображение мира чуть мягче.")
+	return Lang.t("Сглаживание 2x и мягкие тени: плавно на большинстве ноутбуков.")
 
 func save_setting(key: String, value: Variant) -> void:
 	var saved := ConfigFile.new()
@@ -971,14 +1125,15 @@ func refresh_hud_badges() -> void:
 		var use: Array = v6_panels.build.builder_use()
 		free = maxi(0, int(use[1]) - int(use[0]))
 	nav_buttons.build.set_badge(str(free) if free > 0 else "", true)
+	refresh_world_lock()
 	var name_text := str(state.get("city", {}).get("name", ""))
 	if name_text.is_empty():
-		name_text = str(state.get("nickname", "Профиль"))
+		name_text = str(state.get("nickname", Lang.t("Профиль")))
 	var line := ""
 	if v6_panels.enabled():
 		var hall: Dictionary = v6_panels.building("B01")
 		if not hall.is_empty():
-			line = "%s %s" % [str(v6_panels.row_for("B01", 1).get("name_ru", "Ратуша")), V6Panels.ROMAN[clampi(int(hall.get("level", 1)), 1, 11) - 1]]
+			line = "%s %s" % [str(v6_panels.row_for("B01", 1).get("name_ru", Lang.t("Ратуша"))), V6Panels.ROMAN[clampi(int(hall.get("level", 1)), 1, 11) - 1]]
 	profile_button.set_profile(name_text, line)
 
 func mark_reports_seen() -> void:
@@ -1072,7 +1227,7 @@ func hall_level() -> int:
 
 func reward_label(resources: Dictionary) -> String:
 	var labels := PackedStringArray()
-	var names := {"food":"еды", "wood":"дерева", "stone":"камня", "iron":"железа", "coins":"монет"}
+	var names := {"food":Lang.t("еды"), "wood":Lang.t("дерева"), "stone":Lang.t("камня"), "iron":Lang.t("железа"), "coins":Lang.t("монет")}
 	for resource in resources:
 		if int(resources[resource]) > 0:
 			labels.append("+%s %s" % [format_balance(int(resources[resource])), names.get(resource, resource)])
@@ -1083,7 +1238,7 @@ func cost_label(cost: Dictionary) -> String:
 	for resource in cost:
 		if int(cost[resource]) > 0:
 			items.append("%s %d" % [RESOURCE_NAMES[resource], int(cost[resource])])
-	return " · ".join(items) if not items.is_empty() else "Без затрат"
+	return " · ".join(items) if not items.is_empty() else Lang.t("Без затрат")
 
 func can_afford(cost: Dictionary) -> bool:
 	for resource in cost:
@@ -1141,7 +1296,7 @@ func builder_ready() -> bool:
 	return free_workers() > 0
 
 func workers_busy_text() -> String:
-	return "Все рабочие заняты" if worker_total() > 1 else "Строитель занят"
+	return Lang.t("Все рабочие заняты") if worker_total() > 1 else Lang.t("Строитель занят")
 
 # The order running (or sent) on one building, else {}.
 func building_order(building_id: String) -> Dictionary:
@@ -1169,9 +1324,9 @@ func next_worker_free_at() -> float:
 # A line under a refused action: who is busy and, with one worker, how the second comes.
 func add_workers_note(parent: Container) -> void:
 	if v6_panels.enabled():
-		row(parent, "Строители заняты. Откройте очереди, чтобы проверить оставшееся время или отменить работу.")
+		row(parent, Lang.t("Строители заняты. Откройте очереди, чтобы проверить оставшееся время или отменить работу."))
 		if int(state.workers) < 2:
-			row(parent, "Второй бесплатный строитель открывается с IV уровня ратуши.")
+			row(parent, Lang.t("Второй бесплатный строитель открывается с IV уровня ратуши."))
 		return
 	var ends := next_worker_free_at()
 	if ends < INF and ends > timer_now():
@@ -1179,11 +1334,11 @@ func add_workers_note(parent: Container) -> void:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.add_theme_color_override("font_color", UiKit.WARN)
 		parent.add_child(label)
-		bind_countdown(label, workers_busy_text() + " · свободен через", ends)
+		bind_countdown(label, workers_busy_text() + Lang.t(" · свободен через"), ends)
 	else:
 		row(parent, workers_busy_text() + ".")
 	if worker_total() < 2 and int(state.get("workers", 0)) > 0:
-		row(parent, "Второй рабочий появится с «Жилым домом» %d уровня." % WORKERS_HOUSING_LEVEL)
+		row(parent, Lang.t("Второй рабочий появится с «Жилым домом» %d уровня.") % WORKERS_HOUSING_LEVEL)
 
 func show_city_actions() -> void:
 	if is_v6_server():
@@ -1191,63 +1346,63 @@ func show_city_actions() -> void:
 			return
 		v6_panels.menu_view.city_actions()
 		return
-	open_modal("Поселение")
-	button(modal_body, "Строить", show_build_menu)
-	button(modal_body, "Ресурсы и доход", show_economy)
-	button(modal_body, "Найти существо", show_city_hunt)
+	open_modal(Lang.t("Поселение"))
+	button(modal_body, Lang.t("Строить"), show_build_menu)
+	button(modal_body, Lang.t("Ресурсы и доход"), show_economy)
+	button(modal_body, Lang.t("Найти существо"), show_city_hunt)
 	if not stage.parade_slots.is_empty():
-		button(modal_body, "Парадный строй", focus_parade)
-	row(modal_body, "Предел производства на ресурс · %d" % capacity())
+		button(modal_body, Lang.t("Парадный строй"), focus_parade)
+	row(modal_body, Lang.t("Предел производства на ресурс · %d") % capacity())
 	if worker_total() > 1:
-		row(modal_body, "Рабочие · свободно %d из %d" % [free_workers(), worker_total()])
+		row(modal_body, Lang.t("Рабочие · свободно %d из %d") % [free_workers(), worker_total()])
 	for order in construction_orders():
-		var title: String = {"clear":"Расчистка", "build":"Строительство", "upgrade":"Улучшение"}.get(order.kind, "Заказ")
+		var title: String = {"clear":Lang.t("Расчистка"), "build":Lang.t("Строительство"), "upgrade":Lang.t("Улучшение")}.get(order.kind, Lang.t("Заказ"))
 		countdown(title, order.endsAt)
-		button(modal_body, "Подробнее о заказе", inspect_construction_order.bind(order))
+		button(modal_body, Lang.t("Подробнее о заказе"), inspect_construction_order.bind(order))
 		if order.kind != "clear":
-			button(modal_body, "Ускорить строительство", show_speedups.bind("construction", order, ""))
+			button(modal_body, Lang.t("Ускорить строительство"), show_speedups.bind("construction", order, ""))
 	for job in server_jobs():
 		if job.has("endsAt"):
-			countdown("Работа на участке", job.endsAt)
+			countdown(Lang.t("Работа на участке"), job.endsAt)
 	if state.get("starterEligible71", false):
-		button(modal_body, "Первые шаги", show_starter_goals)
+		button(modal_body, Lang.t("Первые шаги"), show_starter_goals)
 	elif state.city.get("kingdom") is Dictionary and not state.city.kingdom.guide.get("skipped", false):
-		button(modal_body, "Первые шаги", show_city_guide)
-	button(modal_body, "Расчистка рощ", show_clearings)
-	button(modal_body, "Гарнизон", show_armies)
+		button(modal_body, Lang.t("Первые шаги"), show_city_guide)
+	button(modal_body, Lang.t("Расчистка рощ"), show_clearings)
+	button(modal_body, Lang.t("Гарнизон"), show_armies)
 
 func show_city_guide() -> void:
 	if is_v6_server():
 		await v6_panels.objectives()
 		return
-	open_modal("Первые шаги", "right")
+	open_modal(Lang.t("Первые шаги"), "right")
 	var guide: Dictionary = state.city.kingdom.guide
 	if not guide.get("entered", false):
-		row(modal_body, "Добро пожаловать в английское поселение.")
-		button(modal_body, "Начать", command.bind({"kind":"kingdom", "action":"enter"}))
+		row(modal_body, Lang.t("Добро пожаловать в английское поселение."))
+		button(modal_body, Lang.t("Начать"), command.bind({"kind":"kingdom", "action":"enter"}))
 	elif not guide.get("collected", false):
-		row(modal_body, "Открой лагерь лесорубов и собери производство.")
+		row(modal_body, Lang.t("Открой лагерь лесорубов и собери производство."))
 		var camp: int = state.city.buildings.find_custom(func(building): return building_definition(building.type).get("base") == "RES-01")
 		if camp >= 0:
-			button(modal_body, "Лагерь лесорубов", inspect_building.bind(state.city.buildings[camp]))
+			button(modal_body, Lang.t("Лагерь лесорубов"), inspect_building.bind(state.city.buildings[camp]))
 	else:
-		button(modal_body, "Ресурсы и доход", show_economy)
-		button(modal_body, "Обучить воинов", show_training_buildings)
-		button(modal_body, "Найти существо", show_city_hunt)
-	button(modal_body, "Пропустить подсказки", command.bind({"kind":"kingdom", "action":"skip"}))
+		button(modal_body, Lang.t("Ресурсы и доход"), show_economy)
+		button(modal_body, Lang.t("Обучить воинов"), show_training_buildings)
+		button(modal_body, Lang.t("Найти существо"), show_city_hunt)
+	button(modal_body, Lang.t("Пропустить подсказки"), command.bind({"kind":"kingdom", "action":"skip"}))
 
 func show_application() -> void:
-	open_modal("Приложение DRENOVAR")
-	row(modal_body, "Версия %s · сборка %s · общий сервер" % [ProjectSettings.get_setting("application/config/version"), ProjectSettings.get_setting("application/config/build_number", "")])
-	row(modal_body, "Игровой прогресс сохраняется в серверном поселении аккаунта." if not player_id.is_empty() else "Войди в аккаунт, чтобы играть со своим поселением.")
-	button(modal_body, "Аккаунт", show_account)
-	button(modal_body, "Проверка плавности", show_performance)
+	open_modal(Lang.t("Приложение DRENOVAR"))
+	row(modal_body, Lang.t("Версия %s · сборка %s · общий сервер") % [ProjectSettings.get_setting("application/config/version"), ProjectSettings.get_setting("application/config/build_number", "")])
+	row(modal_body, Lang.t("Игровой прогресс сохраняется в серверном поселении аккаунта.") if not player_id.is_empty() else Lang.t("Войди в аккаунт, чтобы играть со своим поселением."))
+	button(modal_body, Lang.t("Аккаунт"), show_account)
+	button(modal_body, Lang.t("Проверка плавности"), show_performance)
 
 func show_economy(resource := "") -> void:
 	if is_v6_server():
 		v6_panels.economy()
 		return
-	open_modal(RESOURCE_NAMES.get(resource, "Запасы поселения"), "left")
+	open_modal(RESOURCE_NAMES.get(resource, Lang.t("Запасы поселения")), "left")
 	if not resource.is_empty():
 		add_economy_card(resource, true)
 		economy_source_label = Label.new()
@@ -1257,7 +1412,7 @@ func show_economy(resource := "") -> void:
 		if key != resource:
 			add_economy_card(key, false)
 	if state.city.buildings.any(func(building): return building_definition(building.type).get("base") == "ECO-03"):
-		Interface.accent_button(button(modal_body, "Обмен на рынке", show_trade.bind(resource), not player_id.is_empty()))
+		Interface.accent_button(button(modal_body, Lang.t("Обмен на рынке"), show_trade.bind(resource), not player_id.is_empty()))
 	refresh_economy()
 
 func add_economy_card(resource: String, selected: bool) -> void:
@@ -1297,7 +1452,7 @@ func refresh_economy() -> void:
 		var rate := int(terms.rates[clampi(level, 1, 5) - 1])
 		totals[resource] = int(totals.get(resource, 0)) + rate
 		if economy_rows.get(resource, {}).get("selected", false):
-			sources.append("%s · ур. %d · +%d/мин" % [building_title(building.type), level, rate])
+			sources.append(Lang.t("%s · ур. %d · +%d/мин") % [building_title(building.type), level, rate])
 	if is_instance_valid(economy_source_label):
 		economy_source_label.text = "\n".join(sources)
 		economy_source_label.visible = not sources.is_empty()
@@ -1308,8 +1463,8 @@ func refresh_economy() -> void:
 		var rate := int(totals.get(resource, 0))
 		var stopped := rate > 0 and value >= limit and not founder
 		labels.total.text = "%s — %s" % [RESOURCE_NAMES[resource], format_balance(value)]
-		var status := "Производство приостановлено" if stopped else "+%d/мин" % rate
-		labels.production.text = "Запас основателя" if founder else status + " · предел производства — " + format_balance(limit)
+		var status := Lang.t("Производство приостановлено") if stopped else Lang.t("+%d/мин") % rate
+		labels.production.text = Lang.t("Запас основателя") if founder else status + Lang.t(" · предел производства — ") + format_balance(limit)
 		labels.production.add_theme_color_override("font_color", UiKit.WARN if stopped else UiKit.INK_MUTED)
 
 func format_balance(value: int) -> String:
@@ -1319,7 +1474,8 @@ func format_balance(value: int) -> String:
 		groups.insert(0, digits.right(3))
 		digits = digits.left(-3)
 	groups.insert(0, digits)
-	return " ".join(groups)
+	# 1032: «5 000» in Russian, «5,000» in English.
+	return ("," if Lang.english() else " ").join(groups)
 
 const BUILD_GROUPS := [["", "Все"], ["resources", "Ресурсы"], ["civil", "Хозяйство"], ["military", "Войска"], ["support", "Оборона и помощь"]]
 var build_group := ""
@@ -1381,8 +1537,8 @@ func built_reason(definition: Dictionary) -> String:
 	for item in state.city.buildings:
 		var other := building_definition(item.type)
 		if other.get("base", item.type) == definition.get("base", definition.get("id", "")) and other.get("id", item.type) != definition.get("id", ""):
-			return "Уже есть: %s (%d ур.). Одно здание каждого назначения; улучшение — в самом здании." % [other.get("ru", item.type), int(item.level)]
-	return "Уже построено. Улучшение — в самом здании."
+			return Lang.t("Уже есть: %s (%d ур.). Одно здание каждого назначения; улучшение — в самом здании.") % [other.get("ru", item.type), int(item.level)]
+	return Lang.t("Уже построено. Улучшение — в самом здании.")
 
 func paid_legacy_build() -> bool:
 	return legacy_city() and state.get("city", {}).get("legacyUpgrades") is Dictionary and "legacyBuild" in state.get("cityFeatures", [])
@@ -1405,7 +1561,7 @@ func show_build_menu(group := build_group) -> void:
 		v6_panels.catalog()
 		return
 	build_group = group
-	open_modal("Строительство", "sheet")
+	open_modal(Lang.t("Строительство"), "sheet")
 	modal_title.add_theme_font_size_override("font_size", 25)
 	modal_scroll.horizontal = true
 	modal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
@@ -1415,7 +1571,7 @@ func show_build_menu(group := build_group) -> void:
 	modal_tools.show()
 	modal_tools.add_theme_constant_override("separation", 6)
 	for entry in BUILD_GROUPS:
-		var tab := button(modal_tools, entry[1], show_build_menu.bind(entry[0]))
+		var tab := button(modal_tools, Lang.t(entry[1]), show_build_menu.bind(entry[0]))
 		tab.custom_minimum_size = Vector2(0, 40)
 		tab.add_theme_font_size_override("font_size", 16)
 		if entry[0] == group:
@@ -1433,12 +1589,12 @@ func show_build_menu(group := build_group) -> void:
 		bind_countdown(status, workers_busy_text(), next_worker_free_at())
 		status.add_theme_color_override("font_color", UiKit.WARN)
 		if not order.is_empty() and order.kind != "clear":
-			var hurry := button(modal_tools, "Ускорить", show_speedups.bind("construction", order, ""))
+			var hurry := button(modal_tools, Lang.t("Ускорить"), show_speedups.bind("construction", order, ""))
 			hurry.add_theme_font_size_override("font_size", 16)
 	else:
-		status.text = "Ратуша · ур. %d" % hall_level()
+		status.text = Lang.t("Ратуша · ур. %d") % hall_level()
 		if worker_total() > 1:
-			status.text += " · рабочих свободно %d из %d" % [free_workers(), worker_total()]
+			status.text += Lang.t(" · рабочих свободно %d из %d") % [free_workers(), worker_total()]
 		status.add_theme_color_override("font_color", UiKit.BRONZE)
 	var strip := HBoxContainer.new()
 	strip.add_theme_constant_override("separation", 10)
@@ -1460,7 +1616,7 @@ func show_build_menu(group := build_group) -> void:
 	for entry in options:
 		strip.add_child(build_card_button(entry[0], entry[1]))
 	if options.is_empty():
-		row(modal_body, "В этом разделе пока нечего строить.")
+		row(modal_body, Lang.t("В этом разделе пока нечего строить."))
 
 func build_card_glow(color: Color) -> GradientTexture2D:
 	var key := "glow:" + color.to_html()
@@ -1541,9 +1697,9 @@ func build_card_button(definition: Dictionary, option: Dictionary) -> Button:
 	box.add_child(foot)
 	match option.state:
 		"built":
-			card_note(foot, "Построено", Color("#9fd29a"))
+			card_note(foot, Lang.t("Построено"), Color("#9fd29a"))
 		"locked":
-			card_note(foot, "Нужна ратуша %d" % option.required, Color("#d7c7a8"))
+			card_note(foot, Lang.t("Нужна ратуша %d") % option.required, Color("#d7c7a8"))
 		_:
 			for resource in option.terms.cost:
 				var amount := int(option.terms.cost[resource])
@@ -1560,7 +1716,7 @@ func build_card_button(definition: Dictionary, option: Dictionary) -> Button:
 	time.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(time)
 	if option.state in ["ready", "short"]:
-		card_note(time, ("Выбрать место · %s" if ready else "Мало ресурсов · %s") % duration_label(int(option.terms.seconds)),
+		card_note(time, (Lang.t("Выбрать место · %s") if ready else Lang.t("Мало ресурсов · %s")) % duration_label(int(option.terms.seconds)),
 			WebPanels.GOLD if ready else Color("#ffb08f"), 13)
 	# Disable mouse capture on the whole subtree: the card itself takes the tap.
 	for child in card.find_children("*", "Control", true, false):
@@ -1578,10 +1734,10 @@ func card_note(parent: Container, text: String, color: Color, font_size := 15) -
 
 func duration_label(seconds: int) -> String:
 	if seconds < 60:
-		return "%d с" % seconds
+		return Lang.t("%d с") % seconds
 	if seconds < 3600:
-		return "%d мин %02d с" % [seconds / 60, seconds % 60] if seconds % 60 else "%d мин" % (seconds / 60)
-	return "%d ч %02d мин" % [seconds / 3600, (seconds % 3600) / 60]
+		return Lang.t("%d мин %02d с") % [seconds / 60, seconds % 60] if seconds % 60 else Lang.t("%d мин") % (seconds / 60)
+	return Lang.t("%d ч %02d мин") % [seconds / 3600, (seconds % 3600) / 60]
 
 # --- Placement mode -----------------------------------------------------------
 var placing := {}
@@ -1607,7 +1763,7 @@ func start_placement(definition: Dictionary) -> void:
 	for marker in stage.empty_plots:
 		plots.append({"position": marker.position, "plot": marker.item, "cleared": plot_cleared(marker.item)})
 	if plots.is_empty():
-		message.text = "Нет свободного участка: сруби дерево и подготовь место."
+		message.text = Lang.t("Нет свободного участка: сруби дерево и подготовь место.")
 		return
 	var first := free_build_plot()
 	var asset: Dictionary = data.models[data.types[definition.id]]
@@ -1643,7 +1799,7 @@ func start_move(building: Dictionary) -> void:
 		if plot_cleared(marker.item):
 			plots.append({"position": marker.position, "plot": marker.item, "cleared": true})
 	if plots.is_empty():
-		message.text = "Нет свободного расчищенного участка внутри стен: расчистите участок."
+		message.text = Lang.t("Нет свободного расчищенного участка внутри стен: расчистите участок.")
 		return
 	var definition := building_definition(building.type)
 	var key: String = data.starterHall if building.type == "ECO-05" and int(building.level) == 1 else data.types.get(building.type, "")
@@ -1664,7 +1820,7 @@ func start_move(building: Dictionary) -> void:
 	stage.target = first.position
 	stage.zoom = minf(stage.zoom, 58.0)
 	ensure_placement_bar()
-	placement_title.text = "Перенос: %s" % building_title(building.type)
+	placement_title.text = Lang.t("Перенос: %s") % building_title(building.type)
 	placement_bar.show()
 	refresh_placement()
 
@@ -1693,12 +1849,12 @@ func ensure_placement_bar() -> void:
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 8)
 	column.add_child(actions)
-	var cancel := button(actions, "Отмена", cancel_placement)
+	var cancel := button(actions, Lang.t("Отмена"), cancel_placement)
 	cancel.name = "PlacementCancel"
 	cancel.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	cancel.custom_minimum_size = Vector2(128, 50)
 	WebPanels.primary(cancel, true)
-	placement_confirm = button(actions, "Построить", confirm_placement)
+	placement_confirm = button(actions, Lang.t("Построить"), confirm_placement)
 	placement_confirm.name = "PlacementConfirm"
 	placement_confirm.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	placement_confirm.custom_minimum_size = Vector2(170, 50)
@@ -1719,14 +1875,14 @@ func refresh_placement() -> void:
 	stage.move_placement(placing.free, plate, placing.lifted)
 	var busy_builder: bool = not builder_ready()
 	if not snapped:
-		placement_info.text = "Отпустите здание над свободным участком"
+		placement_info.text = Lang.t("Отпустите здание над свободным участком")
 	elif busy_builder:
-		placement_info.text = "%s: дождитесь завершения" % workers_busy_text()
+		placement_info.text = Lang.t("%s: дождитесь завершения") % workers_busy_text()
 	elif not placing.cleared:
-		placement_info.text = "Участок в лесу: сначала расчистка · 15 еды"
+		placement_info.text = Lang.t("Участок в лесу: сначала расчистка · 15 еды")
 	else:
-		placement_info.text = "%s · %s — перетащите пальцем, чтобы выбрать место" % [cost_label(terms.cost), duration_label(int(terms.seconds))]
-	placement_confirm.text = "Построить" if placing.cleared else "Расчистить"
+		placement_info.text = Lang.t("%s · %s — перетащите пальцем, чтобы выбрать место") % [cost_label(terms.cost), duration_label(int(terms.seconds))]
+	placement_confirm.text = Lang.t("Построить") if placing.cleared else Lang.t("Расчистить")
 	var affordable: bool = can_afford(terms.cost) if placing.cleared else balance("food") >= 15
 	placement_confirm.disabled = not snapped or busy_builder or not affordable or player_id.is_empty() or command_in_progress
 
@@ -1736,14 +1892,14 @@ func refresh_move() -> void:
 	stage.move_placement(placing.free, "ready" if snapped else "none", placing.lifted)
 	var building_busy: bool = not building_order(str(building.id)).is_empty()
 	if not snapped:
-		placement_info.text = "Отпустите здание над свободным участком"
+		placement_info.text = Lang.t("Отпустите здание над свободным участком")
 	elif building_busy:
-		placement_info.text = "Здание строится: перенос после завершения"
+		placement_info.text = Lang.t("Здание строится: перенос после завершения")
 	elif not move_supported():
-		placement_info.text = "Перенос заработает после обновления сервера"
+		placement_info.text = Lang.t("Перенос заработает после обновления сервера")
 	else:
-		placement_info.text = "Бесплатно · уровень и очереди сохранятся — перетащите пальцем"
-	placement_confirm.text = "Переместить"
+		placement_info.text = Lang.t("Бесплатно · уровень и очереди сохранятся — перетащите пальцем")
+	placement_confirm.text = Lang.t("Переместить")
 	placement_confirm.disabled = not snapped or building_busy or not move_supported() or player_id.is_empty() or command_in_progress
 
 func move_order(building: Dictionary, plot_id: String) -> Dictionary:
@@ -1864,7 +2020,7 @@ func confirm_placement() -> void:
 		cancel_placement()
 		stage.target = position
 		if await command(move_order(building, plot.id)):
-			message.text = "Здание перенесено: %s" % building_title(building.type)
+			message.text = Lang.t("Здание перенесено: %s") % building_title(building.type)
 		return
 	var order := build_order(plot.id, definition.id) if placing.cleared else \
 		{"kind":"kingdom","action":"clear","plotId":plot.id}
@@ -1874,7 +2030,7 @@ func confirm_placement() -> void:
 	stage.target = position
 	var done := await command(order)
 	if done:
-		message.text = "Строительство началось: %s" % definition.ru if order.action == "build" else "Участок расчищается — затем здесь можно строить"
+		message.text = Lang.t("Строительство началось: %s") % definition.ru if order.action == "build" else Lang.t("Участок расчищается — затем здесь можно строить")
 
 func free_build_plot() -> Dictionary:
 	var kingdom: Variant = state.city.get("kingdom")
@@ -1892,7 +2048,7 @@ func free_build_plot() -> Dictionary:
 
 func show_build_details(definition: Dictionary) -> void:
 	var option := build_option(definition)
-	open_modal(definition.ru, "wide", "ДРЕНОВАР · ЗОДЧИЙ")
+	open_modal(definition.ru, "wide", Lang.t("ДРЕНОВАР · ЗОДЧИЙ"))
 	var layout := HBoxContainer.new()
 	layout.add_theme_constant_override("separation", 14)
 	modal_body.add_child(layout)
@@ -1909,10 +2065,10 @@ func show_build_details(definition: Dictionary) -> void:
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	layout.add_child(info)
-	row(info, "Назначение · %s" % definition.get("function", ""))
+	row(info, Lang.t("Назначение · %s") % definition.get("function", ""))
 	var metrics: Dictionary = data.buildingTerms.get(definition.id, {})
 	if metrics.get("production") != null:
-		row(info, "Производство · +%d/мин" % int(metrics.rates[0]))
+		row(info, Lang.t("Производство · +%d/мин") % int(metrics.rates[0]))
 	var cost_plate := PanelContainer.new()
 	cost_plate.add_theme_stylebox_override("panel", UiKit.nine("kit_strip", Vector4(26, 14, 26, 14), Vector4(30, 8, 30, 8)))
 	info.add_child(cost_plate)
@@ -1921,20 +2077,20 @@ func show_build_details(definition: Dictionary) -> void:
 	cost_row.add_theme_constant_override("separation", 18)
 	cost_plate.add_child(cost_row)
 	fill_cost_row(cost_row, option.terms.cost)
-	row(info, "Время · %d сек." % int(option.terms.seconds))
+	row(info, Lang.t("Время · %d сек.") % int(option.terms.seconds))
 	var worker_free := builder_ready()
 	var site := free_build_plot()
 	var reason := ""
 	match option.state:
 		"built": reason = built_reason(definition)
-		"locked": reason = "Нужна ратуша %d-го уровня." % option.required
-		"short": reason = "Недостаточно ресурсов."
+		"locked": reason = Lang.t("Нужна ратуша %d-го уровня.") % option.required
+		"short": reason = Lang.t("Недостаточно ресурсов.")
 	if reason.is_empty() and not worker_free:
-		reason = "%s: дождитесь завершения." % workers_busy_text()
+		reason = Lang.t("%s: дождитесь завершения.") % workers_busy_text()
 	if reason.is_empty() and site.is_empty():
-		reason = "Нет свободного участка: сруби дерево и подготовь место."
+		reason = Lang.t("Нет свободного участка: сруби дерево и подготовь место.")
 	if reason.is_empty() and not site.cleared:
-		reason = "Ближайший участок в лесу: сначала его нужно расчистить."
+		reason = Lang.t("Ближайший участок в лесу: сначала его нужно расчистить.")
 	if not reason.is_empty():
 		var why := Label.new()
 		why.text = reason
@@ -1943,28 +2099,28 @@ func show_build_details(definition: Dictionary) -> void:
 		info.add_child(why)
 	var can_build: bool = reason.is_empty() and not player_id.is_empty()
 	var placeable: bool = option.state == "ready" and worker_free and not site.is_empty()
-	var build := panel_action(info, "Выбрать место", start_placement.bind(definition), placeable)
+	var build := panel_action(info, Lang.t("Выбрать место"), start_placement.bind(definition), placeable)
 	build.name = "BuildConfirm"
 	if can_build:
-		button(info, "Построить на ближайшем участке", func():
+		button(info, Lang.t("Построить на ближайшем участке"), func():
 			stage.target = site.position
 			command(build_order(site.plot.id, definition.id)))
 	if not site.is_empty() and not site.cleared and option.state == "ready" and worker_free:
-		button(info, "Расчистить участок · 15 еды", command.bind({"kind":"kingdom","action":"clear","plotId":site.plot.id}),
+		button(info, Lang.t("Расчистить участок · 15 еды"), command.bind({"kind":"kingdom","action":"clear","plotId":site.plot.id}),
 			not player_id.is_empty() and balance("food") >= 15)
 	if not site.is_empty():
-		button(info, "Показать участок", focus_build_plot.bind(site.plot, site.position))
+		button(info, Lang.t("Показать участок"), focus_build_plot.bind(site.plot, site.position))
 	modal_footer.show()
-	button(modal_footer, "← Все здания", show_build_menu.bind(build_group))
+	button(modal_footer, Lang.t("← Все здания"), show_build_menu.bind(build_group))
 
 func show_construction() -> void:
 	if is_v6_server():
 		await v6_panels.catalog()
 		return
-	open_modal("Строительство", "right")
+	open_modal(Lang.t("Строительство"), "right")
 	for order in construction_orders():
-		countdown({"clear":"Расчистка", "build":"Строительство", "upgrade":"Улучшение"}.get(order.kind, "Заказ"), order.endsAt)
-		button(modal_body, "Подробнее о заказе", inspect_construction_order.bind(order))
+		countdown({"clear":Lang.t("Расчистка"), "build":Lang.t("Строительство"), "upgrade":Lang.t("Улучшение")}.get(order.kind, Lang.t("Заказ")), order.endsAt)
+		button(modal_body, Lang.t("Подробнее о заказе"), inspect_construction_order.bind(order))
 	if not builder_ready():
 		add_workers_note(modal_body)
 	var plots: Array[Dictionary] = stage.empty_plots.duplicate()
@@ -1974,10 +2130,10 @@ func show_construction() -> void:
 		var plot: Dictionary = marker.item
 		var kingdom: Variant = state.city.get("kingdom")
 		var cleared: bool = not kingdom is Dictionary or plot.id in kingdom.get("clearedPlots", []) or plot.id.begins_with("site-")
-		var title := "%d : %d · %s" % [roundi(marker.position.x), roundi(marker.position.z), "расчищен" if cleared else "лес"]
+		var title := "%d : %d · %s" % [roundi(marker.position.x), roundi(marker.position.z), Lang.t("расчищен") if cleared else Lang.t("лес")]
 		button(modal_body, title, focus_build_plot.bind(plot, marker.position))
 	if plots.is_empty():
-		row(modal_body, "Подготовь новый участок после вырубки дерева.")
+		row(modal_body, Lang.t("Подготовь новый участок после вырубки дерева."))
 
 func focus_build_plot(plot: Dictionary, position: Vector3) -> void:
 	stage.target = position
@@ -1988,40 +2144,43 @@ func inspect_construction_order(order: Dictionary) -> void:
 	if is_v6_server():
 		await v6_panels.queues()
 		return
-	open_modal(building_title(order.type) if order.has("type") else "Расчистка участка")
-	var title: String = {"clear":"Расчистка", "build":"Строительство", "upgrade":"Улучшение"}.get(order.kind, "Заказ")
+	open_modal(building_title(order.type) if order.has("type") else Lang.t("Расчистка участка"))
+	var title: String = {"clear":Lang.t("Расчистка"), "build":Lang.t("Строительство"), "upgrade":Lang.t("Улучшение")}.get(order.kind, Lang.t("Заказ"))
 	countdown(title, order.endsAt)
 	if order.kind != "clear":
-		button(modal_body, "Ускорить", show_speedups.bind("construction", order, ""))
-	button(modal_body, "К поселению", show_city_actions)
+		button(modal_body, Lang.t("Ускорить"), show_speedups.bind("construction", order, ""))
+	button(modal_body, Lang.t("К поселению"), show_city_actions)
 
 func show_clearings() -> void:
-	open_modal("Расчистка рощ", "right")
+	open_modal(Lang.t("Расчистка рощ"), "right")
+	var pickable := {}  # build 1035: a grove the forest-yard rule left without trees reads as cleared (no area job)
+	for tree in stage.selectable_trees if is_instance_valid(stage) and stage.map_name == "city" else []:
+		pickable[tree.id] = true
 	for grove in data.clearings:
-		if grove.id in state.city.progress.get("cleared", []):
-			row(modal_body, grove.name + " · расчищена")
+		if grove.id in state.city.progress.get("cleared", []) or OwnerTrees.clearing_empty(grove, state.city, data, pickable):
+			row(modal_body, grove.name + Lang.t(" · расчищена"))
 			continue
-		button(modal_body, "%s · уровень %d" % [grove.name, int(grove.level)], func():
+		button(modal_body, Lang.t("%s · уровень %d") % [grove.name, int(grove.level)], func():
 			var x := float(grove.x)
 			var z := float(grove.z)
 			stage.target = Vector3(x, stage.sample_city(x, z), z)
 			stage.zoom = minf(stage.zoom, 48.0)
 			open_modal(grove.name)
-			row(modal_body, "Требуется уровень %d." % int(grove.level))
+			row(modal_body, Lang.t("Требуется уровень %d.") % int(grove.level))
 			var level := hall_level()
 			if not state.city.get("kingdom") is Dictionary:
 				while level < 25 and int(state.city.progress.get("xp", 0)) >= 25 * level * (level + 1):
 					level += 1
 			if not builder_ready():
 				add_workers_note(modal_body)
-			button(modal_body, "Начать расчистку", command.bind({"kind":"resource", "action":"area", "id":grove.id}),
+			button(modal_body, Lang.t("Начать расчистку"), command.bind({"kind":"resource", "action":"area", "id":grove.id}),
 				not player_id.is_empty() and level >= int(grove.level) and builder_ready()))
 
 func show_starter_goals() -> void:
 	if is_v6_server():
 		v6_panels.objectives()
 		return
-	open_modal("Первые шаги", "right")
+	open_modal(Lang.t("Первые шаги"), "right")
 	starter_panel_open = true
 	var guide: Dictionary = state.city.kingdom.guide
 	var claims: Dictionary = guide.get("starterClaims71", {})
@@ -2043,14 +2202,14 @@ func show_starter_goals() -> void:
 				ready = guide.get("firstHuntWon", false)
 		var reward: Dictionary = goal.reward
 		var full := reward.keys().any(func(resource): return balance(resource) + int(reward[resource]) > capacity())
-		row(modal_body, "Первые шаги · %d/%d" % [index + 1, data.starterGoals.size()])
+		row(modal_body, Lang.t("Первые шаги · %d/%d") % [index + 1, data.starterGoals.size()])
 		row(modal_body, goal.title)
-		row(modal_body, "Награда · " + reward_label(reward))
-		button(modal_body, "Освободи место на складе" if ready and full else "Получить награду",
+		row(modal_body, Lang.t("Награда · ") + reward_label(reward))
+		button(modal_body, Lang.t("Освободи место на складе") if ready and full else Lang.t("Получить награду"),
 			command.bind({"kind":"starter71", "objectiveId":goal.id}, show_starter_goals),
 			ready and not full and not player_id.is_empty())
 		return
-	row(modal_body, "Все стартовые цели выполнены.")
+	row(modal_body, Lang.t("Все стартовые цели выполнены."))
 
 # Speedups. Usable items are exactly the server catalogue (data.speedItems, the same
 # as dist/city/upgrade-v1.js speedItems in server v92: construction and training,
@@ -2059,7 +2218,7 @@ func show_starter_goals() -> void:
 # unavailable with the reason; nothing pretends to use them.
 const SPEED_QUEUES := {"construction": "Строительство", "training": "Обучение войск", "march": "Марш"}
 const SPEED_TIERS := [60, 300, 900, 1800, 3600, 7200, 18000, 36000]
-const SPEED_SERVER_PENDING := "Появится после обновления сервера."
+var SPEED_SERVER_PENDING := Lang.t("Появится после обновления сервера.")
 var speedup_in_flight := false
 
 # The server's own catalogue when it sends one (speedCatalog, server patch
@@ -2076,8 +2235,8 @@ func server_speed_items(queue: String) -> Array:
 
 static func speed_duration(seconds: int) -> String:
 	if seconds >= 3600:
-		return "%d ч" % (seconds / 3600)
-	return "%d мин" % (seconds / 60)
+		return Lang.t("%d ч") % (seconds / 3600)
+	return Lang.t("%d мин") % (seconds / 60)
 
 func show_speedups(queue: String, order: Dictionary, building_id: String) -> void:
 	if is_v6_server() and queue in ["construction", "training"]:
@@ -2092,8 +2251,8 @@ func show_speedups(queue: String, order: Dictionary, building_id: String) -> voi
 	if order.get("predicted", false):
 		await wait_for_order(queue, order, building_id)
 		return
-	open_modal("Ускорение · " + SPEED_QUEUES.get(queue, ""))
-	countdown("Осталось", order.endsAt)
+	open_modal(Lang.t("Ускорение · ") + Lang.t(SPEED_QUEUES.get(queue, "")))
+	countdown(Lang.t("Осталось"), order.endsAt)
 	var ids := server_speed_items(queue)
 	var known := {}
 	var owned_any := false
@@ -2102,7 +2261,7 @@ func show_speedups(queue: String, order: Dictionary, building_id: String) -> voi
 		known[duration] = true
 		var count := int(state.get("items", {}).get(id, 0))
 		owned_any = owned_any or count > 0
-		var label := "%s · в наличии %d" % [speed_duration(duration), count]
+		var label := Lang.t("%s · в наличии %d") % [speed_duration(duration), count]
 		var use := button(modal_body, label, preview_speedup.bind(queue, order, building_id, id),
 			count > 0 and not player_id.is_empty() and not speedup_in_flight)
 		# The painted item of its tier (stage 4a), the same art as the V6 window.
@@ -2111,9 +2270,9 @@ func show_speedups(queue: String, order: Dictionary, building_id: String) -> voi
 		use.add_theme_constant_override("icon_max_width", 44)
 		use.custom_minimum_size.y = maxf(use.custom_minimum_size.y, 56)
 	if ids.is_empty():
-		row(modal_body, "Ускорение этой очереди сервер пока не поддерживает. " + SPEED_SERVER_PENDING)
+		row(modal_body, Lang.t("Ускорение этой очереди сервер пока не поддерживает. ") + SPEED_SERVER_PENDING)
 	elif not owned_any:
-		row(modal_body, "Ускорителей для этой очереди нет. Сервер выдаёт их за развитие поселения и обучение войск.")
+		row(modal_body, Lang.t("Ускорителей для этой очереди нет. Сервер выдаёт их за развитие поселения и обучение войск."))
 	var pending: Array = SPEED_TIERS.filter(func(seconds): return not known.has(seconds)).map(speed_duration)
 	if not pending.is_empty() and not ids.is_empty():
 		row(modal_body, "%s — %s" % [", ".join(pending), SPEED_SERVER_PENDING.to_lower()])
@@ -2121,8 +2280,8 @@ func show_speedups(queue: String, order: Dictionary, building_id: String) -> voi
 # «Ускорить» right after «Улучшить»: the server's order (its id and end) is needed for
 # the speedup, so the window waits for the answer that is already on its way.
 func wait_for_order(queue: String, order: Dictionary, building_id: String) -> void:
-	open_modal("Ускорение · " + SPEED_QUEUES.get(queue, ""))
-	row(modal_body, "Заказ отправлен, получаем его с сервера…")
+	open_modal(Lang.t("Ускорение · ") + Lang.t(SPEED_QUEUES.get(queue, "")))
+	row(modal_body, Lang.t("Заказ отправлен, получаем его с сервера…"))
 	var generation := modal_generation
 	var started := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - started < 15000:
@@ -2136,23 +2295,23 @@ func wait_for_order(queue: String, order: Dictionary, building_id: String) -> vo
 		if confirmed.is_empty():
 			break
 	if generation == modal_generation:
-		row(modal_body, "Заказ не подтверждён сервером. Попробуй ещё раз через несколько секунд.")
+		row(modal_body, Lang.t("Заказ не подтверждён сервером. Попробуй ещё раз через несколько секунд."))
 
 # Before anything is spent: how much the remaining time shrinks.
 func preview_speedup(queue: String, order: Dictionary, building_id: String, id: String) -> void:
 	var duration := int(speed_catalog()[id].seconds)
 	var remaining := float(order.endsAt) - timer_now()
 	if remaining <= 0.0:
-		show_error({"error":"Таймер уже закончился. Ждём подтверждения сервера."})
+		show_error({"error":Lang.t("Таймер уже закончился. Ждём подтверждения сервера.")})
 		return
 	var left := ceili(remaining / 1000.0)
 	var after := maxi(0, left - duration)
-	open_modal("Применить ускоритель?")
-	row(modal_body, "%s · в наличии %d" % [speed_duration(duration), int(state.get("items", {}).get(id, 0))])
+	open_modal(Lang.t("Применить ускоритель?"))
+	row(modal_body, Lang.t("%s · в наличии %d") % [speed_duration(duration), int(state.get("items", {}).get(id, 0))])
 	if after > 0:
-		row(modal_body, "Осталось %s → станет %s" % [clock_text(left), clock_text(after)])
+		row(modal_body, Lang.t("Осталось %s → станет %s") % [clock_text(left), clock_text(after)])
 	else:
-		row(modal_body, "Осталось %s → завершится сразу" % clock_text(left))
+		row(modal_body, Lang.t("Осталось %s → завершится сразу") % clock_text(left))
 	var payload := {"kind":"speedup", "queue":queue, "item":id, "buildingId":building_id,
 		"orderId":order.id if queue != "construction" else order.get("requestId", order.get("id", "")),
 		"expectedEndsAt":order.endsAt, "confirmUnused":false}
@@ -2161,11 +2320,11 @@ func preview_speedup(queue: String, order: Dictionary, building_id: String, id: 
 		payload.erase("orderId")
 		payload.armyId = order.id
 	if duration > left:
-		row(modal_body, "Неиспользованные %s пропадут." % clock_text(duration - left))
+		row(modal_body, Lang.t("Неиспользованные %s пропадут.") % clock_text(duration - left))
 		payload.confirmUnused = true
-	var apply := button(modal_body, "Применить", Callable())
+	var apply := button(modal_body, Lang.t("Применить"), Callable())
 	apply.pressed.connect(func(): apply_speedup(apply, payload))
-	button(modal_body, "Назад", show_speedups.bind(queue, order, building_id))
+	button(modal_body, Lang.t("Назад"), show_speedups.bind(queue, order, building_id))
 
 # One press spends one item and works at once: the timer moves by the same rule as
 # the server's (the order ends earlier by the item's time, never before now; an
@@ -2189,12 +2348,12 @@ func apply_speedup(apply: Button, payload: Dictionary) -> void:
 	if changed:
 		after_local_change()
 	close_modal()
-	message.text = "Ускорение применено"
+	message.text = Lang.t("Ускорение применено")
 	var ok := await command(payload)
 	speed_overrides.erase(entry)
 	speedup_in_flight = false
 	if not ok:
-		message.text = "Ускорение не применено: " + last_command_error
+		message.text = Lang.t("Ускорение не применено: ") + last_command_error
 		if changed:
 			# The local timer goes: the server's state comes back at once.
 			poll_account_state(true)
@@ -2264,7 +2423,7 @@ func show_trade(resource := "") -> void:
 	if is_v6_server():
 		v6_panels.trade()
 		return
-	open_modal("Рынок", "right")
+	open_modal(Lang.t("Рынок"), "right")
 	var resources := OptionButton.new()
 	var keys: Array = data.tradePrices.keys()
 	for key in keys:
@@ -2273,8 +2432,8 @@ func show_trade(resource := "") -> void:
 		resources.select(keys.find(resource))
 	modal_body.add_child(resources)
 	var direction := OptionButton.new()
-	direction.add_item("Купить за монеты")
-	direction.add_item("Продать за монеты")
+	direction.add_item(Lang.t("Купить за монеты"))
+	direction.add_item(Lang.t("Продать за монеты"))
 	modal_body.add_child(direction)
 	var amount := SpinBox.new()
 	amount.min_value = 1
@@ -2283,7 +2442,7 @@ func show_trade(resource := "") -> void:
 	modal_body.add_child(amount)
 	var quote := Label.new()
 	modal_body.add_child(quote)
-	var submit := button(modal_body, "Обменять", func():
+	var submit := button(modal_body, Lang.t("Обменять"), func():
 		amount.apply()
 		command({"kind":"trade", "resource":keys[resources.selected],
 			"direction":"buy" if direction.selected == 0 else "sell", "quantity":int(amount.value)}))
@@ -2312,24 +2471,24 @@ func show_hospital() -> void:
 	if is_v6_server():
 		v6_panels.services("B16")
 		return
-	open_modal("Лазарет", "right")
+	open_modal(Lang.t("Лазарет"), "right")
 	for order in state.get("healing", []):
-		countdown("Лечатся · %d" % total_units(order.units), order.endsAt)
+		countdown(Lang.t("Лечатся · %d") % total_units(order.units), order.endsAt)
 	var inputs := {}
 	for unit in data.englishRoster:
 		var count := int(state.get("wounded", {}).get(unit.id, 0))
 		if count > 0:
 			inputs[unit.id] = unit_quantity("%s · %d" % [unit.name, count], mini(count, march_limit()))
 	if inputs.is_empty():
-		row(modal_body, "Нет раненых, ожидающих лечения.")
+		row(modal_body, Lang.t("Нет раненых, ожидающих лечения."))
 		return
 	var hospital_index: int = state.city.buildings.find_custom(func(building): return building_definition(building.type).get("base") == "SUP-01")
 	if hospital_index < 0:
-		row(modal_body, "Для лечения нужен лазарет. Он открывается при ратуше III.")
-		button(modal_body, "Открыть строительство", open_construction)
+		row(modal_body, Lang.t("Для лечения нужен лазарет. Он открывается при ратуше III."))
+		button(modal_body, Lang.t("Открыть строительство"), open_construction)
 		return
 	var hospital: Dictionary = state.city.buildings[hospital_index]
-	button(modal_body, "Лечить выбранных", func():
+	button(modal_body, Lang.t("Лечить выбранных"), func():
 		var units := {}
 		for id in inputs:
 			inputs[id].apply()
@@ -2337,16 +2496,16 @@ func show_hospital() -> void:
 				units[id] = int(inputs[id].value)
 		var count := total_units(units)
 		if count < 1 or count > march_limit():
-			show_error({"error":"Превышен размер похода: %d мест." % march_limit()})
+			show_error({"error":Lang.t("Превышен размер похода: %d мест.") % march_limit()})
 			return
-		open_modal("Подтвердить лечение")
+		open_modal(Lang.t("Подтвердить лечение"))
 		var cost := {"food":count * 5, "coins":count * 2}
 		if state.city.demo.get("unlimitedResources", false):
 			cost = {}
 		var reduction := clampi(int(hospital.level) - 1, 0, 4) * 8 if state.city.get("kingdom", state.city.get("legacyUpgrades")) is Dictionary else 0
-		row(modal_body, "%d воинов · %s · %.0f сек." % [count, cost_label(cost), count * 10.0 * (1.0 - reduction / 100.0)])
-		button(modal_body, "Начать лечение", command.bind({"kind":"heal", "units":units}), can_afford(cost))
-		button(modal_body, "Назад", show_hospital))
+		row(modal_body, Lang.t("%d воинов · %s · %.0f сек.") % [count, cost_label(cost), count * 10.0 * (1.0 - reduction / 100.0)])
+		button(modal_body, Lang.t("Начать лечение"), command.bind({"kind":"heal", "units":units}), can_afford(cost))
+		button(modal_body, Lang.t("Назад"), show_hospital))
 
 func unit_quantity(title: String, limit: int) -> SpinBox:
 	var line := HBoxContainer.new()
@@ -2364,33 +2523,33 @@ func show_armies() -> void:
 	if is_v6_server():
 		v6_panels.army()
 		return
-	open_modal("Армия наготове", "garrison", "ГАРНИЗОН DRENOVAR")
-	row(modal_body, "Свободны · %d    Ранены · %d" % [total_units(state.get("healthy", {})), total_units(state.get("wounded", {}))])
-	panel_action(modal_body, "Найм", func():
+	open_modal(Lang.t("Армия наготове"), "garrison", Lang.t("ГАРНИЗОН DRENOVAR"))
+	row(modal_body, Lang.t("Свободны · %d    Ранены · %d") % [total_units(state.get("healthy", {})), total_units(state.get("wounded", {}))])
+	panel_action(modal_body, Lang.t("Найм"), func():
 		var buildings := recruitment_buildings()
 		if buildings.is_empty():
 			show_training_buildings()
 		else:
 			open_recruitment(buildings[0]))
-	button(modal_body, "Ступени армии", show_military_cultures)
-	button(modal_body, "Показать плац в городе", open_parade)
-	button(modal_body, "Раненые и лечение", show_hospital)
+	button(modal_body, Lang.t("Ступени армии"), show_military_cultures)
+	button(modal_body, Lang.t("Показать плац в городе"), open_parade)
+	button(modal_body, Lang.t("Раненые и лечение"), show_hospital)
 	for army in state.get("armies", []) + state.world.armies:
 		if army.status == "returned" or army.get("owner", player_id) != player_id:
 			continue
-		var title: String = army.get("name", "Городской отряд")
-		button(modal_body, "Показать · " + title, focus_army.bind(army))
+		var title: String = army.get("name", Lang.t("Городской отряд"))
+		button(modal_body, Lang.t("Показать · ") + title, focus_army.bind(army))
 		match army.status:
 			"outbound":
-				countdown(title + " · в пути", army.arrivesAt)
-				button(modal_body, "Ускорить марш", show_march_speedups.bind(army))
+				countdown(title + Lang.t(" · в пути"), army.arrivesAt)
+				button(modal_body, Lang.t("Ускорить марш"), show_march_speedups.bind(army))
 				if not army.has("worldKind"):
-					button(modal_body, "Отозвать отряд", command.bind({"kind":"recall", "armyId":army.id}))
+					button(modal_body, Lang.t("Отозвать отряд"), command.bind({"kind":"recall", "armyId":army.id}))
 			"fighting":
-				countdown(title + " · бой", army.battleEndsAt)
+				countdown(title + Lang.t(" · бой"), army.battleEndsAt)
 			"returning":
-				countdown(title + " · возвращается", army.returnsAt)
-				button(modal_body, "Ускорить возвращение", show_march_speedups.bind(army))
+				countdown(title + Lang.t(" · возвращается"), army.returnsAt)
+				button(modal_body, Lang.t("Ускорить возвращение"), show_march_speedups.bind(army))
 	for unit in data.englishRoster:
 		var available := int(state.get("healthy", {}).get(unit.id, 0))
 		if available > 0:
@@ -2402,42 +2561,42 @@ func show_armies() -> void:
 
 func show_garrison_unit(unit: Dictionary, available: int) -> void:
 	open_modal(unit.name)
-	row(modal_body, "%s · в строю %d · общая мощь %d" % [unit.unit_class, available, available * int(unit.power)])
-	var amount := unit_quantity("Распустить воинов", available)
+	row(modal_body, Lang.t("%s · в строю %d · общая мощь %d") % [unit.unit_class, available, available * int(unit.power)])
+	var amount := unit_quantity(Lang.t("Распустить воинов"), available)
 	amount.min_value = 1
-	button(modal_body, "Распустить", func():
+	button(modal_body, Lang.t("Распустить"), func():
 		amount.apply()
 		var count := int(amount.value)
-		open_modal("Подтвердить роспуск", "garrison", "ГАРНИЗОН DRENOVAR")
+		open_modal(Lang.t("Подтвердить роспуск"), "garrison", Lang.t("ГАРНИЗОН DRENOVAR"))
 		row(modal_body, "%s · %d" % [unit.name, count])
-		panel_action(modal_body, "Подтвердить роспуск", command.bind({"kind":"dismiss", "unitId":unit.id, "quantity":count}), true, true)
-		button(modal_body, "Назад", show_armies))
+		panel_action(modal_body, Lang.t("Подтвердить роспуск"), command.bind({"kind":"dismiss", "unitId":unit.id, "quantity":count}), true, true)
+		button(modal_body, Lang.t("Назад"), show_armies))
 
 func show_military_cultures() -> void:
-	open_modal("Ступени армии", "garrison", "ДРЕНОВАР · ОРУЖЕЙНАЯ")
+	open_modal(Lang.t("Ступени армии"), "garrison", Lang.t("ДРЕНОВАР · ОРУЖЕЙНАЯ"))
 	for culture in data.militaryCultures:
 		var title := "%s · %s" % [culture.roman, culture.name]
 		if culture.get("available", false):
 			button(modal_body, title, show_training_buildings)
 		else:
-			row(modal_body, title + " · закрыто")
-	button(modal_body, "К армии", show_armies)
+			row(modal_body, title + Lang.t(" · закрыто"))
+	button(modal_body, Lang.t("К армии"), show_armies)
 
 func show_training_buildings() -> void:
 	if is_v6_server():
 		v6_panels.catalog()
 		return
-	open_modal("Военные здания")
-	button(modal_body, "I · Англия", show_military_cultures)
+	open_modal(Lang.t("Военные здания"))
+	button(modal_body, Lang.t("I · Англия"), show_military_cultures)
 	for type in ["MIL-01", "MIL-02", "MIL-03"]:
 		var index: int = state.city.buildings.find_custom(func(building): return building_definition(building.type).get("base") == type)
 		if index >= 0:
 			var building: Dictionary = state.city.buildings[index]
-			button(modal_body, "%s · ур. %d" % [building_title(building.type), int(building.level)], open_recruitment.bind(building))
+			button(modal_body, Lang.t("%s · ур. %d") % [building_title(building.type), int(building.level)], open_recruitment.bind(building))
 		else:
-			row(modal_body, "%s · нужно построить · ратуша %d" % [building_title(type), int(data.unlockLevels[type])])
-	button(modal_body, "Открыть строительство", open_construction)
-	button(modal_body, "К армии", show_armies)
+			row(modal_body, Lang.t("%s · нужно построить · ратуша %d") % [building_title(type), int(data.unlockLevels[type])])
+	button(modal_body, Lang.t("Открыть строительство"), open_construction)
+	button(modal_body, Lang.t("К армии"), show_armies)
 
 func open_parade() -> void:
 	await show_scene("city")
@@ -2472,8 +2631,8 @@ func refresh_hud() -> void:
 			var eta: int = int(incoming[0].eta_seconds)
 			for warning: Dictionary in incoming:
 				eta = mini(eta, int(warning.eta_seconds))
-			message.text = "Башня: нападение через %d с" % eta
-		elif message.text.begins_with("Башня:"):
+			message.text = Lang.t("Башня: нападение через %d с") % eta
+		elif message.text.begins_with(Lang.t("Башня:")):
 			message.text = ""
 
 func show_scene(scene_name: String) -> void:
@@ -2490,11 +2649,11 @@ func show_scene(scene_name: String) -> void:
 	followed_army = ""
 	close_modal()
 	var next: Landscape = scene_cache.get(scene_name)
-	last_scene_label = ("город" if scene_name == "city" else "мир") + (", из кэша" if next != null else ", первая загрузка")
+	last_scene_label = (Lang.t("город") if scene_name == "city" else Lang.t("мир")) + (Lang.t(", из кэша") if next != null else Lang.t(", первая загрузка"))
 	if next == null and prewarm_name == scene_name and not prewarm_cancelled:
 		# Prepared in the background: finish the remaining slices at full speed.
-		message.text = "Открываем карту…" if scene_name == "world" else "Открываем город…"
-		last_scene_label = ("город" if scene_name == "city" else "мир") + ", дозагрузка из фона"
+		message.text = Lang.t("Открываем карту…") if scene_name == "world" else Lang.t("Открываем город…")
+		last_scene_label = (Lang.t("город") if scene_name == "city" else Lang.t("мир")) + Lang.t(", дозагрузка из фона")
 		prewarm_stage.background_gate = Callable()
 		await prewarm_finished
 		next = scene_cache.get(scene_name)
@@ -2503,7 +2662,7 @@ func show_scene(scene_name: String) -> void:
 		await prewarm_finished
 		next = scene_cache.get(scene_name)
 	if next == null:
-		message.text = "Открываем карту…" if scene_name == "world" else "Открываем город…"
+		message.text = Lang.t("Открываем карту…") if scene_name == "world" else Lang.t("Открываем город…")
 		if single_scene:
 			release_inactive_scene()
 			free_current_scene()
@@ -2535,6 +2694,25 @@ func show_scene(scene_name: String) -> void:
 	last_scene_ms = Time.get_ticks_msec() - started_at
 	message.text = ""
 	refresh_hud()
+
+func open_world_map() -> void:
+	if not world_map_open():
+		explain_world_lock()
+		return
+	await show_scene("world")
+
+func world_map_open() -> bool:
+	return not state.has("city") or hall_level() >= WORLD_MAP_HALL
+
+## A Town Hall I or II settlement asking for the map: what it needs, where it stands.
+func explain_world_lock() -> void:
+	var have := clampi(hall_level(), 1, 11)
+	message.text = Lang.t("Карта мира откроется с ратушей III · сейчас ратуша %s") % V6Panels.ROMAN[have - 1]
+	refresh_world_lock()
+
+func refresh_world_lock() -> void:
+	if nav_buttons.has("world"):
+		nav_buttons.world.set_locked(not world_map_open())
 
 func memory_in_use_mb() -> float:
 	return (Performance.get_monitor(Performance.MEMORY_STATIC) + Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1048576.0
@@ -2586,7 +2764,7 @@ func maybe_prewarm_other_scene() -> void:
 	if smoke or not prewarm_name.is_empty() or scene_loading or not is_instance_valid(stage) or Time.get_ticks_msec() < prewarm_paused_until:
 		return
 	var other := "world" if map_name == "city" else "city"
-	if scene_cache.has(other) or not two_scenes_fit():
+	if scene_cache.has(other) or not two_scenes_fit() or (other == "world" and not world_map_open()):
 		return
 	if Time.get_ticks_msec() - maxi(last_interaction_msec, scene_switch_msec) < PREWARM_IDLE_MSEC or not prewarm_may_continue():
 		return
@@ -2657,9 +2835,19 @@ func drain_retired_scenes(urgent := false) -> void:
 			node.free()
 		freed += 1
 
+## «Language · Язык» (v6_menu.gd, build 1032): the new language is saved; the game scene is built
+## again from the start, so every window, caption and server text appears in it (the settlement
+## is on the server; the cached copy of another language is not shown, session_store.gd).
+func reload_for_language() -> void:
+	set_process_input(false)
+	if is_instance_valid(hud):
+		hud.visible = false
+	get_tree().reload_current_scene.call_deferred()
+
 func _exit_tree() -> void:
-	# Window scripts still compiling on a worker thread (v6_panels.warm_views) finish first.
-	v6_panels.finish_warm()
+	# Window scripts still compiling on a worker thread (v6_panels.warm_views) finish first; then the
+	# windows let go of the panels object (a reference cycle that otherwise outlives the scene).
+	v6_panels.dispose()
 
 func _notification(what: int) -> void:
 	if combat_diagnostics != null:
@@ -2715,6 +2903,9 @@ func reset_gestures() -> void:
 func close_modal() -> void:
 	if modal.visible:
 		Sound.ui("close")
+	modal_required = false
+	if is_instance_valid(modal_close):
+		modal_close.show()
 	result_open = false
 	modal_scroll.set_modal_active(false)
 	economy_rows.clear()
@@ -2788,11 +2979,11 @@ func show_world_marches() -> void:
 	v6_panels.world_view.marches()
 
 func show_environment_catalog(category_index := 0) -> void:
-	open_modal("Окружение мира", "right")
+	open_modal(Lang.t("Окружение мира"), "right")
 	if environment_atlas == null:
 		environment_atlas = load(data.environmentAtlas)
-	var categories := ["Все объекты", "Деревья", "Растения", "Скалы и камни", "Ландшафт", "Ресурсы",
-		"Вода", "Постройки", "Мелкие детали", "Животные"]
+	var categories := [Lang.t("Все объекты"), Lang.t("Деревья"), Lang.t("Растения"), Lang.t("Скалы и камни"), Lang.t("Ландшафт"), Lang.t("Ресурсы"),
+		Lang.t("Вода"), Lang.t("Постройки"), Lang.t("Мелкие детали"), Lang.t("Животные")]
 	var groups := [[], [1, 2, 3], [4], [5, 6, 7], [8], [9], [10], [11], [12], [13]]
 	var filter := OptionButton.new()
 	for category in categories:
@@ -2828,11 +3019,13 @@ func show_environment_catalog(category_index := 0) -> void:
 		item.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		item.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		item.expand_icon = true
+		# Two lines for a long name («Old massive tree») instead of «Old massiv…».
+		item.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		item.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		item.custom_minimum_size = Vector2(118, 94)
+		item.custom_minimum_size = Vector2(118, 112)
 		item.tooltip_text = entry.name
 	if generation == modal_generation:
-		button(modal_body, "К общему миру", show_world_directory)
+		button(modal_body, Lang.t("К общему миру"), show_world_directory)
 
 func focus_environment(entry: Dictionary, category_index: int) -> void:
 	var index: int = data.environment.find_custom(func(item): return item.id == entry.id)
@@ -2846,11 +3039,11 @@ func focus_environment(entry: Dictionary, category_index: int) -> void:
 		stage.target = stage.point(item)
 		stage.zoom = 47.0
 		stage.update_visible_batches()
-		row(modal_body, "Координаты · %d : %d" % [roundi(item.x + 150), roundi(item.z + 120)])
-		button(modal_body, "Рассмотреть на карте", close_modal)
+		row(modal_body, Lang.t("Координаты · %d : %d") % [roundi(item.x + 150), roundi(item.z + 120)])
+		button(modal_body, Lang.t("Рассмотреть на карте"), close_modal)
 	else:
-		row(modal_body, "У этого объекта нет размещения на карте.")
-	button(modal_body, "К окружению", show_environment_catalog.bind(category_index))
+		row(modal_body, Lang.t("У этого объекта нет размещения на карте."))
+	button(modal_body, Lang.t("К окружению"), show_environment_catalog.bind(category_index))
 
 func focus_own_city() -> void:
 	for city in state.world.cities:
@@ -2860,6 +3053,9 @@ func focus_own_city() -> void:
 
 func focus_army(army: Dictionary) -> void:
 	var scene_name := "world" if army.has("worldKind") else "city"
+	if scene_name == "world" and not world_map_open():
+		explain_world_lock()
+		return
 	await show_scene(scene_name)
 	if map_name != scene_name:
 		return
@@ -2899,7 +3095,7 @@ func apply_safe_area() -> void:
 		hud_outer.offset_right = -SafeArea.right(HUD_MARGIN.z)
 		hud_outer.offset_bottom = -SafeArea.bottom(HUD_MARGIN.w)
 	if forest_progress != null:
-		var plate: Vector2 = ForestProgress.PLATE_SIZE
+		var plate := Vector2(float(forest_progress.get("plate_width")), ForestProgress.PLATE_SIZE.y)
 		forest_progress.offset_left = SafeArea.left(FOREST_PROGRESS_MARGIN.x)
 		forest_progress.offset_right = forest_progress.offset_left + plate.x
 		forest_progress.offset_bottom = -SafeArea.bottom(FOREST_PROGRESS_MARGIN.y)
@@ -2945,6 +3141,9 @@ func place_modal(layout: String) -> void:
 		"dialog":
 			# Confirmations and the pairing code (stage 4b): a small centred window.
 			offsets = Rect2(-300, -190, 600, 380)
+		"account":
+			# PC accounts (src/pc/account_flow.gd): the email, code and saved windows, everything in view.
+			offsets = Rect2(-360, -292, 720, 584)
 		"strip":
 			# Construction strip (src/build_strip.gd): the whole screen, no panel; the blurred
 			# city (city_backdrop) is the window's background.
@@ -3134,10 +3333,11 @@ func build_modal_top() -> void:
 func short_amount(value: int) -> String:
 	var amount := str(value)
 	if value >= 1000000:
-		amount = "%.1f млн" % (value / 1000000.0)
+		amount = Lang.t("%.1f млн") % (value / 1000000.0)
 	elif value >= 1000:
-		amount = "%.1f тыс" % (value / 1000.0)
-	return amount.replace(".", ",")
+		amount = Lang.t("%.1f тыс") % (value / 1000.0)
+	# A decimal comma in Russian («3,6 тыс»), a point in English («3.6K»).
+	return amount if Lang.english() else amount.replace(".", ",")
 
 func refresh_modal_wallet() -> void:
 	if not is_instance_valid(modal_top) or not modal_top.visible or not state.has("city"):
@@ -3179,8 +3379,14 @@ func add_hero_art(art: Texture2D, tint := Color("#b98c52"), caption := "") -> vo
 	modal_hero.add_child(picture)
 
 func open_modal(title: String, layout := "center", eyebrow := "", art: Texture2D = null) -> void:
+	if modal_title != null:
+		modal_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_INHERIT
 	if not modal.visible:
 		Sound.ui("open")
+	# A window that must be answered says so itself after opening (account_flow.lock_window).
+	modal_required = false
+	if is_instance_valid(modal_close):
+		modal_close.show()
 	action_ring.close()
 	cancel_placement()
 	var strip := layout == "strip"
@@ -3419,32 +3625,32 @@ func open_building_ring(marker: Dictionary) -> void:
 	var level := int(building.level)
 	var actions: Array = []
 	var upgradable: bool = level < MAX_OPEN_BUILDING_LEVEL and building.type in data.upgradable
-	actions.append(["Улучшить" if upgradable else "Сведения", "upgrade" if upgradable else "info", inspect_building.bind(building)])
+	actions.append([Lang.t("Улучшить") if upgradable else Lang.t("Сведения"), "upgrade" if upgradable else "info", inspect_building.bind(building)])
 	var construction := building_order(str(building.id))
 	if not construction.is_empty() and construction.get("kind", "") != "clear":
-		actions.append(["Ускорить", "speed", show_speedups.bind("construction", construction, "")])
+		actions.append([Lang.t("Ускорить"), "speed", show_speedups.bind("construction", construction, "")])
 	var group: String = data.trainingGroups.get(building_definition(building.type).get("base", building.type), "")
 	if group != "":
-		actions.append(["Обучить", "train", open_recruitment.bind(building)])
+		actions.append([Lang.t("Обучить"), "train", open_recruitment.bind(building)])
 		# Active training in this building: speed up its running (first) order.
 		var queue: Array = state.city.get("military", {}).get("queues", {}).get(building.id, [])
 		if not queue.is_empty() and float(queue[0].get("endsAt", 0.0)) > timer_now() and not player_id.is_empty():
-			var title := "Ускорить" if construction.get("buildingId") != building.id else "Обучение"
+			var title := Lang.t("Ускорить") if construction.get("buildingId") != building.id else Lang.t("Обучение")
 			actions.append([title, "speed", show_speedups.bind("training", queue[0], building.id)])
 	if building.type in data.producers and not player_id.is_empty():
-		actions.append(["Собрать", "collect", command.bind({"kind":"kingdom","action":"collect","buildingId":building.id})])
+		actions.append([Lang.t("Собрать"), "collect", command.bind({"kind":"kingdom","action":"collect","buildingId":building.id})])
 	if building.type == "ECO-03":
-		actions.append(["Обмен", "trade", show_trade])
+		actions.append([Lang.t("Обмен"), "trade", show_trade])
 	if building.type == "SUP-01":
-		actions.append(["Лазарет", "heal", show_hospital])
+		actions.append([Lang.t("Лазарет"), "heal", show_hospital])
 	if building_definition(building.type).get("base", building.type) in ["SUP-03", "SUP-04"]:
-		actions.append(["Оборона", "defence", show_city_defence])
+		actions.append([Lang.t("Оборона"), "defence", show_city_defence])
 	if not marker.get("wall", false) and construction.get("buildingId") != building.id:
-		actions.append(["Переместить", "move", start_move.bind(building)])
+		actions.append([Lang.t("Переместить"), "move", start_move.bind(building)])
 	if upgradable:
-		actions.append(["Сведения", "info", inspect_building.bind(building)])
+		actions.append([Lang.t("Сведения"), "info", inspect_building.bind(building)])
 	Sound.ui("building_tap")
-	action_ring.open(str(building.id), "%s · ур. %d" % [building_title(building.type), level], marker.position, stage.camera, actions)
+	action_ring.open(str(building.id), Lang.t("%s · ур. %d") % [building_title(building.type), level], marker.position, stage.camera, actions)
 
 func inspect_building(building: Dictionary) -> void:
 	if is_v6_server():
@@ -3453,24 +3659,24 @@ func inspect_building(building: Dictionary) -> void:
 		else:
 			await v6_panels.inspect_instance(str(building.id))
 		return
-	open_modal(building_title(building.type), "right", "ПОСЕЛЕНИЕ")
+	open_modal(building_title(building.type), "right", Lang.t("ПОСЕЛЕНИЕ"))
 	var level := int(building.level)
-	row(modal_body,"Уровень %d" % level)
+	row(modal_body,Lang.t("Уровень %d") % level)
 	var metrics: Dictionary = data.buildingTerms.get(building.type, {})
 	if metrics.get("production") != null:
-		row(modal_body, "%s · +%d/мин" % [RESOURCE_NAMES[metrics.production], int(metrics.rates[clampi(level, 1, 5) - 1])])
+		row(modal_body, Lang.t("%s · +%d/мин") % [RESOURCE_NAMES[metrics.production], int(metrics.rates[clampi(level, 1, 5) - 1])])
 	if int(metrics.get("storage", 0)) > 0:
-		row(modal_body, "Вместимость · +%d" % (int(metrics.storage) * level))
+		row(modal_body, Lang.t("Вместимость · +%d") % (int(metrics.storage) * level))
 	var construction := building_order(str(building.id))
 	if not construction.is_empty():
-		countdown("Улучшение в процессе", construction.endsAt)
-		button(modal_body, "Ускорить строительство", show_speedups.bind("construction", construction, ""))
+		countdown(Lang.t("Улучшение в процессе"), construction.endsAt)
+		button(modal_body, Lang.t("Ускорить строительство"), show_speedups.bind("construction", construction, ""))
 	if not state.city.get("kingdom") is Dictionary:
 		var definition := building_definition(building.type)
 		if not state.city.get("legacyUpgrades") is Dictionary:
 			for target_level in range(1, mini(int(definition.get("maxLevel", 1)), MAX_OPEN_BUILDING_LEVEL) + 1):
 				if target_level != level:
-					button(modal_body, "Уровень %d" % target_level, command.bind({"kind":"legacyBuilding",
+					button(modal_body, Lang.t("Уровень %d") % target_level, command.bind({"kind":"legacyBuilding",
 						"action":"level", "buildingId":building.id, "level":target_level}), not player_id.is_empty())
 		for variant in data.buildings:
 			if variant.id != building.type and variant.base == definition.get("base", building.type) and data.types.has(variant.id):
@@ -3484,28 +3690,28 @@ func inspect_building(building: Dictionary) -> void:
 		if base == "ECO-05":
 			for prerequisite in data.upgradeRequirements.get(str(level + 1), []):
 				if not state.city.buildings.any(func(item): return building_definition(item.type).get("base") == prerequisite[0] and item.level >= prerequisite[1]):
-					row(modal_body, "Требуется %s · ур. %d" % [building_title(prerequisite[0]), int(prerequisite[1])])
+					row(modal_body, Lang.t("Требуется %s · ур. %d") % [building_title(prerequisite[0]), int(prerequisite[1])])
 					available = false
 		elif level >= hall_level():
-			row(modal_body, "Требуется ратуша уровня %d." % (level + 1))
+			row(modal_body, Lang.t("Требуется ратуша уровня %d.") % (level + 1))
 			available = false
 		if construction.is_empty() and not builder_ready():
 			add_workers_note(modal_body)
 		elif construction.is_empty() and not can_afford(terms.cost):
-			row(modal_body, "Недостаточно ресурсов.")
-		panel_action(modal_body,"Улучшить",command.bind({"kind":"kingdom","action":"upgrade","buildingId":building.id,"expectedLevel":level}),not player_id.is_empty() and available)
+			row(modal_body, Lang.t("Недостаточно ресурсов."))
+		panel_action(modal_body,Lang.t("Улучшить"),command.bind({"kind":"kingdom","action":"upgrade","buildingId":building.id,"expectedLevel":level}),not player_id.is_empty() and available)
 	elif level >= MAX_OPEN_BUILDING_LEVEL and building.type in data.upgradable:
-		row(modal_body, "Достигнут максимальный уровень текущего этапа. " + SOON_LINE + ".")
+		row(modal_body, Lang.t("Достигнут максимальный уровень текущего этапа. ") + SOON_LINE + ".")
 	if building.type in data.producers:
-		button(modal_body, "Собрать ресурсы", command.bind({"kind":"kingdom","action":"collect","buildingId":building.id}),not player_id.is_empty())
+		button(modal_body, Lang.t("Собрать ресурсы"), command.bind({"kind":"kingdom","action":"collect","buildingId":building.id}),not player_id.is_empty())
 	if building.type == "ECO-03":
-		button(modal_body, "Обменять ресурсы", show_trade, not player_id.is_empty())
+		button(modal_body, Lang.t("Обменять ресурсы"), show_trade, not player_id.is_empty())
 	if building.type == "SUP-01":
-		button(modal_body, "Лазарет", show_hospital)
+		button(modal_body, Lang.t("Лазарет"), show_hospital)
 	var defence_base: String = building_definition(building.type).get("base", building.type)
 	if defence_base in ["SUP-03", "SUP-04"]:
 		add_defence_rows(modal_body, defence_base, level)
-		button(modal_body, "Оборона поселения", show_city_defence)
+		button(modal_body, Lang.t("Оборона поселения"), show_city_defence)
 	var group: String = data.trainingGroups.get(building_definition(building.type).get("base", building.type), "")
 	if group == "":
 		return
@@ -3519,9 +3725,9 @@ func inspect_building(building: Dictionary) -> void:
 		queue_row.add_child(label)
 		bind_countdown(label, "%s × %d" % [unit.get("name", order.unitId), int(order.quantity)], order.endsAt)
 		if order == queue[0]:
-			button(queue_row, "Ускорить", show_speedups.bind("training", order, building.id), not player_id.is_empty())
-		button(queue_row, "Отменить", confirm_cancel_training.bind(building, order), not player_id.is_empty())
-	panel_action(modal_body, "Подготовка войск", open_recruitment.bind(building))
+			button(queue_row, Lang.t("Ускорить"), show_speedups.bind("training", order, building.id), not player_id.is_empty())
+		button(queue_row, Lang.t("Отменить"), confirm_cancel_training.bind(building, order), not player_id.is_empty())
+	panel_action(modal_body, Lang.t("Подготовка войск"), open_recruitment.bind(building))
 
 # ---------------------------------------------------------------- defence
 
@@ -3550,9 +3756,9 @@ func defence_table(parent: Container, rows: Array, next_rows: Array = []) -> voi
 			card_note(grid, "→ " + later if later != rows[i][1] else "", Color("#9fd27a"), 15)
 
 func defence_note(parent: Container) -> void:
-	var text := "Действует, когда на город нападают с мировой карты: защита гарнизона, лучники на стенах и меньше потерь."
+	var text := Lang.t("Действует, когда на город нападают с мировой карты: защита гарнизона, лучники на стенах и меньше потерь.")
 	if not defence_active():
-		text = "Сервер ещё не обновлён: пока в бою за город считается только гарнизон. После обновления сервера (city-defence) эти показатели начнут действовать при нападении с мировой карты."
+		text = Lang.t("Сервер ещё не обновлён: пока в бою за город считается только гарнизон. После обновления сервера (city-defence) эти показатели начнут действовать при нападении с мировой карты.")
 	card_note(parent, text, Color("#c9b58f"), 14).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func add_defence_rows(parent: Container, base: String, level: int) -> void:
@@ -3560,11 +3766,11 @@ func add_defence_rows(parent: Container, base: String, level: int) -> void:
 	var wall := built_level("SUP-03")
 	var watch := built_level("SUP-04")
 	if base == "SUP-03":
-		card_note(parent, "Стены поселения · ур. %d" % level, Color("#f2dfac"), 18)
+		card_note(parent, Lang.t("Стены поселения · ур. %d") % level, Color("#f2dfac"), 18)
 		var later := CityDefence.wall_rows(CityDefence.stats(hall, mini(wall + 1, 5), watch)) if wall < 5 else []
 		defence_table(parent, CityDefence.wall_rows(CityDefence.stats(hall, wall, watch)), later)
 	else:
-		card_note(parent, "Сторожевая башня · ур. %d" % level, Color("#f2dfac"), 18)
+		card_note(parent, Lang.t("Сторожевая башня · ур. %d") % level, Color("#f2dfac"), 18)
 		var later := CityDefence.watchtower_rows(hall, wall, mini(watch + 1, 5)) if watch < 5 else []
 		defence_table(parent, CityDefence.watchtower_rows(hall, wall, watch), later)
 	defence_note(parent)
@@ -3577,57 +3783,57 @@ func show_city_defence() -> void:
 		await v6_panels.inspect("B18")
 		return
 	action_ring.close()
-	open_modal("Оборона поселения", "right", "СТЕНЫ И БАШНИ")
+	open_modal(Lang.t("Оборона поселения"), "right", Lang.t("СТЕНЫ И БАШНИ"))
 	var hall := hall_level()
 	var walls = stage.walls if is_instance_valid(stage) and map_name == "city" else null
 	var wall := built_level("SUP-03")
 	var watch := built_level("SUP-04")
 	var now := CityDefence.stats(hall, wall, watch)
-	card_note(modal_body, "Стены", Color("#f2dfac"), 20)
+	card_note(modal_body, Lang.t("Стены"), Color("#f2dfac"), 20)
 	if now.standing:
-		var status := "Частокол с башнями стоит вокруг двора с ратуши II."
+		var status := Lang.t("Частокол с башнями стоит вокруг двора с ратуши II.")
 		if wall > 0:
-			status = "Стены и ворота · ур. %d. %s" % [wall, ["", "Деревянный частокол.", "Деревянный частокол выше.", "Каменные башни.", "Каменные башни, стена выше.", "Каменная стена с зубцами."][wall]]
+			status = Lang.t("Стены и ворота · ур. %d. %s") % [wall, ["", Lang.t("Деревянный частокол."), Lang.t("Деревянный частокол выше."), Lang.t("Каменные башни."), Lang.t("Каменные башни, стена выше."), Lang.t("Каменная стена с зубцами.")][wall]]
 		row(modal_body, status)
 		var later := CityDefence.wall_rows(CityDefence.stats(hall, mini(wall + 1, 5), watch)) if wall < 5 else []
 		defence_table(modal_body, CityDefence.wall_rows(now), later)
 		if wall == 0:
-			row(modal_body, "Постройте «Стены и ворота» (ратуша %d) и улучшайте их: каждый уровень усиливает город." % int(data.unlockLevels.get("SUP-03", 3)))
+			row(modal_body, Lang.t("Постройте «Стены и ворота» (ратуша %d) и улучшайте их: каждый уровень усиливает город.") % int(data.unlockLevels.get("SUP-03", 3)))
 		elif wall < 5:
-			row(modal_body, "Справа — что даст следующий уровень «Стен и ворот».")
+			row(modal_body, Lang.t("Справа — что даст следующий уровень «Стен и ворот»."))
 		else:
-			row(modal_body, "Стены последнего уровня: наибольшая защита города.")
+			row(modal_body, Lang.t("Стены последнего уровня: наибольшая защита города."))
 	else:
-		row(modal_body, "Стены встанут вокруг двора, когда ратуша достигнет уровня 2. Пока город защищает только гарнизон.")
-	card_note(modal_body, "Сторожевая башня", Color("#f2dfac"), 20)
+		row(modal_body, Lang.t("Стены встанут вокруг двора, когда ратуша достигнет уровня 2. Пока город защищает только гарнизон."))
+	card_note(modal_body, Lang.t("Сторожевая башня"), Color("#f2dfac"), 20)
 	if watch > 0:
 		var later := CityDefence.watchtower_rows(hall, wall, mini(watch + 1, 5)) if watch < 5 else []
 		defence_table(modal_body, CityDefence.watchtower_rows(hall, wall, watch), later)
 	else:
-		row(modal_body, "Не построена · откроется с ратуши %d. Добавляет лучников и защиту гарнизону." % int(data.unlockLevels.get("SUP-04", 3)))
+		row(modal_body, Lang.t("Не построена · откроется с ратуши %d. Добавляет лучников и защиту гарнизону.") % int(data.unlockLevels.get("SUP-04", 3)))
 	defence_note(modal_body)
-	card_note(modal_body, "Двор", Color("#f2dfac"), 20)
+	card_note(modal_body, Lang.t("Двор"), Color("#f2dfac"), 20)
 	if walls != null:
 		var size: Vector2 = walls.yard_size()
-		row(modal_body, "Двор %d × %d м · ратуша ур. %d · свободных участков внутри: %d" % [roundi(size.x), roundi(size.y), hall, stage.empty_plots.size()])
+		row(modal_body, Lang.t("Двор %d × %d м · ратуша ур. %d · свободных участков внутри: %d") % [roundi(size.x), roundi(size.y), hall, stage.empty_plots.size()])
 		if hall < 5:
 			var grow: float = walls.yard_extent(hall + 1) - walls.yard_extent(hall)
-			row(modal_body, "Ратуша ур. %d: стена отодвинется примерно на %d м, внутри появятся новые участки." % [hall + 1, roundi(grow)])
+			row(modal_body, Lang.t("Ратуша ур. %d: стена отодвинется примерно на %d м, внутри появятся новые участки.") % [hall + 1, roundi(grow)])
 		else:
-			row(modal_body, "Двор достиг наибольшего размера текущего этапа.")
-	panel_action(modal_body, "Строить оборону", show_build_menu.bind("support"))
+			row(modal_body, Lang.t("Двор достиг наибольшего размера текущего этапа."))
+	panel_action(modal_body, Lang.t("Строить оборону"), show_build_menu.bind("support"))
 
 func confirm_cancel_training(building: Dictionary, order: Dictionary) -> void:
-	open_modal("Отменить обучение?", "center", "ДРЕНОВАР · ОРУЖЕЙНАЯ")
+	open_modal(Lang.t("Отменить обучение?"), "center", Lang.t("ДРЕНОВАР · ОРУЖЕЙНАЯ"))
 	var refund: bool = not state.city.demo.get("unlimitedResources", false)
 	if order.has("chargedCost"):
 		refund = not order.chargedCost.is_empty()
-	row(modal_body, "Воины из этого заказа не будут добавлены.")
+	row(modal_body, Lang.t("Воины из этого заказа не будут добавлены."))
 	if refund:
-		row(modal_body, "Списанные ресурсы вернутся.")
-	panel_action(modal_body, "Да, отменить", command.bind({"kind":"cancelTraining", "orderId":order.id},
+		row(modal_body, Lang.t("Списанные ресурсы вернутся."))
+	panel_action(modal_body, Lang.t("Да, отменить"), command.bind({"kind":"cancelTraining", "orderId":order.id},
 		refresh_recruitment.bind(building.id, order.unitId, 1)), true, true)
-	button(modal_body, "Продолжить обучение", open_recruitment.bind(building, order.unitId))
+	button(modal_body, Lang.t("Продолжить обучение"), open_recruitment.bind(building, order.unitId))
 
 func unit_for_id(id: String) -> Dictionary:
 	for unit in data.englishRoster:
@@ -3711,7 +3917,7 @@ func send_training(building: Dictionary, unit: Dictionary, amount: int) -> void:
 	list = pending_training.get(building.id, [])
 	list = list.filter(func(entry): return entry.key != key)
 	pending_training[building.id] = list
-	message.text = "" if ok else "Найм не выполнен: " + last_command_error
+	message.text = "" if ok else Lang.t("Найм не выполнен: ") + last_command_error
 	if modal.visible and recruitment_view.get("building", "") == building.id and recruitment_view.get("generation", -1) == modal_generation:
 		refresh_recruitment(building.id, str(recruitment_view.unit), amount)
 		if not ok:
@@ -3727,18 +3933,18 @@ func refresh_recruitment(building_id: String, unit_id: String, quantity: int) ->
 
 func show_recruitment(building: Dictionary, unit: Dictionary, queue_has_room: bool, quantity := 1) -> void:
 	var base: String = building_definition(building.type).get("base", building.type)
-	open_modal("%s · ур. %d" % [RECRUIT_FACILITIES.get(base, building_title(building.type)), int(building.level)],
-		"wide", "ДРЕНОВАР · ОРУЖЕЙНАЯ")
+	open_modal(Lang.t("%s · ур. %d") % [Lang.t(RECRUIT_FACILITIES.get(base, building_title(building.type))), int(building.level)],
+		"wide", Lang.t("ДРЕНОВАР · ОРУЖЕЙНАЯ"))
 	modal_tools.show()
 	var buildings := recruitment_buildings()
 	for type in RECRUIT_FACILITIES:
 		var index := buildings.find_custom(func(item): return building_definition(item.type).get("base") == type)
 		var candidate: Dictionary = buildings[index] if index >= 0 else {}
-		var tab := button(modal_tools, RECRUIT_FACILITIES[type], open_recruitment.bind(candidate), index >= 0)
+		var tab := button(modal_tools, Lang.t(RECRUIT_FACILITIES[type]), open_recruitment.bind(candidate), index >= 0)
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if candidate.get("id") == building.id:
 			UiKit.style_button(tab, "primary")
-	button(modal_tools, "I · Англия ▾", show_military_cultures)
+	button(modal_tools, Lang.t("I · Англия ▾"), show_military_cultures)
 
 	var layout := HBoxContainer.new()
 	layout.add_theme_constant_override("separation", 10)
@@ -3770,7 +3976,7 @@ func show_recruitment(building: Dictionary, unit: Dictionary, queue_has_room: bo
 	var name_label := Label.new()
 	name_label.text = unit.name
 	var rank := Label.new()
-	rank.text = "РАНГ %s · %s" % [["I", "II", "III", "IV", "V"][tier - 1], unit.get("unit_class", "")]
+	rank.text = Lang.t("РАНГ %s · %s") % [["I", "II", "III", "IV", "V"][tier - 1], unit.get("unit_class", "")]
 	rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rank.add_theme_font_size_override("font_size", 14)
 	rank.add_theme_color_override("font_color", RANK_COLOURS[tier - 1][0].lightened(0.45))
@@ -3814,17 +4020,17 @@ func show_recruitment(building: Dictionary, unit: Dictionary, queue_has_room: bo
 	var stats := GridContainer.new()
 	stats.columns = 2
 	browser.add_child(stats)
-	for item in [["Мощь", unit.power], ["Атака", unit.attack], ["Защита", unit.defense], ["Гарнизон", owned]]:
+	for item in [[Lang.t("Мощь"), unit.power], [Lang.t("Атака"), unit.attack], [Lang.t("Защита"), unit.defense], [Lang.t("Гарнизон"), owned]]:
 		var stat := Label.new()
 		stat.text = "%s  %d" % [item[0], int(item[1])]
 		stat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		stat.add_theme_font_size_override("font_size", 16)
 		stats.add_child(stat)
 	var attributes := VBoxContainer.new()
-	button(browser, "Характеристики и роль", func(): attributes.visible = not attributes.visible)
+	button(browser, Lang.t("Характеристики и роль"), func(): attributes.visible = not attributes.visible)
 	browser.add_child(attributes)
 	attributes.hide()
-	row(attributes, "Здоровье %d · Скорость %.1f" % [int(unit.hp), float(unit.speed)])
+	row(attributes, Lang.t("Здоровье %d · Скорость %.1f") % [int(unit.hp), float(unit.speed)])
 	for key in ["strengths", "weakness", "special"]:
 		if not str(unit.get(key, "")).is_empty():
 			row(attributes, unit[key])
@@ -3833,7 +4039,7 @@ func show_recruitment(building: Dictionary, unit: Dictionary, queue_has_room: bo
 	order.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	order.size_flags_stretch_ratio = 0.60
 	layout.add_child(order)
-	row(order, "Число воинов · до 100 за заказ")
+	row(order, Lang.t("Число воинов · до 100 за заказ"))
 	var numbers := HBoxContainer.new()
 	order.add_child(numbers)
 	var count := SpinBox.new()
@@ -3869,7 +4075,7 @@ func show_recruitment(building: Dictionary, unit: Dictionary, queue_has_room: bo
 	cost_row.add_theme_constant_override("separation", 14)
 	terms_box.add_child(cost_row)
 	terms_box.add_child(quote)
-	var train := panel_action(order, "Обучить", func(): pass)
+	var train := panel_action(order, Lang.t("Обучить"), func(): pass)
 	var reason := Label.new()
 	reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	reason.add_theme_color_override("font_color", UiKit.WARN)
@@ -3893,24 +4099,24 @@ func show_recruitment(building: Dictionary, unit: Dictionary, queue_has_room: bo
 			costs[resource] = cost * int(amount)
 		var reduction := clampi(int(building.level) - 1, 0, 4) * 8 if state.city.get("kingdom", state.city.get("legacyUpgrades")) is Dictionary else 0
 		var seconds := maxi(1, ceili(float(unit.train_seconds) * amount * (1.0 - reduction / 100.0)))
-		quote.text = "Время обучения · %d сек." % seconds
+		quote.text = Lang.t("Время обучения · %d сек.") % seconds
 		fill_cost_row(cost_row, costs)
 		var affordable := can_afford(costs)
 		# A short pause after a press so one tap never becomes two orders.
 		var just_pressed := Time.get_ticks_msec() - last_training_press_msec < 600
 		train.disabled = submission.pending or just_pressed or player_id.is_empty() or not paid_training or not queue_has_room or not unlocked or not affordable
-		train.text = "Принято" if submission.pending else "Обучить %d" % int(amount)
+		train.text = Lang.t("Принято") if submission.pending else Lang.t("Обучить %d") % int(amount)
 		reason.text = ""
 		if not paid_training:
-			reason.text = "Подключаем списание ресурсов для этого поселения."
+			reason.text = Lang.t("Подключаем списание ресурсов для этого поселения.")
 		elif not unlocked:
-			reason.text = "Требуется ратуша %d-го уровня и военное здание %d-го уровня." % [int(levels[0]), int(levels[1])]
+			reason.text = Lang.t("Требуется ратуша %d-го уровня и военное здание %d-го уровня.") % [int(levels[0]), int(levels[1])]
 		elif not queue_has_room:
-			reason.text = "Очередь заполнена"
+			reason.text = Lang.t("Очередь заполнена")
 		elif not affordable:
-			reason.text = "Недостаточно ресурсов"
+			reason.text = Lang.t("Недостаточно ресурсов")
 		elif player_id.is_empty():
-			reason.text = "Войдите в аккаунт"
+			reason.text = Lang.t("Войдите в аккаунт")
 		reason.visible = not reason.text.is_empty()
 	update_quote.call(count.value)
 	count.value_changed.connect(update_quote)
@@ -3938,16 +4144,16 @@ func show_recruitment(building: Dictionary, unit: Dictionary, queue_has_room: bo
 		submission.pending = true
 		update_quote.call(count.value)
 		send_training(building, unit, amount))
-	button(order, "Улучшить здание", inspect_building.bind(building))
-	row(order, "ОЧЕРЕДЬ %d / 3" % mini(3, queue.size() + sending.size()))
+	button(order, Lang.t("Улучшить здание"), inspect_building.bind(building))
+	row(order, Lang.t("ОЧЕРЕДЬ %d / 3") % mini(3, queue.size() + sending.size()))
 	for index in 3:
 		if index >= queue.size():
 			var waiting := index - queue.size()
 			if waiting < sending.size():
 				var entry: Dictionary = sending[waiting]
-				row(order, "%d · %s × %d · отправляем…" % [index + 1, unit_for_id(entry.unitId).get("name", entry.unitId), int(entry.quantity)])
+				row(order, Lang.t("%d · %s × %d · отправляем…") % [index + 1, unit_for_id(entry.unitId).get("name", entry.unitId), int(entry.quantity)])
 			else:
-				row(order, "%d · Свободное место" % (index + 1))
+				row(order, Lang.t("%d · Свободное место") % (index + 1))
 			continue
 		var entry: Dictionary = queue[index]
 		var timer := Label.new()
@@ -3956,14 +4162,14 @@ func show_recruitment(building: Dictionary, unit: Dictionary, queue_has_room: bo
 		var controls := HBoxContainer.new()
 		order.add_child(controls)
 		if index == 0:
-			button(controls, "Ускорить", show_speedups.bind("training", entry, building.id), not player_id.is_empty())
-		button(controls, "Отменить", confirm_cancel_training.bind(building, entry), not player_id.is_empty())
+			button(controls, Lang.t("Ускорить"), show_speedups.bind("training", entry, building.id), not player_id.is_empty())
+		button(controls, Lang.t("Отменить"), confirm_cancel_training.bind(building, entry), not player_id.is_empty())
 	modal_footer.show()
 	var reserves := Label.new()
-	reserves.text = "Королевство · ресурсы и очередь сохраняются" if state.city.get("kingdom") is Dictionary else "Запасы основателя"
+	reserves.text = Lang.t("Королевство · ресурсы и очередь сохраняются") if state.city.get("kingdom") is Dictionary else Lang.t("Запасы основателя")
 	reserves.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	modal_footer.add_child(reserves)
-	button(modal_footer, "Готовые войска →", show_armies)
+	button(modal_footer, Lang.t("Готовые войска →"), show_armies)
 
 const RANK_COLOURS := [[Color("#6d7276"), Color("#24272a")], [Color("#46804f"), Color("#15291a")],
 	[Color("#3f63a0"), Color("#152239")], [Color("#70499c"), Color("#241634")], [Color("#b08a3e"), Color("#382810")]]
@@ -4058,7 +4264,7 @@ func create_unit_preview(parent: Container, height: int, portrait: Texture2D = n
 		fallback = art
 	else:
 		var loading := Label.new()
-		loading.text = "Загружаем модель…"
+		loading.text = Lang.t("Загружаем модель…")
 		loading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		loading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		loading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4158,7 +4364,7 @@ func load_unit_preview(preview: SubViewportContainer, visual: Dictionary, framin
 # scenes the city draws), the build time, the cost and what the level improves.
 func add_upgrade_preview(parent: Container, building: Dictionary, level: int, terms: Dictionary) -> void:
 	var title := Label.new()
-	title.text = "Улучшение: уровень %d → %d" % [level, level + 1]
+	title.text = Lang.t("Улучшение: уровень %d → %d") % [level, level + 1]
 	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_font_override("font", UiKit.LABEL_FONT)
 	title.add_theme_color_override("font_color", UiKit.BRONZE)
@@ -4173,13 +4379,13 @@ func add_upgrade_preview(parent: Container, building: Dictionary, level: int, te
 		var preview := create_unit_preview(column, 170)
 		preview.name = "UpgradePreview%d" % target
 		var caption := Label.new()
-		caption.text = ("Сейчас · ур. %d" if target == level else "После · ур. %d") % target
+		caption.text = (Lang.t("Сейчас · ур. %d") if target == level else Lang.t("После · ур. %d")) % target
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		caption.add_theme_color_override("font_color", UiKit.INK_MUTED if target == level else UiKit.GOOD)
 		column.add_child(caption)
 		load_building_preview(preview, building.type, target)
-	row(parent, "Время улучшения · %s" % duration_label(int(terms.seconds)))
-	row(parent, "Стоимость · %s" % cost_label(terms.cost))
+	row(parent, Lang.t("Время улучшения · %s") % duration_label(int(terms.seconds)))
+	row(parent, Lang.t("Стоимость · %s") % cost_label(terms.cost))
 	for gain in upgrade_gains(building.type, level):
 		var label := Label.new()
 		label.text = "▲ " + str(gain)
@@ -4193,18 +4399,18 @@ func upgrade_gains(type: String, level: int) -> Array:
 	if metrics.get("production") != null:
 		var now := int(metrics.rates[clampi(level, 1, 5) - 1])
 		var next := int(metrics.rates[clampi(level + 1, 1, 5) - 1])
-		gains.append("%s · %d → %d/мин (+%d)" % [RESOURCE_NAMES[metrics.production], now, next, next - now])
+		gains.append(Lang.t("%s · %d → %d/мин (+%d)") % [RESOURCE_NAMES[metrics.production], now, next, next - now])
 	if int(metrics.get("storage", 0)) > 0:
-		gains.append("Вместимость · %d → %d" % [int(metrics.storage) * level, int(metrics.storage) * (level + 1)])
+		gains.append(Lang.t("Вместимость · %d → %d") % [int(metrics.storage) * level, int(metrics.storage) * (level + 1)])
 	var base: String = building_definition(type).get("base", type)
 	if base in ["SUP-01", "MIL-01", "MIL-02", "MIL-03", "MIL-05"]:
-		gains.append("Время лечения и обучения · −%d%% → −%d%%" % [(level - 1) * 8, level * 8])
+		gains.append(Lang.t("Время лечения и обучения · −%d%% → −%d%%") % [(level - 1) * 8, level * 8])
 	if base in ["SUP-03", "SUP-04"]:
-		gains.append("Оборона поселения усиливается, стена становится выше и прочнее")
+		gains.append(Lang.t("Оборона поселения усиливается, стена становится выше и прочнее"))
 	if base == "ECO-05":
-		gains.append("Двор и стена города расширяются, открываются новые постройки")
+		gains.append(Lang.t("Двор и стена города расширяются, открываются новые постройки"))
 	if gains.is_empty():
-		gains.append("Здание становится больше и получает новый облик")
+		gains.append(Lang.t("Здание становится больше и получает новый облик"))
 	return gains
 
 func building_preview_parts(type: String, level: int) -> Array:
@@ -4320,14 +4526,14 @@ func world_kind(encounter: Dictionary) -> String:
 	return "velkor" if species.is_empty() or species == "velkor" else species
 
 func show_city_hunt() -> void:
-	open_modal("Цели охоты", "garrison", "ДИКИЕ ЗЕМЛИ")
+	open_modal(Lang.t("Цели охоты"), "garrison", Lang.t("ДИКИЕ ЗЕМЛИ"))
 	append_hunt_targets(state.get("encounters", []))
 	modal_footer.show()
-	UiKit.style_button(button(modal_footer, "К поселению", show_city_actions), "tertiary", 18).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UiKit.style_button(button(modal_footer, Lang.t("К поселению"), show_city_actions), "tertiary", 18).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 func show_world_hunt() -> void:
-	open_modal("Цели охоты", "right", "ДРЕНОВАР · ДИКИЕ ЗЕМЛИ")
-	append_hunt_targets(state.world.encounters)
+	open_modal(Lang.t("Цели охоты"), "right", Lang.t("ДРЕНОВАР · ДИКИЕ ЗЕМЛИ"))
+	append_hunt_targets(v6_panels.world_view.nearest_first(state.world.encounters))
 	v6_panels.world_view.back_to_world()
 
 func append_hunt_targets(encounters: Array) -> void:
@@ -4338,8 +4544,8 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		v6_panels.formation(id, title)
 		return
 	var city := kind == "city"
-	open_modal("Создать войско" if city else "Сбор отряда", "wide" if city else "right",
-		"DRENOVAR · ПОХОД" if city else "ДРЕНОВАР · ВОЕННЫЙ СОВЕТ")
+	open_modal(Lang.t("Создать войско") if city else Lang.t("Сбор отряда"), "wide" if city else "right",
+		Lang.t("DRENOVAR · ПОХОД") if city else Lang.t("ДРЕНОВАР · ВОЕННЫЙ СОВЕТ"))
 	var layout := HBoxContainer.new()
 	layout.add_theme_constant_override("separation", 13)
 	modal_body.add_child(layout)
@@ -4355,14 +4561,14 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		var aside := VBoxContainer.new()
 		aside.add_theme_constant_override("separation", 8)
 		formation.add_child(aside)
-		UiKit.section_header(aside, "Состав отряда")
+		UiKit.section_header(aside, Lang.t("Состав отряда"))
 		slots.add_theme_constant_override("separation", 6)
 		aside.add_child(slots)
 		UiKit.label(aside, "%s → %s" % [state.city.name, title], 17, UiKit.BRONZE, UiKit.LABEL_FONT)
 		route_map.custom_minimum_size.y = 90
 		route_map.hide()
 		aside.add_child(route_map)
-		UiKit.style_button(button(aside, "Обучить ещё воинов", show_training_buildings), "secondary", 18)
+		UiKit.style_button(button(aside, Lang.t("Обучить ещё воинов"), show_training_buildings), "secondary", 18)
 	else:
 		roster.add_child(route_map)
 		route_map.hide()
@@ -4372,6 +4578,10 @@ func compose_march(kind: String, id: String, title: String) -> void:
 	roster.add_child(tools)
 	var selected := {}
 	var selection_batch := {"active": false}
+	# «Очистить», «Все доступные», «−» and «+» are on only where a press changes the party (QA
+	# 1032-pc3: Clear stayed on at an empty party, «+» and All available at a full one). Filled in
+	# below; lambdas capture locals by value, so the refresh lives in a shared dictionary.
+	var party_ui := {"refresh": Callable(), "rows": []}
 	var summary := Label.new()
 	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4383,13 +4593,13 @@ func compose_march(kind: String, id: String, title: String) -> void:
 	roster.add_child(quote)
 	modal_footer.show()
 	var back := inspect_current_settlement.bind(id) if kind == "pvp" else inspect_current_encounter.bind(id)
-	button(modal_footer, "Назад", back)
+	button(modal_footer, Lang.t("Назад"), back)
 	if city:
 		modal_footer.add_child(summary)
 	else:
 		# The narrow side panel keeps the footer for actions only.
 		roster.add_child(summary)
-	var send := panel_action(modal_footer, "Марш" if city else "Отправить отряд", func(): pass, false, not city)
+	var send := panel_action(modal_footer, Lang.t("Марш") if city else Lang.t("Отправить отряд"), func(): pass, false, not city)
 	send.name = "MarchSend"
 	var submit := {"order": {}, "sending": false}
 	var generation := modal_generation
@@ -4414,7 +4624,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 	blocked_timer.timeout.connect(func():
 		if generation == modal_generation and not submit.sending and not preview.units.is_empty():
 			timer.start())
-	var retry := button(roster, "Повторить расчёт", func():
+	var retry := button(roster, Lang.t("Повторить расчёт"), func():
 		blocked.until = 0
 		timer.start())
 	retry.hide()
@@ -4429,7 +4639,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 				units[unit_id] = count
 				power += count * int(unit_for_id(unit_id).power)
 		var total := total_units(units)
-		summary.text = "Мощь %s · войска %d / %d" % [compact_number(power), total, march_limit()]
+		summary.text = Lang.t("Мощь %s · войска %d / %d") % [compact_number(power), total, march_limit()]
 		if city:
 			empty(slots)
 			for unit_id in units:
@@ -4443,18 +4653,18 @@ func compose_march(kind: String, id: String, title: String) -> void:
 				var remove := button(slot, "%s × %d" % [unit.name, units[unit_id]], func(): selected[unit_id].value = 0)
 				UiKit.style_button(remove, "tertiary", 17)
 				remove.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				remove.accessibility_name = "Убрать из отряда: " + unit.name
+				remove.accessibility_name = Lang.t("Убрать из отряда: ") + unit.name
 			if units.is_empty():
-				row(slots, "Добавить войска из списка")
+				row(slots, Lang.t("Добавить войска из списка"))
 			if state.get("encounters", []).any(func(target): return target.id == id and target.get("species") == "tenerys" and int(target.level) == 1):
-				row(slots, "Ориентир для Тенериса I: 11 копейщиков (около 960 мощи).")
+				row(slots, Lang.t("Ориентир для Тенериса I: 11 копейщиков (около 960 мощи)."))
 		preview.revision += 1
 		preview.units = units
 		submit.order = {}
 		blocked.until = 0
 		blocked.orders = 0
 		if blocked.send and not submit.sending:
-			send.text = "Марш"
+			send.text = Lang.t("Марш")
 		blocked.send = false
 		retry.hide()
 		# The party can be sent at once; the route preview only draws the path and the
@@ -4463,25 +4673,43 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		send.set_meta("route_ready", false)
 		stage.clear_route()
 		route_map.set_path([])
+		if party_ui.refresh.is_valid():
+			party_ui.refresh.call()
 		if total == 0:
 			timer.stop()
-			quote.text = "Выберите воинов"
+			quote.text = Lang.t("Выберите воинов")
 			return
-		quote.text = "Прокладываем путь…" if city else "Рассчитываем маршрут…"
+		quote.text = Lang.t("Прокладываем путь…") if city else Lang.t("Рассчитываем маршрут…")
 		if city and show_local_march(id, route_map):
-			quote.text = "Путь через главные ворота · уточняем время…"
+			quote.text = Lang.t("Путь через главные ворота · уточняем время…")
 		timer.start()
 	var set_party := func(all_available: bool):
 		selection_batch.active = true
 		fill_party(selected, all_available)
 		selection_batch.active = false
 		update.call()
-	var heading := UiKit.label(tools, "Доступные войска", 20, UiKit.INK, UiKit.LABEL_FONT)
+	var heading := UiKit.label(tools, Lang.t("Доступные войска"), 20, UiKit.INK, UiKit.LABEL_FONT)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	UiKit.style_button(button(tools, "Все доступные", set_party.bind(true)), "secondary", 18)
-	var clear_party := button(modal_footer, "Очистить", set_party.bind(false))
+	var fill_all := button(tools, Lang.t("Все доступные"), set_party.bind(true))
+	UiKit.style_button(fill_all, "secondary", 18)
+	var clear_party := button(modal_footer, Lang.t("Очистить"), set_party.bind(false))
 	UiKit.style_button(clear_party, "tertiary", 18)
+	party_ui.refresh = func() -> void:
+		var locked: bool = submit.sending
+		var used := 0
+		for input: SpinBox in selected.values():
+			used += int(input.value)
+		var free := march_limit() - used
+		var room := false
+		for entry: Dictionary in party_ui.rows:
+			var input: SpinBox = entry.amount
+			var can_add: bool = input.value < input.max_value and free > 0
+			room = room or can_add
+			entry.less.disabled = locked or input.value <= input.min_value
+			entry.more.disabled = locked or not can_add
+		fill_all.disabled = locked or not room
+		clear_party.disabled = locked or used == 0
 	# Load the models of every troop type on hand while the party is chosen.
 	if is_instance_valid(stage):
 		stage.prewarm_troops(state.get("healthy", {}).keys())
@@ -4523,7 +4751,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		info.add_theme_constant_override("separation", 0)
 		UiKit.label(info, unit.name, 19, UiKit.INK, UiKit.LABEL_FONT)
-		UiKit.label(info, "%s %s" % ["Доступно" if city else "В гарнизоне", format_balance(available)], 15, UiKit.INK_MUTED)
+		UiKit.label(info, "%s %s" % [Lang.t("Доступно") if city else Lang.t("В гарнизоне"), format_balance(available)], 15, UiKit.INK_MUTED)
 		var amount := SpinBox.new()
 		var less := button(controls, "−", func(): amount.value -= 1)
 		UiKit.style_button(less, "tertiary", 22)
@@ -4540,6 +4768,12 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		more.custom_minimum_size = Vector2(46, 46)
 		more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		selected[unit.id] = amount
+		# «−» at none and «+» at all available, or with no free place left in the party, are greyed
+		# out (a click there would change nothing).
+		party_ui.rows.append({"amount": amount, "less": less, "more": more})
+		amount.value_changed.connect(func(_value: float) -> void:
+			if not selection_batch.active:
+				party_ui.refresh.call())
 		if true:
 			var slider := HSlider.new()
 			slider.max_value = amount.max_value
@@ -4562,7 +4796,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 				(card.get_child(1) as HSlider).set_value_no_signal(amount.value)
 			update.call())
 	if selected.is_empty():
-		row(roster, "Свободных воинов нет. Откройте казармы и завершите обучение.")
+		row(roster, Lang.t("Свободных воинов нет. Откройте казармы и завершите обучение."))
 	var lock_party := func(locked: bool):
 		clear_party.disabled = locked
 		for control in roster.find_children("*", "Button", true, false): control.disabled = locked
@@ -4570,6 +4804,8 @@ func compose_march(kind: String, id: String, title: String) -> void:
 			for control in slots.find_children("*", "Button", true, false): control.disabled = locked
 		for control in roster.find_children("*", "SpinBox", true, false): control.editable = not locked
 		for control in roster.find_children("*", "HSlider", true, false): control.editable = not locked
+		if not locked:
+			party_ui.refresh.call()
 	timer.timeout.connect(func():
 		if preview.units.is_empty() or generation != modal_generation or submit.sending:
 			return
@@ -4595,13 +4831,13 @@ func compose_march(kind: String, id: String, title: String) -> void:
 			if wait > 300.0:
 				if not route_map.visible:
 					show_local_march(id, route_map)
-				quote.text = "Зверь у постройки, путь откроется через %d с. Нажмите «Марш» — отряд выйдет сам, как только путь будет свободен." % ceili(wait / 1000.0)
+				quote.text = Lang.t("Зверь у постройки, путь откроется через %d с. Нажмите «Марш» — отряд выйдет сам, как только путь будет свободен.") % ceili(wait / 1000.0)
 				send.disabled = false
 				blocked_timer.start(minf(wait / 1000.0, 1.0))
 				return
 		forecast.asked = true
 		if not (city and route_map.visible):
-			quote.text = "Прокладываем путь…" if city else "Рассчитываем маршрут…"
+			quote.text = Lang.t("Прокладываем путь…") if city else Lang.t("Рассчитываем маршрут…")
 		preview.in_flight = true
 		var current := func(): return generation == modal_generation and revision == preview.revision and not submit.sending and modal.visible
 		var response := await send_request("march-preview" if loopback else "native/game/march-preview", order, false, 8.0, "", "", current)
@@ -4624,24 +4860,24 @@ func compose_march(kind: String, id: String, title: String) -> void:
 				if blocked.until == 0:
 					blocked.until = now + BLOCKED_ROUTE_WAIT_MS
 				if now < blocked.until:
-					quote.text = "Путь к цели перекрыт постройкой. Ждём, пока зверь отойдёт…"
+					quote.text = Lang.t("Путь к цели перекрыт постройкой. Ждём, пока зверь отойдёт…")
 					send.disabled = blocked.send
 					blocked_timer.start(1.2)
 					return
 				if blocked.send:
 					blocked.send = false
-					send.text = "Марш"
+					send.text = Lang.t("Марш")
 			# A slow or lost answer is only the preview: the order carries the same
 			# party and the server lays the route itself, so «Марш» stays available.
 			if response.get("transportFailure", false) or int(response.get("httpStatus", 0)) >= 500:
 				if city and (route_map.visible or show_local_march(id, route_map)):
-					quote.text = "Путь через главные ворота. Нажмите «Марш» — время пути рассчитает сервер."
+					quote.text = Lang.t("Путь через главные ворота. Нажмите «Марш» — время пути рассчитает сервер.")
 				else:
-					quote.text = "Маршрут ещё не рассчитан, но отряд можно отправить."
+					quote.text = Lang.t("Маршрут ещё не рассчитан, но отряд можно отправить.")
 					retry.show()
 				send.disabled = submit.sending
 				return
-			quote.text = response.get("error", "Путь недоступен")
+			quote.text = response.get("error", Lang.t("Путь недоступен"))
 			retry.show()
 			# A refused route (not a lost connection) cannot be marched.
 			send.disabled = true
@@ -4649,8 +4885,8 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		if predicted > 300.0:
 			# The server reached a creature the forecast called blocked: no holding.
 			forecast.on = false
-		quote.text = "Прибытие через %d с%s" % [ceili((float(response.get("travelMs", 0)) + 1400.0) / 1000.0),
-			" · через переправу" if response.get("usesFerry", false) else ""]
+		quote.text = Lang.t("Прибытие через %d с%s") % [ceili((float(response.get("travelMs", 0)) + 1400.0) / 1000.0),
+			Lang.t(" · через переправу") if response.get("usesFerry", false) else ""]
 		stage.show_route(response.path)
 		if city:
 			route_map.set_path(stage.march_path(response.path))
@@ -4662,7 +4898,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		if blocked.send and not submit.sending:
 			# The order refused for a blocked route leaves now that a route is open.
 			blocked.send = false
-			send.text = "Марш"
+			send.text = Lang.t("Марш")
 			send.pressed.emit())
 	# A city order waits for the moment the creature is in the open (route_wait_ms).
 	var departure := {"at": 0.0}
@@ -4677,7 +4913,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 			return
 		var left := float(departure.at) - server_time()
 		if left > 0.0:
-			send.text = "Выход через %d с" % ceili(left / 1000.0)
+			send.text = Lang.t("Выход через %d с") % ceili(left / 1000.0)
 			return
 		countdown.stop()
 		submit.sending = false
@@ -4693,8 +4929,8 @@ func compose_march(kind: String, id: String, title: String) -> void:
 				timer.stop()
 				blocked_timer.stop()
 				departure.at = server_time() + wait
-				send.text = "Выход через %d с" % ceili(wait / 1000.0)
-				quote.text = "Зверь проходит у постройки. Отряд выйдет из главных ворот, как только путь будет свободен."
+				send.text = Lang.t("Выход через %d с") % ceili(wait / 1000.0)
+				quote.text = Lang.t("Зверь проходит у постройки. Отряд выйдет из главных ворот, как только путь будет свободен.")
 				countdown.start()
 				return
 		orders.dispatch.call())
@@ -4718,16 +4954,16 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		lock_party.call(true)
 		retry.hide()
 		send.disabled = true
-		send.text = "Отправляем…"
-		quote.text = "Отправляем отряд…"
-		modal_status.text = "Отправляем…"
+		send.text = Lang.t("Отправляем…")
+		quote.text = Lang.t("Отправляем отряд…")
+		modal_status.text = Lang.t("Отправляем…")
 		modal_status.show()
 		var order: Dictionary = submit.order
 		var result := await command(order, Callable() if city else show_world_directory)
 		if not result and generation == modal_generation:
 			submit.sending = false
 			lock_party.call(false)
-			send.text = "Марш" if city else "Отправить отряд"
+			send.text = Lang.t("Марш") if city else Lang.t("Отправить отряд")
 			send.disabled = preview.units.is_empty()
 			# Sent before its route preview (stopped on press): the quote would keep
 			# saying «Прокладываем путь…». Show the server's reason and offer a retry.
@@ -4737,7 +4973,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 					# The whole patrol runs beside a building: waiting cannot help with
 					# server v92 (route-approach-v2 lets the army stop next to the creature).
 					blocked.orders = 3
-					quote.text = "Зверь всё время ходит вплотную к постройке, и сервер не прокладывает к нему путь. Атака на этого зверя заработает после обновления сервера (route-approach-v2)."
+					quote.text = Lang.t("Зверь всё время ходит вплотную к постройке, и сервер не прокладывает к нему путь. Атака на этого зверя заработает после обновления сервера (route-approach-v2).")
 					modal_status.hide()
 					retry.show()
 					return
@@ -4748,9 +4984,9 @@ func compose_march(kind: String, id: String, title: String) -> void:
 				blocked.until = 0
 				submit.order = {}
 				send.set_meta("route_ready", false)
-				send.text = "Ждём путь…"
+				send.text = Lang.t("Ждём путь…")
 				send.disabled = true
-				modal_status.text = "Путь перекрыт постройкой. Отряд выйдет, как только зверь отойдёт."
+				modal_status.text = Lang.t("Путь перекрыт постройкой. Отряд выйдет, как только зверь отойдёт.")
 				retry.hide()
 				timer.start()
 			elif not send.get_meta("route_ready", false) and not preview.units.is_empty():
@@ -4888,7 +5124,7 @@ func route_wait_ms(encounter_id: String) -> float:
 		return maxf(0.0, best)
 	return -1.0
 
-const BLOCKED_ROUTE := "Нет безопасного пути к цели"
+var BLOCKED_ROUTE := Lang.t("Нет безопасного пути к цели")
 # One patrol round of a city creature (server: 4 s rest + 16 s walk) and a margin.
 const BLOCKED_ROUTE_WAIT_MS := 22000
 
@@ -4906,93 +5142,102 @@ func march_wall() -> Dictionary:
 		gates.append([int(walls.gates[k]), int(walls.gate_half(k))])
 	return {"cx": snappedf(walls.center.x, 0.01), "cz": snappedf(walls.center.y, 0.01), "radii": radii, "gates": gates}
 
+## «Все доступные» tops the party up to the march limit, keeping what is already chosen (from
+## an empty party: every troop type in order); «Очистить» sets every row to none.
 func fill_party(selected: Dictionary, all_available: bool) -> void:
-	var remaining := march_limit() if all_available else 0
+	if not all_available:
+		for input: SpinBox in selected.values():
+			input.value = 0
+		return
+	var remaining := march_limit()
 	for input: SpinBox in selected.values():
-		input.value = minf(input.max_value, remaining)
 		remaining -= int(input.value)
+	for input: SpinBox in selected.values():
+		var add := minf(input.max_value - input.value, maxf(0.0, remaining))
+		input.value += add
+		remaining -= int(add)
 
 func show_account() -> void:
 	if is_instance_valid(v6_panels):
 		v6_panels.account()
 		return
-	open_modal("Твоё королевство", "profile", "ДРЕНОВАР · КОРОЛЕВСТВО")
+	open_modal(Lang.t("Твоё королевство"), "profile", Lang.t("ДРЕНОВАР · КОРОЛЕВСТВО"))
 	if not connected() or (login_for_transfer and not login_proof.is_empty()):
 		if login_proof.is_empty():
-			row(modal_body, "Войди в аккаунт, чтобы открыть свои поселения и общий мир." if server_login == "device" else "Войди через ChatGPT, чтобы открыть свои поселения и общий мир.")
-			panel_action(modal_body, "Начать вход", begin_login)
-			button(modal_body, "Проверка плавности", show_performance)
+			row(modal_body, Lang.t("Войди в аккаунт, чтобы открыть свои поселения и общий мир.") if server_login == "device" else Lang.t("Войди через ChatGPT, чтобы открыть свои поселения и общий мир."))
+			panel_action(modal_body, Lang.t("Начать вход"), begin_login)
+			button(modal_body, Lang.t("Проверка плавности"), show_performance)
 		else:
 			var challenge := login_proof.sha256_text()
 			var code := challenge.left(8).to_upper()
-			row(modal_body, "Код подтверждения  " + code)
+			row(modal_body, Lang.t("Код подтверждения  ") + code)
 			if login_for_transfer:
-				row(modal_body, "Подключение веб-версии: нажми «Открыть страницу входа», в Safari войди в тот же аккаунт ChatGPT, что и на сайте, введи код и нажми «Разрешить вход». Вернись в приложение — всё подключится само, или нажми «Проверить вход». Все поселения аккаунта (и брата) появятся на телефоне.")
+				row(modal_body, Lang.t("Подключение веб-версии: нажми «Открыть страницу входа», в Safari войди в тот же аккаунт ChatGPT, что и на сайте, введи код и нажми «Разрешить вход». Вернись в приложение — всё подключится само, или нажми «Проверить вход». Все поселения аккаунта (и брата) появятся на телефоне."))
 			else:
-				row(modal_body, "На странице DRENOVAR войди в тот же аккаунт ChatGPT, введи код и нажми «Разрешить вход».")
-			button(modal_body, "Открыть страницу входа", open_login_page.bind(challenge))
+				row(modal_body, Lang.t("На странице DRENOVAR войди в тот же аккаунт ChatGPT, введи код и нажми «Разрешить вход»."))
+			button(modal_body, Lang.t("Открыть страницу входа"), open_login_page.bind(challenge))
 			var copy_buttons := HBoxContainer.new()
 			modal_body.add_child(copy_buttons)
-			button(copy_buttons, "Скопировать код", func(): DisplayServer.clipboard_set(code))
-			button(copy_buttons, "Скопировать ссылку", copy_login_link.bind(challenge))
-			button(modal_body, "Проверить вход", finish_login.bind(true))
-			button(modal_body, "Получить новый код", restart_login)
+			button(copy_buttons, Lang.t("Скопировать код"), func(): DisplayServer.clipboard_set(code))
+			button(copy_buttons, Lang.t("Скопировать ссылку"), copy_login_link.bind(challenge))
+			button(modal_body, Lang.t("Проверить вход"), finish_login.bind(true))
+			button(modal_body, Lang.t("Получить новый код"), restart_login)
 			if login_for_transfer and not connected():
-				button(modal_body, "Нет аккаунта на веб-версии — начать новое поселение", confirm_profile_action.bind(
-					"Новое поселение начнётся с нуля. Подключить веб-версию можно и потом в профиле. Начать?", device_login))
+				button(modal_body, Lang.t("Нет аккаунта на веб-версии — начать новое поселение"), confirm_profile_action.bind(
+					Lang.t("Новое поселение начнётся с нуля. Подключить веб-версию можно и потом в профиле. Начать?"), device_login))
 			if connected():
-				button(modal_body, "Отмена", cancel_transfer)
+				button(modal_body, Lang.t("Отмена"), cancel_transfer)
 		return
 	if restoring_session:
-		row(modal_body, "Подключаемся к сохранённому поселению…")
-		button(modal_body, "Повторить подключение", restore_account)
-		button(modal_body, "Выйти из аккаунта", confirm_profile_action.bind(sign_out_question(), sign_out))
+		row(modal_body, Lang.t("Подключаемся к сохранённому поселению…"))
+		button(modal_body, Lang.t("Повторить подключение"), restore_account)
+		button(modal_body, Lang.t("Выйти из аккаунта"), confirm_profile_action.bind(sign_out_question(), sign_out))
 		return
 	if loopback:
 		row(modal_body, state.city.name)
-		row(modal_body, "Локальный тестовый мир")
-		button(modal_body, "Проверка плавности", show_performance)
+		row(modal_body, Lang.t("Локальный тестовый мир"))
+		button(modal_body, Lang.t("Проверка плавности"), show_performance)
 		return
-	row(modal_body, "Загружаем поселения…")
+	row(modal_body, Lang.t("Загружаем поселения…"))
 	var generation := modal_generation
 	var profile: Dictionary = await request("account")
 	if generation != modal_generation:
 		return
 	empty(modal_body)
-	button(modal_body, "Проверка плавности", show_performance)
+	button(modal_body, Lang.t("Проверка плавности"), show_performance)
 	if saved_session_error:
-		row(modal_body, "Не удалось сохранить вход на устройстве. Сессия действует до закрытия приложения.")
+		row(modal_body, Lang.t("Не удалось сохранить вход на устройстве. Сессия действует до закрытия приложения."))
 	if not profile.has("profiles"):
 		show_error(profile)
-		button(modal_body, "Повторить", show_account)
+		button(modal_body, Lang.t("Повторить"), show_account)
 	else:
 		if profile.playerId != null:
 			add_name_fields(profile)
 		var web_link: Dictionary = profile.get("webLink", {}) if profile.get("webLink") is Dictionary else {}
 		var followed: Array = web_link.get("follow", [])
 		for item in profile.profiles:
-			var title := "%s · %d воинов" % [item.name, int(item.troops)]
+			var title := Lang.t("%s · %d воинов") % [item.name, int(item.troops)]
 			if followed.has(item.id) and web_link.get("on", false):
-				title += " · с веб-версии"
+				title += Lang.t(" · с веб-версии")
 			if item.active:
-				row(modal_body, title + " · текущее поселение")
+				row(modal_body, title + Lang.t(" · текущее поселение"))
 			else:
-				button(modal_body, title, confirm_profile_action.bind("Открыть «%s»?" % item.name, select_profile.bind(item.id)))
+				button(modal_body, title, confirm_profile_action.bind(Lang.t("Открыть «%s»?") % item.name, select_profile.bind(item.id)))
 		if profile.profiles.is_empty():
-			button(modal_body, "Основать поселение", create_settlement)
+			button(modal_body, Lang.t("Основать поселение"), create_settlement)
 		if SessionStore.is_device(session):
 			# More settlements of the old server (e.g. a brother's, or another ChatGPT
 			# account) join the ones already on this phone.
 			if web_link.get("on", false):
 				var until := Time.get_datetime_string_from_unix_time(int(float(web_link.get("until", 0)) / 1000.0 + Time.get_time_zone_from_system().get("bias", 0) * 60), true).right(8).left(5)
-				row(modal_body, "Трансляция с веб-версии включена до %s. Новые поселения и изменения с сайта приходят сами; поселение, в котором ты играешь на телефоне, остаётся основным." % until)
+				row(modal_body, Lang.t("Трансляция с веб-версии включена до %s. Новые поселения и изменения с сайта приходят сами; поселение, в котором ты играешь на телефоне, остаётся основным.") % until)
 			else:
 				if web_link.get("lastError", null) == "login":
-					row(modal_body, "Вход веб-версии истёк, трансляция остановлена. Подключи веб-версию снова.")
+					row(modal_body, Lang.t("Вход веб-версии истёк, трансляция остановлена. Подключи веб-версию снова."))
 				else:
-					row(modal_body, "Поселения с веб-версии (например, брата) появятся здесь после подключения веб-версии.")
-				panel_action(modal_body, "Подключить веб-версию", begin_transfer)
-	button(modal_body, "Выйти из приложения", confirm_profile_action.bind(sign_out_question(), sign_out))
+					row(modal_body, Lang.t("Поселения с веб-версии (например, брата) появятся здесь после подключения веб-версии."))
+				panel_action(modal_body, Lang.t("Подключить веб-версию"), begin_transfer)
+	button(modal_body, Lang.t("Выйти из приложения"), confirm_profile_action.bind(sign_out_question(), sign_out))
 
 ## The player's and the settlement's names (editNames), restyled in stage 4b: a caption
 ## over each field, the save as a gold button that wakes when a name changes. `after` is the
@@ -5005,11 +5250,11 @@ func add_name_fields(profile: Dictionary, after := Callable()) -> void:
 	fields.add_theme_constant_override("h_separation", 16)
 	fields.add_theme_constant_override("v_separation", 4)
 	modal_body.add_child(fields)
-	for caption in ["Имя игрока", "Название поселения"]:
+	for caption in [Lang.t("Имя игрока"), Lang.t("Название поселения")]:
 		UiKit.label(fields, caption, 16, UiKit.BRONZE, UiKit.LABEL_FONT, false)
 	var nickname := LineEdit.new()
 	nickname.name = "NicknameField"
-	nickname.placeholder_text = "Имя игрока"
+	nickname.placeholder_text = Lang.t("Имя игрока")
 	nickname.max_length = 60
 	nickname.text = saved_nickname
 	nickname.custom_minimum_size = Vector2(0, 50)
@@ -5017,14 +5262,14 @@ func add_name_fields(profile: Dictionary, after := Callable()) -> void:
 	fields.add_child(nickname)
 	var settlement := LineEdit.new()
 	settlement.name = "SettlementField"
-	settlement.placeholder_text = "Название поселения"
+	settlement.placeholder_text = Lang.t("Название поселения")
 	settlement.max_length = 60
 	settlement.text = saved_settlement
 	settlement.custom_minimum_size = Vector2(0, 50)
 	settlement.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fields.add_child(settlement)
 	var save := Button.new()
-	save.text = "Сохранить имена"
+	save.text = Lang.t("Сохранить имена")
 	save.custom_minimum_size = Vector2(260, 50)
 	save.size_flags_horizontal = Control.SIZE_SHRINK_END
 	save.disabled = true
@@ -5052,7 +5297,7 @@ func add_name_fields(profile: Dictionary, after := Callable()) -> void:
 		save.disabled = true
 		nickname.editable = false
 		settlement.editable = false
-		modal_status.text = "Сохраняем…"
+		modal_status.text = Lang.t("Сохраняем…")
 		modal_status.show()
 		changes.kind = "editNames"
 		var accepted := await command(changes, back)
@@ -5065,29 +5310,31 @@ func add_name_fields(profile: Dictionary, after := Callable()) -> void:
 ## «Выйти» under a door; opening another settlement and starting anew are gold.
 func confirm_profile_action(title: String, action: Callable) -> void:
 	var leaving := action == sign_out
-	v6_panels.menu_view.confirm(title, action, "Подтвердить", leaving, "kit_emb_exit" if leaving else "kit_emb_town")
+	v6_panels.menu_view.confirm(title, action, Lang.t("Подтвердить"), leaving, "kit_emb_exit" if leaving else "kit_emb_town")
 
 func show_performance() -> void:
 	var primitives := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 	var draw_calls := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
-	open_modal("Плавность на этом устройстве")
+	open_modal(Lang.t("Плавность на этом устройстве"))
 	# «Экономия заряда» (1024): the player's own choice, beside the numbers it changes.
 	var saver := CheckButton.new()
 	saver.name = "PowerSwitch"
-	saver.text = "Экономия заряда · 30 кадров в секунду, 3D чуть мягче"
+	saver.text = Lang.t("Экономия заряда · 30 кадров в секунду, 3D чуть мягче")
 	saver.button_pressed = power_saving
 	saver.focus_mode = Control.FOCUS_NONE
 	saver.custom_minimum_size.y = 52
-	saver.accessibility_name = "Экономия заряда"
+	saver.accessibility_name = Lang.t("Экономия заряда")
 	saver.toggled.connect(set_power_saving)
 	modal_body.add_child(saver)
+	if pc_profile != null:
+		add_pc_settings(modal_body)
 	row(modal_body, diagnostics.summary())
 	if frame_count < 30:
-		row(modal_body, "Поиграй несколько секунд, чтобы получить замер.")
+		row(modal_body, Lang.t("Поиграй несколько секунд, чтобы получить замер."))
 		return
 	var samples := frame_samples.slice(0, frame_count)
 	samples.sort()
-	var report := "DRENOVAR %s\nМодель: %s\nКадры: %d\nМедиана: %.1f мс\n95-й перцентиль: %.1f мс\nСамый долгий кадр: %.1f мс\nПоследний переход: %d мс" % [
+	var report := Lang.t("DRENOVAR %s\nМодель: %s\nКадры: %d\nМедиана: %.1f мс\n95-й перцентиль: %.1f мс\nСамый долгий кадр: %.1f мс\nПоследний переход: %d мс") % [
 		ProjectSettings.get_setting("application/config/version"), OS.get_model_name(), frame_count,
 		samples[floori((frame_count - 1) * 0.5)], samples[floori((frame_count - 1) * 0.95)], samples[-1], last_scene_ms
 	]
@@ -5095,57 +5342,57 @@ func show_performance() -> void:
 	if motion_count >= 10:
 		var movement := motion_samples.slice(0, motion_count)
 		movement.sort()
-		report += "\nПри движении камеры: медиана %.1f мс · 95-й перцентиль %.1f мс · %d кадров" % [
+		report += Lang.t("\nПри движении камеры: медиана %.1f мс · 95-й перцентиль %.1f мс · %d кадров") % [
 			movement[floori((motion_count - 1) * 0.5)], movement[floori((motion_count - 1) * 0.95)], motion_count]
-	report += "\nСцена: %s\nЭкземпляры в отрисовке: %d из %d" % ["город" if map_name == "city" else "мир", batches.x, batches.y]
-	report += "\nПоследний пересчёт окружения: %.2f мс" % stage.last_cull_ms
+	report += Lang.t("\nСцена: %s\nЭкземпляры в отрисовке: %d из %d") % [Lang.t("город") if map_name == "city" else Lang.t("мир"), batches.x, batches.y]
+	report += Lang.t("\nПоследний пересчёт окружения: %.2f мс") % stage.last_cull_ms
 	# The 3D image actually drawn: the window's pixels times the 3D scale. (The root
 	# viewport texture's get_size() includes the canvas_items stretch: on an iPhone 12
 	# it reported 4694 × 2162 for a 2532 × 1170 render target.)
 	var output_size := Vector2(get_window().size) * get_viewport().scaling_3d_scale
-	report += "\nРазмер интерфейса: %d × %d\nРазмер буфера: %d × %d\nВызовы отрисовки: %d\nПримитивы: %d" % [
+	report += Lang.t("\nРазмер интерфейса: %d × %d\nРазмер буфера: %d × %d\nВызовы отрисовки: %d\nПримитивы: %d") % [
 		get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y,
 		output_size.x, output_size.y, draw_calls, primitives
 	]
 	if map_name == "world":
 		var lod := stage.world_lod_counts()
-		report += "\nДистанция камеры: %.1f\nЗдания (3D / дальние): %d / %d\nДальние кроны: %d" % [
+		report += Lang.t("\nДистанция камеры: %.1f\nЗдания (3D / дальние): %d / %d\nДальние кроны: %d") % [
 			stage.camera_zoom, lod.x, lod.y, lod.z
 		]
-	report += "\nРендерер: %s\nGPU: %s\nПередано матриц окружения: %.1f МБ" % [RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name(), stage.uploaded_transform_bytes / 1048576.0]
+	report += Lang.t("\nРендерер: %s\nGPU: %s\nПередано матриц окружения: %.1f МБ") % [RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name(), stage.uploaded_transform_bytes / 1048576.0]
 	# Resolution chain: is the 3D drawn at the panel's native size or larger?
 	var window := get_window()
-	report += "\nОкно: %s · экран: %s · масштаб экрана: %.2f · растяжение: %.3f · 3D-масштаб: %.2f · %s" % [
+	report += Lang.t("\nОкно: %s · экран: %s · масштаб экрана: %.2f · растяжение: %.3f · 3D-масштаб: %.2f · %s") % [
 		DisplayServer.window_get_size(), DisplayServer.screen_get_size(), DisplayServer.screen_get_scale(),
 		window.content_scale_factor, get_viewport().scaling_3d_scale, str(get_viewport().get_visible_rect().size)]
 	var device_memory := OS.get_memory_info()
-	report += "\nПамять устройства: всего %.0f МБ · доступно %.0f МБ · одна сцена в памяти: %s" % [
+	report += Lang.t("\nПамять устройства: всего %.0f МБ · доступно %.0f МБ · одна сцена в памяти: %s") % [
 		float(device_memory.get("physical", -1)) / 1048576.0, float(device_memory.get("available", -1)) / 1048576.0,
-		"да" if single_scene else "нет"]
-	report += "\nПамять (CPU): %.0f МБ, пик %.0f МБ · видеопамять: %.0f МБ · текстуры: %.0f МБ" % [
+		Lang.t("да") if single_scene else Lang.t("нет")]
+	report += Lang.t("\nПамять (CPU): %.0f МБ, пик %.0f МБ · видеопамять: %.0f МБ · текстуры: %.0f МБ") % [
 		Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, memory_peak_mb,
 		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
 		Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0]
-	report += "\nПоследний переход: %s · время работы: %d мин" % [last_scene_label, Time.get_ticks_msec() / 60000]
+	report += Lang.t("\nПоследний переход: %s · время работы: %d мин") % [last_scene_label, Time.get_ticks_msec() / 60000]
 	var fx: BattleFx = stage.battle_fx if is_instance_valid(stage) else null
-	report += "\nБой: эффекты %s · событий %d" % [
-		("%d с назад" % ((Time.get_ticks_msec() - fx.last_battle_msec) / 1000)) if fx != null and fx.last_battle_msec >= 0 else "ещё не показывались",
+	report += Lang.t("\nБой: эффекты %s · событий %d") % [
+		(Lang.t("%d с назад") % ((Time.get_ticks_msec() - fx.last_battle_msec) / 1000)) if fx != null and fx.last_battle_msec >= 0 else Lang.t("ещё не показывались"),
 		fx.last_battle_events if fx != null else 0]
-	report += "\nСвязь: последний запрос %s · запросов %d, из них по открытому соединению %d · новых соединений %d" % [
-		("%.0f мс" % last_command_ms) if last_command_ms >= 0.0 else "—", api.requests_total, api.requests_reused, api.connections_opened]
+	report += Lang.t("\nСвязь: последний запрос %s · запросов %d, из них по открытому соединению %d · новых соединений %d") % [
+		(Lang.t("%.0f мс") % last_command_ms) if last_command_ms >= 0.0 else "—", api.requests_total, api.requests_reused, api.connections_opened]
 	report += "\n" + diagnostics.summary()
 	row(modal_body, report)
-	button(modal_body, "Скопировать замер", func(): DisplayServer.clipboard_set(report))
+	button(modal_body, Lang.t("Скопировать замер"), func(): DisplayServer.clipboard_set(report))
 	add_combat_diagnostics_buttons()
 
 func add_combat_diagnostics_buttons() -> void:
 	if combat_diagnostics == null:
-		button(modal_body, "Диагностика боя: включить", func():
+		button(modal_body, Lang.t("Диагностика боя: включить"), func():
 			set_combat_diagnostics(true)
 			show_performance())
 	else:
-		button(modal_body, "Скопировать отчёт боя", func(): combat_diagnostics.copy_report())
-		button(modal_body, "Диагностика боя: выключить", func():
+		button(modal_body, Lang.t("Скопировать отчёт боя"), func(): combat_diagnostics.copy_report())
+		button(modal_body, Lang.t("Диагностика боя: выключить"), func():
 			set_combat_diagnostics(false)
 			show_performance())
 
@@ -5227,7 +5474,7 @@ func device_login() -> void:
 	message.text = ""
 	await sync_account()
 	login_in_progress = false
-	if modal.visible and modal_title.text in ["Твоё королевство", "Аккаунт"]:
+	if modal.visible and modal_title.text in [Lang.t("Твоё королевство"), Lang.t("Аккаунт")]:
 		await show_account()
 
 # A new confirmation code for the login in progress (sign-in or transfer).
@@ -5240,12 +5487,12 @@ func restart_login() -> void:
 		await begin_login()
 
 func show_transfer_choice() -> void:
-	open_modal("Твоё королевство", "profile", "ДРЕНОВАР · НОВЫЙ СЕРВЕР")
-	row(modal_body, "DRENOVAR переехал на новый сервер. Аккаунт теперь хранится на этом телефоне.")
-	row(modal_body, "Поселение со старого сервера переносится целиком: постройки, войска, ресурсы, предметы и отчёты. Отряды должны быть дома.")
-	panel_action(modal_body, "Перенести поселение со старого сервера", begin_transfer)
-	button(modal_body, "Начать новое поселение", confirm_profile_action.bind(
-		"Новое поселение начнётся с нуля. Перенести старое потом тоже можно. Начать?", device_login))
+	open_modal(Lang.t("Твоё королевство"), "profile", Lang.t("ДРЕНОВАР · НОВЫЙ СЕРВЕР"))
+	row(modal_body, Lang.t("DRENOVAR переехал на новый сервер. Аккаунт теперь хранится на этом телефоне."))
+	row(modal_body, Lang.t("Поселение со старого сервера переносится целиком: постройки, войска, ресурсы, предметы и отчёты. Отряды должны быть дома."))
+	panel_action(modal_body, Lang.t("Перенести поселение со старого сервера"), begin_transfer)
+	button(modal_body, Lang.t("Начать новое поселение"), confirm_profile_action.bind(
+		Lang.t("Новое поселение начнётся с нуля. Перенести старое потом тоже можно. Начать?"), device_login))
 
 func begin_refresh() -> void:
 	await begin_transfer(true)
@@ -5259,7 +5506,7 @@ func begin_transfer(refresh := false) -> void:
 		return
 	transfer_refresh = refresh
 	if SessionStore.valid(pending_old_session) and not SessionStore.is_device(pending_old_session):
-		set_login_status("Переносим поселение…")
+		set_login_status(Lang.t("Переносим поселение…"))
 		await import_old(pending_old_session)
 		return
 	login_for_transfer = true
@@ -5277,23 +5524,38 @@ func import_old(old_session: String) -> void:
 	# The account already on this phone keeps its settlements: the old ones join it.
 	var previous := session if SessionStore.is_device(session) and SessionStore.valid(session) else ""
 	var device := previous if not previous.is_empty() else SessionStore.DEVICE_PREFIX + Crypto.new().generate_random_bytes(32).hex_encode()
+	# PC (1033): the sign-in window's «Restore with ChatGPT» binds the fresh key it saved in the vault.
+	var restoring := account_flow != null and SessionStore.is_device(chatgpt_restore_session)
+	var prior_active := session
+	if restoring:
+		previous = ""
+		device = chatgpt_restore_session
 	session = device
 	var response := await send_request("auth/import-old", {"oldSession": old_session, "refresh": transfer_refresh}, true, 45.0)
 	login_in_progress = false
 	if response.get("linked", false):
 		SessionStore.forget_pending_login()
+		if restoring:
+			chatgpt_restore_session = ""
+			pending_old_session = ""
+			login_for_transfer = false
+			login_proof = ""
+			transfer_refresh = false
+			player_id = ""
+			await account_flow.chatgpt_restored(device)
+			return
 		if previous.is_empty():
 			saved_session_error = SessionStore.save_session(device) != OK
 		pending_old_session = ""
 		login_for_transfer = false
 		login_proof = ""
-		message.text = "Вход через ChatGPT выполнен. Открываем ваш основной город." if response.get("sharedServer", false) else transfer_message(response)
+		message.text = Lang.t("Вход через ChatGPT выполнен. Открываем ваш основной город.") if response.get("sharedServer", false) else transfer_message(response)
 		transfer_refresh = false
 		player_id = ""
 		await sync_account()
 		await show_account()
 		return
-	session = previous
+	session = prior_active if restoring else previous
 	if response.get("transportFailure", false) or int(response.get("httpStatus", 0)) >= 500:
 		show_account()
 		show_error(response)
@@ -5303,13 +5565,18 @@ func import_old(old_session: String) -> void:
 		# The old login expired: confirm it again on the old server.
 		pending_old_session = ""
 		await begin_main_login()
-		set_login_status("Подтвердите вход через ChatGPT ещё раз.")
+		set_login_status(Lang.t("Подтвердите вход через ChatGPT ещё раз."))
 		return
+	if restoring:
+		# The ChatGPT account has no 1032 base here: the fresh key is not kept as a profile.
+		account_flow.vault.forget_profile(device)
+		account_flow.vault.save()
+		chatgpt_restore_session = ""
 	login_for_transfer = false
 	login_proof = ""
 	show_account()
 	if response.get("armiesOut", false):
-		set_login_status("Отряды ещё в походе на старом сервере. Дождись их возвращения и повтори перенос.")
+		set_login_status(Lang.t("Отряды ещё в походе на старом сервере. Дождись их возвращения и повтори перенос."))
 	else:
 		show_error(response)
 
@@ -5323,15 +5590,15 @@ func cancel_transfer() -> void:
 func transfer_message(response: Dictionary) -> String:
 	var count := int(response.get("profiles", []).size())
 	var refreshed := int(response.get("refreshedProfiles", []).size())
-	var text := ("Со старого сервера перенесено поселений: %d." % count) if response.get("imported", false) else "Поселения снова на этом телефоне."
+	var text := (Lang.t("Со старого сервера перенесено поселений: %d.") % count) if response.get("imported", false) else Lang.t("Поселения снова на этом телефоне.")
 	if refreshed > 0:
-		text = "Обновлено с веб-версии поселений: %d." % refreshed
+		text = Lang.t("Обновлено с веб-версии поселений: %d.") % refreshed
 	var skipped: Array = response.get("skipped", [])
 	if not skipped.is_empty():
 		var names := PackedStringArray()
 		for item in skipped:
-			names.append(str(item.get("name", "")) if str(item.get("name", "")) != "" else "без названия")
-		text += " Не перенесены: %s. Если там отряды в походе — дождись их и повтори перенос." % ", ".join(names)
+			names.append(str(item.get("name", "")) if str(item.get("name", "")) != "" else Lang.t("без названия"))
+		text += Lang.t(" Не перенесены: %s. Если там отряды в походе — дождись их и повтори перенос.") % ", ".join(names)
 	return text
 
 func login_url(challenge: String) -> String:
@@ -5342,25 +5609,25 @@ func login_url(challenge: String) -> String:
 func copy_login_link(challenge: String) -> void:
 	if Time.get_ticks_msec() >= login_deadline:
 		await restart_login()
-		set_login_status("Код истёк. Открой страницу с новым кодом.")
+		set_login_status(Lang.t("Код истёк. Открой страницу с новым кодом."))
 		return
 	DisplayServer.clipboard_set(login_url(challenge))
 	login_link_used = true
-	set_login_status("Ссылка скопирована. Вставь её в адресную строку Safari.")
+	set_login_status(Lang.t("Ссылка скопирована. Вставь её в адресную строку Safari."))
 
 func open_login_page(challenge: String) -> void:
 	if Time.get_ticks_msec() >= login_deadline:
 		await restart_login()
-		set_login_status("Код истёк. Открой страницу с новым кодом.")
+		set_login_status(Lang.t("Код истёк. Открой страницу с новым кодом."))
 		return
 	if OS.shell_open(login_url(challenge)) != OK:
-		set_login_status("Не удалось открыть браузер. Скопируй ссылку и открой её в Safari.")
+		set_login_status(Lang.t("Не удалось открыть браузер. Скопируй ссылку и открой её в Safari."))
 		return
 	login_link_used = true
-	set_login_status("Если браузер не открылся, скопируй ссылку и вставь её в Safari.")
+	set_login_status(Lang.t("Если браузер не открылся, скопируй ссылку и вставь её в Safari."))
 
 func set_login_status(value: String) -> void:
-	if modal.visible and modal_title.text in ["Твоё королевство", "Аккаунт"]:
+	if modal.visible and modal_title.text in [Lang.t("Твоё королевство"), Lang.t("Аккаунт")]:
 		modal_status.text = value
 		modal_status.show()
 
@@ -5369,26 +5636,26 @@ func finish_login(manual := false) -> void:
 		return
 	if busy:
 		if manual:
-			set_login_status("Запрос уже выполняется.")
+			set_login_status(Lang.t("Запрос уже выполняется."))
 		return
 	if Time.get_ticks_msec() >= login_deadline:
 		login_proof = ""
 		SessionStore.forget_pending_login()
-		if modal.visible and modal_title.text in ["Твоё королевство", "Аккаунт"]:
+		if modal.visible and modal_title.text in [Lang.t("Твоё королевство"), Lang.t("Аккаунт")]:
 			show_account()
-			set_login_status("Код истёк. Начни вход заново.")
+			set_login_status(Lang.t("Код истёк. Начни вход заново."))
 		return
 	var proof := login_proof
 	login_in_progress = true
 	if manual:
-		set_login_status("Проверяем подтверждение…")
+		set_login_status(Lang.t("Проверяем подтверждение…"))
 	var response := await send_request("native/exchange", {"proof":proof}, true, 12.0, "", OLD_SERVER if login_for_transfer else "")
 	if proof != login_proof:
 		login_in_progress = false
 		return
 	if login_for_transfer and response.get("session") is String and SessionStore.valid(response.session):
 		login_in_progress = false
-		set_login_status("Вход подтверждён. Открываем ваш основной город…")
+		set_login_status(Lang.t("Вход подтверждён. Открываем ваш основной город…"))
 		await import_old(response.session)
 		return
 	if response.get("session") is String and SessionStore.valid(response.session):
@@ -5397,12 +5664,12 @@ func finish_login(manual := false) -> void:
 		login_proof = ""
 		message.text = ""
 		await sync_account()
-		if modal.visible and modal_title.text in ["Твоё королевство", "Аккаунт"]:
+		if modal.visible and modal_title.text in [Lang.t("Твоё королевство"), Lang.t("Аккаунт")]:
 			await show_account()
 	elif response.get("pending", false):
 		if manual:
-			set_login_status("Подтверждение ещё не получено. В Safari введи код и нажми «Разрешить вход».")
-	elif modal.visible and modal_title.text in ["Твоё королевство", "Аккаунт"]:
+			set_login_status(Lang.t("Подтверждение ещё не получено. В Safari введи код и нажми «Разрешить вход»."))
+	elif modal.visible and modal_title.text in [Lang.t("Твоё королевство"), Lang.t("Аккаунт")]:
 		show_error(response)
 	login_in_progress = false
 
@@ -5475,12 +5742,18 @@ func ensure_forest_game() -> Node:
 	if ForestFlags.enabled():
 		ForestFlags.prefetch(ForestFlags.WORLD_LAYER, get_tree())
 	await ForestFlags.load_staged(ForestFlags.GAME_LAYER, get_tree(), Callable(), "game")
+	var probe_t := Time.get_ticks_usec()
 	var layer: Node = load(ForestFlags.GAME_LAYER_SCRIPT).new()
 	add_child(layer)
+	probe_add("forest_layer_new", probe_t)
+	probe_t = Time.get_ticks_usec()
 	layer.setup(self)
+	probe_add("forest_layer_setup", probe_t)
 	forest_game = layer
 	forest_game_loading = false
+	probe_t = Time.get_ticks_usec()
 	layer.on_state(state)
+	probe_add("forest_layer_first_state", probe_t)
 	forest_game_ready.emit()
 	return forest_game
 
@@ -5523,20 +5796,23 @@ func apply_restored_state(response: Dictionary) -> void:
 		return
 	if response.get("httpStatus", 0) == 401:
 		reset_session()
-		if modal.visible and modal_title.text in ["Твоё королевство", "Аккаунт"]:
+		if modal.visible and modal_title.text in [Lang.t("Твоё королевство"), Lang.t("Аккаунт")]:
 			show_account.call_deferred()
 		return
 	if response.has("city") and response.has("world"):
 		restoring_session = false
 		accept(response)
-		if message.text.begins_with("Подключаемся"):
+		if message.text.begins_with(Lang.t("Подключаемся")):
 			message.text = ""
-		if modal.visible and modal_title.text in ["Твоё королевство", "Аккаунт"]:
+		if modal.visible and modal_title.text in [Lang.t("Твоё королевство"), Lang.t("Аккаунт")]:
 			show_account.call_deferred()
 	elif response.get("needsSettlement", false):
 		restoring_session = false
-		message.text = "Открой профиль, чтобы подключить свой город" if endpoint == LIVE_SERVER else "Открой профиль, чтобы основать поселение"
-		if modal.visible and modal_title.text in ["Твоё королевство", "Аккаунт"]:
+		if account_flow != null:
+			account_flow.no_settlement_for_active()
+			return
+		message.text = Lang.t("Открой профиль, чтобы подключить свой город") if endpoint == LIVE_SERVER else Lang.t("Открой профиль, чтобы основать поселение")
+		if modal.visible and modal_title.text in [Lang.t("Твоё королевство"), Lang.t("Аккаунт")]:
 			show_account.call_deferred()
 
 func sync_account(create_if_needed := false) -> void:
@@ -5549,7 +5825,7 @@ func sync_account(create_if_needed := false) -> void:
 				return
 			response = await request("state")
 		else:
-			message.text = "Открой профиль, чтобы подключить свой основной город" if endpoint == LIVE_SERVER else "Открой профиль в левом верхнем углу, чтобы основать поселение"
+			message.text = Lang.t("Открой профиль, чтобы подключить свой основной город") if endpoint == LIVE_SERVER else Lang.t("Открой профиль в левом верхнем углу, чтобы основать поселение")
 			return
 	if not response.has("city"):
 		show_error(response)
@@ -5560,7 +5836,7 @@ func sync_account(create_if_needed := false) -> void:
 		var account: Dictionary = await request("account")
 		var link = account.get("webLink")
 		if link is Dictionary and not link.get("on", false):
-			message.text = "Чтобы поселения с веб-версии (например, брата) были на телефоне, открой профиль и нажми «Подключить веб-версию»."
+			message.text = Lang.t("Чтобы поселения с веб-версии (например, брата) были на телефоне, открой профиль и нажми «Подключить веб-версию».")
 
 func create_settlement() -> void:
 	await sync_account(true)
@@ -5577,10 +5853,10 @@ func select_profile(id: String) -> void:
 
 func sign_out_question() -> String:
 	if endpoint == LIVE_SERVER:
-		return "Выйти на этом устройстве? Город сохранится на сервере. Вернуться можно через ChatGPT или код подключения."
+		return Lang.t("Выйти на этом устройстве? Город сохранится на сервере. Вернуться можно через ChatGPT или код подключения.")
 	if SessionStore.is_device(session):
-		return "Аккаунт хранится только на этом телефоне. После выхода вернуться в это поселение будет нельзя. Выйти?"
-	return "Выйти из аккаунта на этом устройстве?"
+		return Lang.t("Аккаунт хранится только на этом телефоне. После выхода вернуться в это поселение будет нельзя. Выйти?")
+	return Lang.t("Выйти из аккаунта на этом устройстве?")
 
 func sign_out() -> void:
 	var response := await send_request("native/logout", {})
@@ -5590,11 +5866,66 @@ func sign_out() -> void:
 	reset_session("sign_out")
 	await show_account()
 
+## PC accounts (1033): the device key of another profile becomes the active one (account_flow.gd).
+## What belonged to the previous profile goes with it: its tagged state, the orders still forecast,
+## the retry keys, the battle results; an answer still on its way for it is dropped (send_request), and
+## the map that is not on screen is rebuilt for the new profile when it is next opened.
+func switch_session(next: String) -> void:
+	profile_generation += 1
+	request_generation += 1
+	drop_state_tag()
+	diagnostics.log_event("profile_switch", {}, Time.get_unix_time_from_system(), false)
+	session = next
+	player_id = ""
+	restoring_session = true
+	login_proof = ""
+	pending_works.clear()
+	speed_overrides.clear()
+	retry_keys.clear()
+	commands_in_flight.clear()
+	battle_results.reset()
+	result_notice.hide()
+	message.text = ""
+	release_inactive_scene()
+	if forest_game != null:
+		forest_game.entered_session = false
+		forest_game.client.adv = {}
+		forest_game.client.primed = false
+
+## The state of the profile just switched to (true once it is on screen). Never creates anything:
+## a key without a settlement answers needsSettlement and the choice window comes back.
+func load_switched_state() -> bool:
+	var generation := profile_generation
+	var response := await send_request("native/game/state", null, true, 15.0)
+	if generation != profile_generation:
+		return false
+	restoring_session = false
+	if response.has("city") and response.has("world"):
+		showing_cached_state = true
+		accept(response)
+		remember_state(true)
+		story_flow.state_changed()
+		refresh_hud()
+		return true
+	if response.get("needsSettlement", false):
+		message.text = Lang.t("У этого ключа нет поселения на сервере.")
+	return false
+
 func reset_session(reason := "auth_401") -> void:
 	drop_state_tag()
 	diagnostics.log_event("session_reset", {"reason": reason}, Time.get_unix_time_from_system())
 	request_generation += 1
-	SessionStore.forget()
+	if account_flow != null:
+		# PC: the key stays among the profiles of this computer (a refused key never makes a new base);
+		# the choice window opens instead.
+		profile_generation += 1
+		account_flow.vault.data.active = ""
+		account_flow.vault.set_stage("done")
+		account_flow.vault.save()
+		account_flow.first_launch = true
+		account_flow.show_choice.call_deferred(Lang.t("Сервер не принял сохранённый вход. Войдите по коду из письма или начните новое поселение."))
+	else:
+		SessionStore.forget()
 	session = ""
 	restoring_session = false
 	saved_session_error = false
@@ -5610,12 +5941,12 @@ func reset_session(reason := "auth_401") -> void:
 ## The chronicle of battles (premium UI stage 4a): one drawn row per report, newest first,
 ## with the outcome badge, the opponent, when it was, the losses and the spoils.
 func show_reports() -> void:
-	open_modal("Летопись сражений", "full", "ОТЧЁТЫ О БОЯХ")
+	open_modal(Lang.t("Летопись сражений"), "full", Lang.t("ОТЧЁТЫ О БОЯХ"))
 	modal_full_width = true
 	arrange_modal()
 	var reports: Array = state.get("reports", []).duplicate()
 	if reports.is_empty():
-		UiKit.label(modal_body, "Пока нет боевых отчётов. Они появятся после первого похода или охоты.", 17, UiKit.INK_MUTED)
+		UiKit.label(modal_body, Lang.t("Пока нет боевых отчётов. Они появятся после первого похода или охоты."), 17, UiKit.INK_MUTED)
 		mark_reports_seen()
 		return
 	reports.reverse()
@@ -5626,10 +5957,10 @@ func show_reports() -> void:
 		row.name = "Report_" + str(report.get("id", modal_body.get_child_count()))
 		row.outcome = "scout" if report.get("outcome", "") == "scout" else ("victory" if report.get("outcome", "") == "victory" else "defeat")
 		var opponent: Dictionary = report.get("creature", {})
-		row.opponent = "%s · ур. %d" % [str(opponent.get("name", "Цель")), int(opponent.get("level", 1))] if opponent.has("level") else str(opponent.get("name", "Цель"))
+		row.opponent = Lang.t("%s · ур. %d") % [str(opponent.get("name", Lang.t("Цель"))), int(opponent.get("level", 1))] if opponent.has("level") else str(opponent.get("name", Lang.t("Цель")))
 		row.when = report_age(now - float(report.get("finishedAt", now)))
 		var parts: Array[String] = []
-		for section: Array in [["surviving", "в строю"], ["wounded", "ранены"], ["dead", "погибли"]]:
+		for section: Array in [["surviving", Lang.t("в строю")], ["wounded", Lang.t("ранены")], ["dead", Lang.t("погибли")]]:
 			var count := total_units(report.get(section[0], {}))
 			if count > 0:
 				parts.append("%s %s" % [format_balance(count), section[1]])
@@ -5652,9 +5983,9 @@ func show_reports() -> void:
 			if int(resources.get(id, 0)) > 0:
 				row.spoils.append([resource_icons.get(id), "+" + short_amount(int(resources[id]))])
 		if int(report.get("rewards", {}).get("xp", 0)) > 0:
-			row.spoils.append([UiKit.tex("kit_ic_power"), "+%s опыта" % format_balance(int(report.rewards.xp))])
+			row.spoils.append([UiKit.tex("kit_ic_power"), Lang.t("+%s опыта") % format_balance(int(report.rewards.xp))])
 		row.unread = float(report.get("finishedAt", 0.0)) > reports_seen_ms
-		row.tooltip_text = "%s · %s" % [str(opponent.get("name", "Цель")), battle_outcome(report)]
+		row.tooltip_text = "%s · %s" % [str(opponent.get("name", Lang.t("Цель"))), battle_outcome(report)]
 		row.accessibility_name = row.tooltip_text
 		row.pressed.connect(show_report.bind(report))
 		modal_body.add_child(row)
@@ -5663,16 +5994,16 @@ func show_reports() -> void:
 static func report_age(milliseconds: float) -> String:
 	var minutes := int(maxf(0.0, milliseconds) / 60000.0)
 	if minutes < 1:
-		return "только что"
+		return Lang.t("только что")
 	if minutes < 60:
-		return "%d мин назад" % minutes
+		return Lang.t("%d мин назад") % minutes
 	if minutes < 24 * 60:
-		return "%d ч назад" % (minutes / 60)
+		return Lang.t("%d ч назад") % (minutes / 60)
 	var days := minutes / (24 * 60)
-	return "вчера" if days == 1 else "%d дн. назад" % days
+	return Lang.t("вчера") if days == 1 else Lang.t("%d дн. назад") % days
 
 func battle_outcome(report: Dictionary) -> String:
-	return "Победа" if report.outcome == "victory" else "Поражение"
+	return Lang.t("Победа") if report.outcome == "victory" else Lang.t("Поражение")
 
 func update_battle_result_notice() -> void:
 	var available := not battle_results.pending.is_empty() and Time.get_ticks_msec() >= battle_results.ready_at
@@ -5701,7 +6032,7 @@ func result_label(parent: Container, value: String, font_size: int, color: Color
 
 func show_report(report: Dictionary, announced := false) -> void:
 	var victory: bool = report.get("outcome") == "victory"
-	var title := "Победа" if victory else "Отряд потерпел поражение"
+	var title := Lang.t("Победа") if victory else Lang.t("Отряд потерпел поражение")
 	if announced and report.get("outcome") != "scout":
 		Sound.stinger("victory" if victory else "defeat")
 	open_modal(title, "result")
@@ -5727,15 +6058,15 @@ func show_report(report: Dictionary, announced := false) -> void:
 	# Kit bronze medallion (the result sheet has no header band of its own).
 	var dismiss := UiKit.close_button(back)
 	heading.add_child(dismiss)
-	dismiss.tooltip_text = "Закрыть"
-	dismiss.accessibility_name = "Закрыть результат боя"
+	dismiss.tooltip_text = Lang.t("Закрыть")
+	dismiss.accessibility_name = Lang.t("Закрыть результат боя")
 	result_label(modal_body, title, 37, Color("#f1d28c"), true)
 	var opponent: Dictionary = report.get("creature", {})
-	result_label(modal_body, "%s · уровень %d" % [opponent.get("name", "Цель"), int(opponent.get("level", 1))], 21, Color("#becab2"))
+	result_label(modal_body, Lang.t("%s · уровень %d") % [opponent.get("name", Lang.t("Цель")), int(opponent.get("level", 1))], 21, Color("#becab2"))
 	var stats := HBoxContainer.new()
 	stats.add_theme_constant_override("separation", 9)
 	modal_body.add_child(stats)
-	for section in [["surviving", "В строю", Color("#9fe08f")], ["wounded", "Ранены", Color("#f0c76a")], ["dead", "Погибли", Color("#f08a7a")]]:
+	for section in [["surviving", Lang.t("В строю"), Color("#9fe08f")], ["wounded", Lang.t("Ранены"), Color("#f0c76a")], ["dead", Lang.t("Погибли"), Color("#f08a7a")]]:
 		var box := PanelContainer.new()
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		box.add_theme_stylebox_override("panel", report_tile_style())
@@ -5762,10 +6093,10 @@ func show_report(report: Dictionary, announced := false) -> void:
 		var indent := Control.new()
 		indent.custom_minimum_size.x = 40
 		header.add_child(indent)
-		var header_name := result_label(header, "Отряд", 14, Color("#b9a580"))
+		var header_name := result_label(header, Lang.t("Отряд"), 14, Color("#b9a580"))
 		header_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		header_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for caption in ["в строю", "ранены", "погибли"]:
+		for caption in [Lang.t("в строю"), Lang.t("ранены"), Lang.t("погибли")]:
 			result_label(header, caption, 14, Color("#b9a580")).custom_minimum_size.x = 64
 		for unit_id in unit_ids:
 			var line := HBoxContainer.new()
@@ -5781,13 +6112,13 @@ func show_report(report: Dictionary, announced := false) -> void:
 	# Attack on a city: what its wall and watchtower added to the defenders.
 	var fort: Variant = report.get("fortification")
 	if fort is Dictionary:
-		var walls_text := "Стены города · ур. %d" % int(fort.get("wallLevel", 0)) if int(fort.get("wallLevel", 0)) > 0 else "Частокол города"
-		result_label(modal_body, "%s: защита +%d%%, мощь укреплений %s · оборона %s против %s" % [walls_text, int(fort.get("defencePct", 0)),
+		var walls_text := Lang.t("Стены города · ур. %d") % int(fort.get("wallLevel", 0)) if int(fort.get("wallLevel", 0)) > 0 else Lang.t("Частокол города")
+		result_label(modal_body, Lang.t("%s: защита +%d%%, мощь укреплений %s · оборона %s против %s") % [walls_text, int(fort.get("defencePct", 0)),
 			format_balance(int(fort.get("fortPower", 0))), format_balance(int(fort.get("defenderPower", 0))), format_balance(int(fort.get("attackerPower", 0)))],
 			15, Color("#e5c57d")).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var rewards: Dictionary = report.get("rewards", {})
 	if rewards.get("delivery", "") == "return":
-		row(modal_body, "Добыча поступает в город только по прибытии отряда.")
+		row(modal_body, Lang.t("Добыча поступает в город только по прибытии отряда."))
 	var resources: Dictionary = rewards.get("resources", {})
 	var items: Dictionary = rewards.get("items", {})
 	var loot := HFlowContainer.new()
@@ -5797,30 +6128,30 @@ func show_report(report: Dictionary, announced := false) -> void:
 	for id in RESOURCE_NAMES:
 		if int(resources.get(id, 0)) > 0:
 			add_reward_chip(loot, RESOURCE_NAMES[id], int(resources[id]), id)
-	var item_names := {"horn":"Рог", "velkor-horn":"Рог Велькора", "hides":"Шкуры", "claws":"Когти",
-		"antlers":"Рога", "bones":"Кости", "armor_plates":"Пластины", "dusk_crystal":"Сумеречный кристалл",
-		"stone":"Камень", "iron":"Железо",
-		"forest_crystal":"Лесной кристалл", "stone_crystal":"Каменный кристалл", "ember_crystal":"Огненный кристалл"}
+	var item_names := {"horn":Lang.t("Рог"), "velkor-horn":Lang.t("Рог Велькора"), "hides":Lang.t("Шкуры"), "claws":Lang.t("Когти"),
+		"antlers":Lang.t("Рога"), "bones":Lang.t("Кости"), "armor_plates":Lang.t("Пластины"), "heartwood":Lang.t("Сердцевина древнего дуба"), "dusk_crystal":Lang.t("Сумеречный кристалл"),
+		"stone":Lang.t("Камень"), "iron":Lang.t("Железо"),
+		"forest_crystal":Lang.t("Лесной кристалл"), "stone_crystal":Lang.t("Каменный кристалл"), "ember_crystal":Lang.t("Огненный кристалл")}
 	for id in items:
 		if int(items[id]) > 0:
 			add_reward_chip(loot, item_names.get(id, id), int(items[id]))
 	if int(rewards.get("xp", 0)) > 0:
-		add_reward_chip(loot, "Опыт", int(rewards.xp))
+		add_reward_chip(loot, Lang.t("Опыт"), int(rewards.xp))
 	loot.visible = loot.get_child_count() > 0
 	# The spoils right under the figures, the per-unit table after them.
 	modal_body.move_child(loot, stats.get_index() + 1)
 	var wounded := total_units(report.get("wounded", {}))
 	var dead := total_units(report.get("dead", {}))
-	var recovery := "Уцелевшие пополнят гарнизон после возвращения."
+	var recovery := Lang.t("Уцелевшие пополнят гарнизон после возвращения.")
 	if wounded > 0:
-		recovery = "Раненые учтены в летописи. Для лечения нужен лазарет."
+		recovery = Lang.t("Раненые учтены в летописи. Для лечения нужен лазарет.")
 	elif dead > 0:
-		recovery = "Погибших можно заменить, обучив воинов в казармах."
+		recovery = Lang.t("Погибших можно заменить, обучив воинов в казармах.")
 	result_label(modal_body, recovery, 17, Color("#becab2")).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if wounded > 0:
-		button(modal_body, "Открыть раненых и лечение", show_hospital)
+		button(modal_body, Lang.t("Открыть раненых и лечение"), show_hospital)
 	modal_footer.show()
-	var continue_button := panel_action(modal_footer, "Продолжить", back)
+	var continue_button := panel_action(modal_footer, Lang.t("Продолжить"), back)
 	continue_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 static var report_tile: StyleBox
@@ -5854,7 +6185,7 @@ func add_reward_chip(parent: Container, name: String, amount: int, icon := "") -
 	chip.add_child(content)
 	if not icon.is_empty():
 		add_resource_icon(content, icon, 26)
-	elif name == "Опыт":
+	elif name == Lang.t("Опыт"):
 		var star := TextureRect.new()
 		star.texture = UiKit.tex("kit_ic_power")
 		star.custom_minimum_size = Vector2(24, 24)
@@ -5866,8 +6197,13 @@ func add_reward_chip(parent: Container, name: String, amount: int, icon := "") -
 	value.add_theme_font_override("font", UiKit.LABEL_FONT)
 
 func accept(response: Dictionary) -> void:
+	var probe_t := Time.get_ticks_usec()
+	_accept(response)
+	probe_add("accept_state", probe_t)
+
+func _accept(response: Dictionary) -> void:
 	if not loopback and response.has("city") and response.get("economy_version", "") != "DRENOVAR-V6-C1.0":
-		show_error({"error":"Сервер не поддерживает эту тестовую версию V6. Прогресс не изменён."})
+		show_error({"error":Lang.t("Сервер не поддерживает эту тестовую версию V6. Прогресс не изменён.")})
 		return
 	if response.has("v6") and state.has("v6") and response.get("playerId", "") == state.get("playerId", "") and int(response.v6.revision) < int(state.v6.revision):
 		stale_responses += 1
@@ -5938,8 +6274,8 @@ func remember_state(force := false) -> void:
 ## An error, said calmly and with what to do: the server's own words, a hint where the
 ## words alone leave the player stuck, and the amber medallion (not red alarm text).
 func calm_error(text: String) -> String:
-	var hints := {"Ответ сервера не удалось прочитать.": "Сервер ответил неразборчиво. Попробуйте ещё раз через минуту.",
-		"Сервер недоступен": "Сервер сейчас недоступен. Мы повторим сами; можно продолжать играть."}
+	var hints := {Lang.t("Ответ сервера не удалось прочитать."): Lang.t("Сервер ответил неразборчиво. Попробуйте ещё раз через минуту."),
+		Lang.t("Сервер недоступен"): Lang.t("Сервер сейчас недоступен. Мы повторим сами; можно продолжать играть.")}
 	return hints.get(text, text)
 
 func show_error(response: Dictionary) -> void:
@@ -5949,7 +6285,7 @@ func show_error(response: Dictionary) -> void:
 		show_account.call_deferred()
 	Sound.order_failed()
 	message_tone = "warn"
-	message_warn_text = calm_error(str(response.get("error","Ответ сервера не удалось прочитать.")))
+	message_warn_text = calm_error(str(response.get("error",Lang.t("Ответ сервера не удалось прочитать."))))
 	message.text = message_warn_text
 	if modal.visible:
 		modal_status.text = message.text
@@ -6003,7 +6339,24 @@ func beyond_open_level(order: Variant) -> bool:
 var capped_requests := 0
 var quotes_sent := 0
 
+## 1033: the same order pressed again while it is on its way (or waiting behind another) is not sent
+## a second time: the first one's answer is the answer (a double click never orders twice).
+var commands_in_flight: Dictionary = {}
+
 func command(order: Dictionary, after_success := Callable()) -> bool:
+	var dedupe := JSON.stringify(order)
+	if commands_in_flight.has(dedupe):
+		commands_deduplicated += 1
+		message.text = Lang.t("Команда уже выполняется.")
+		return false
+	commands_in_flight[dedupe] = profile_generation
+	var done: bool = await _command(order, after_success)
+	commands_in_flight.erase(dedupe)
+	return done
+
+var commands_deduplicated := 0
+
+func _command(order: Dictionary, after_success := Callable()) -> bool:
 	if beyond_open_level(order):
 		capped_requests += 1
 		message.text = SOON_LINE
@@ -6044,7 +6397,7 @@ func command(order: Dictionary, after_success := Callable()) -> bool:
 		var slow_notice := get_tree().create_timer(0.45)
 		slow_notice.timeout.connect(func():
 			if command_in_progress and generation == modal_generation and modal.visible:
-				modal_status.text = "Отправляем…"
+				modal_status.text = Lang.t("Отправляем…")
 				modal_status.show())
 	var signature := JSON.stringify(order)
 	var key: String = str(order.get("requestId", ""))
@@ -6070,13 +6423,13 @@ func command(order: Dictionary, after_success := Callable()) -> bool:
 	if not transient_failure(response):
 		forget_retry_key(signature)
 	if not response.has("city"):
-		last_command_error = str(response.get("error", "сервер не ответил"))
+		last_command_error = str(response.get("error", Lang.t("сервер не ответил")))
 		command_in_progress = false
 		command_settled.emit()
 		if instant:
 			forget_prediction(order)
 			Sound.order_failed()
-			message.text = "Не выполнено: " + str(response.get("error", "сервер не ответил"))
+			message.text = Lang.t("Не выполнено: ") + str(response.get("error", Lang.t("сервер не ответил")))
 		elif generation == modal_generation:
 			show_error(response)
 		return false
@@ -6098,7 +6451,7 @@ func command(order: Dictionary, after_success := Callable()) -> bool:
 			after_success.call()
 		else:
 			close_modal()
-	message.text = "Действие выполнено"
+	message.text = Lang.t("Действие выполнено")
 	return true
 
 ## A retry pause with ±RETRY_JITTER (many phones that lost the same cell do not come back in step), and
@@ -6530,7 +6883,7 @@ func server_reachable() -> bool:
 # What a timer shows at and after zero: the server is asked; without a link the
 # result is not presented as done.
 func timer_end_label() -> String:
-	return "Завершаем…" if server_reachable() else "Нет связи · ждём сервер"
+	return Lang.t("Завершаем…") if server_reachable() else Lang.t("Нет связи · ждём сервер")
 
 func is_v6_server() -> bool:
 	return endpoint == LIVE_SERVER or v6_protocol_confirmed or v6_panels.enabled()
@@ -6549,7 +6902,7 @@ func ensure_v6_ready(force_refresh := false) -> bool:
 	if response.get("needsSettlement", false) or int(response.get("httpStatus",0)) == 401:
 		show_account()
 	else:
-		show_error(response if response.has("error") else {"error":"Не удалось загрузить актуальное состояние города. Повторите подключение."})
+		show_error(response if response.has("error") else {"error":Lang.t("Не удалось загрузить актуальное состояние города. Повторите подключение.")})
 	return false
 
 func request(path: String, payload: Variant = null, idempotency_key := "") -> Dictionary:
@@ -6557,7 +6910,7 @@ func request(path: String, payload: Variant = null, idempotency_key := "") -> Di
 		capped_requests += 1
 		return {"ok": false, "capped": true, "reason": {"message": SOON_LINE}}
 	if not connected():
-		return {"error":"Сначала войди в аккаунт."}
+		return {"error":Lang.t("Сначала войди в аккаунт.")}
 	if payload is Dictionary and payload.get("kind", "") == "v6quote":
 		quotes_sent += 1
 	var query_only: bool = payload is Dictionary and payload.get("kind", "") in ["v6catalog", "v6quote"]
@@ -6572,7 +6925,9 @@ func request(path: String, payload: Variant = null, idempotency_key := "") -> Di
 			accept(check)
 	return response
 
-func send_request(path: String, payload: Variant = null, foreground := true, timeout_seconds := 12.0, idempotency_key := "", host := "", is_current := Callable(), extra_headers := PackedStringArray()) -> Dictionary:
+## session_override (PC accounts): the device key this request speaks for, instead of the active
+## profile's (a guest being created, a sign-in on a fresh key, a saved profile's summary).
+func send_request(path: String, payload: Variant = null, foreground := true, timeout_seconds := 12.0, idempotency_key := "", host := "", is_current := Callable(), extra_headers := PackedStringArray(), session_override := "") -> Dictionary:
 	# 1022: a tap never waits for (or is refused by) another request in flight.
 	if foreground:
 		foreground_in_flight += 1
@@ -6592,9 +6947,11 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 	var base := endpoint if host.is_empty() else host
 	var pool: ApiPool = api if host.is_empty() else old_api
 	if host.is_empty():
-		if player_id != "":
+		if player_id != "" and session_override.is_empty():
 			headers.append("X-Drenovar-Player: "+player_id)
-		if not session.is_empty():
+		if not session_override.is_empty():
+			headers.append("X-Drenovar-Session: " + session_override)
+		elif not session.is_empty():
 			headers.append("X-Drenovar-Session: " + session)
 		if not staging_key.is_empty():
 			headers.append("X-Drenovar-Staging-Key: " + staging_key)
@@ -6610,11 +6967,20 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 	headers.append_array(extra_headers)
 	# Kept-alive connections: a command no longer pays for a new TCP and TLS handshake.
 	pool.configure(base)
+	# 1033: the profile this request belongs to. An answer that arrives after a switch to another
+	# profile (account_flow.gd) is dropped here, before anything applies it.
+	var sent_profile := profile_generation
 	var started_us := Time.get_ticks_usec()
 	# The answer is parsed on the pool's worker thread (1024): a state or the building catalogue
 	# (670 KB) no longer costs its JSON parse on the frame it arrives in.
 	var result: Array = await pool.request(HTTPClient.METHOD_GET if payload == null else HTTPClient.METHOD_POST, "/api/" + path,
 		headers, "" if payload == null else JSON.stringify(payload), timeout_seconds, 8 * 1024 * 1024, foreground, is_current, true)
+	if host.is_empty() and session_override.is_empty() and sent_profile != profile_generation:
+		if foreground:
+			foreground_in_flight = maxi(0, foreground_in_flight - 1)
+			busy = foreground_in_flight > 0
+		stale_responses += 1
+		return {"cancelled":true, "staleProfile":true}
 	# An obsolete read-only preview is cancelled deliberately. It must not report
 	# a network outage after its window closed or a newer request succeeded.
 	if is_current.is_valid() and not is_current.call():
@@ -6643,10 +7009,10 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 	update_connection_notice()
 	if not transport_ok:
 		if result[0] == HTTPRequest.RESULT_TIMEOUT:
-			return {"error":"Сервер не ответил вовремя. Проверь соединение и повтори.", "transportFailure":true}
+			return {"error":Lang.t("Сервер не ответил вовремя. Проверь соединение и повтори."), "transportFailure":true}
 		if result[0] == HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR:
-			return {"error":"Не удалось установить защищённое соединение с сервером.", "transportFailure":true}
-		return {"error":"Сервер недоступен", "transportFailure":true}
+			return {"error":Lang.t("Не удалось установить защищённое соединение с сервером."), "transportFailure":true}
+		return {"error":Lang.t("Сервер недоступен"), "transportFailure":true}
 	# Rule 2: a 304 (conditional state poll) is a success with an empty body. It is handled
 	# before the empty-body and JSON paths, which would read it as an outage.
 	if int(result[1]) == 304:
@@ -6667,7 +7033,7 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 		return data
 	# Preserve the status on HTML/empty error pages too, so the existing bounded
 	# retry keeps the original Idempotency-Key and cannot create another army.
-	var page := {"error":"Сервер временно перегружен. Повторите попытку." if int(result[1]) >= 500 else "Сервер вернул неожиданный ответ (HTTP %d)." % int(result[1]),
+	var page := {"error":Lang.t("Сервер временно перегружен. Повторите попытку.") if int(result[1]) >= 500 else Lang.t("Сервер вернул неожиданный ответ (HTTP %d).") % int(result[1]),
 		"httpStatus":int(result[1]), "unreadable":true}
 	if retry_after.is_valid_float():
 		page.retryAfter = float(retry_after)
@@ -6911,6 +7277,9 @@ func apply_not_modified(response: Dictionary, sent_tag: String, tag_serial: int)
 	accept(advanced_state(server_time))
 
 func _process(delta: float) -> void:
+	if probing:
+		probe_last_frame = probe_frame
+		probe_frame = {}
 	discount_stall()
 	advance_server_clock(delta)
 	update_forest_progress(delta)
@@ -6940,7 +7309,9 @@ func _process(delta: float) -> void:
 			var center := get_viewport().get_visible_rect().size * 0.5
 			stage.drag_between(center, center + push * 420.0 * delta)
 			drag_placement(fingers.get(placement_finger, center))
+	var camera_t := Time.get_ticks_usec()
 	stage.update_camera(delta)
+	probe_add("camera+culling", camera_t)
 	update_placement_bar()
 	if relocation_pins.visible and camera_moving:
 		relocation_pins.queue_redraw()
@@ -6973,6 +7344,7 @@ func _process(delta: float) -> void:
 	var combat_frame: Dictionary = stage.combat_view.frame(state, now, map_name)
 	stage.present_armies(combat_frame.state, combat_frame.time)
 	var combat_usec := Time.get_ticks_usec() - combat_started
+	probe_add("armies", combat_started)
 	if not followed_army.is_empty():
 		var found := false
 		for marker in stage.army_markers:
@@ -6985,6 +7357,7 @@ func _process(delta: float) -> void:
 	var creatures_started := Time.get_ticks_usec()
 	stage.present_creatures(combat_frame.state, combat_frame.time, delta)
 	combat_usec += Time.get_ticks_usec() - creatures_started
+	probe_add("creatures", creatures_started)
 	if combat_diagnostics != null:
 		combat_diagnostics.frame(self, combat_usec)
 	if map_name == "world":
@@ -6997,8 +7370,10 @@ func _process(delta: float) -> void:
 			next_minimap_draw = now_ms + 50
 		ask_server_at_zero([])
 	else:
+		var city_t := Time.get_ticks_usec()
 		stage.present_parade()
 		stage.present_workers(now / 1000.0)
+		probe_add("parade+workers", city_t)
 		var timer := timer_now()
 		var works := current_works(timer)
 		shown_jobs = works[0]
@@ -7174,12 +7549,25 @@ func update_fling(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if (modal.visible or relocation_pins.visible) and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if modal_required and modal.visible:
+			get_viewport().set_input_as_handled()
+			return
 		close_modal()
 		get_viewport().set_input_as_handled()
 		return
 	if not is_instance_valid(stage) or modal.visible or scene_loading:
 		return
+	# 1034: Esc leaves the placement of a building (a new one or one being moved) as it was.
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and v6_panels.build.placing_active():
+		v6_panels.build.cancel_placement()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	# PC: a press or a wheel turn over a visible window, panel or button never reaches the map, even
+	# where that interface lets the event pass (a panel background, a label row): no building ring or
+	# forest site opens behind a panel, and the wheel over a list does not zoom the map.
+	if pc_profile != null and event is InputEventMouseButton and event.pressed and pointer_over_ui(event.position):
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed and v6_panels.build.blocks_touch(event.position):
@@ -7217,13 +7605,62 @@ func _unhandled_input(event: InputEvent) -> void:
 				if pointer_distance < 8:
 					pick_marker(event.position)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			pc_camera_input_msec = Time.get_ticks_msec()
 			stage.zoom_at(1.1, event.position)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			pc_camera_input_msec = Time.get_ticks_msec()
 			stage.zoom_at(0.9, event.position)
 	elif event is InputEventMouseMotion and dragging:
 		pointer_distance += event.relative.length()
 		followed_army = ""
 		stage.drag_between(event.position - event.relative, event.position)
+	elif event is InputEventMouseMotion and v6_panels.build.placing_active():
+		# 1034: a building being moved follows the mouse (src/v6_build.gd hover_city).
+		v6_panels.build.hover_city(event.position)
+
+## PC: is the mouse over a visible part of the interface? Walks up from the control under the
+## pointer; plain layout containers (boxes, margins) do not count, anything that draws does
+## (panels, buttons, lists, pictures, text fields). Controls that ignore the mouse are not seen.
+func pointer_over_ui(at: Vector2) -> bool:
+	var control: Control = get_viewport().gui_get_hovered_control()
+	if control == null or not control.get_global_rect().has_point(at):
+		control = null
+		for root: Node in [hud, story_flow]:
+			if control == null and root != null:
+				control = _ui_surface_at(root, at)
+		return control != null
+	while control != null:
+		if control.is_visible_in_tree() and _draws_surface(control):
+			return true
+		control = control.get_parent() as Control
+	return false
+
+static func _draws_surface(control: Control) -> bool:
+	if control is BaseButton or control is ScrollContainer or control is LineEdit or control is TextEdit or \
+			control is Range or control is ItemList or control is TabBar or control is NinePatchRect:
+		return true
+	if control is PanelContainer or control is Panel:
+		return not control.get_theme_stylebox("panel") is StyleBoxEmpty
+	if control is TextureRect:
+		return (control as TextureRect).texture != null
+	if control is ColorRect:
+		return (control as ColorRect).color.a > 0.05
+	return false
+
+## The topmost drawing control (not ignoring the mouse) under `at` inside `root`, or null.
+func _ui_surface_at(root: Node, at: Vector2) -> Control:
+	for index in range(root.get_child_count() - 1, -1, -1):
+		var child := root.get_child(index)
+		if child is CanvasItem and not (child as CanvasItem).visible:
+			continue
+		var found := _ui_surface_at(child, at)
+		if found != null:
+			return found
+		if child is Control:
+			var control := child as Control
+			if control.mouse_filter != Control.MOUSE_FILTER_IGNORE and control.get_global_rect().has_point(at) and _draws_surface(control):
+				return control
+	return null
 
 func pick_marker(screen_position: Vector2) -> void:
 	if not placing.is_empty():
@@ -7260,8 +7697,8 @@ func pick_marker(screen_position: Vector2) -> void:
 		open_building_ring(best)
 	elif best.get("kind","") == "wall":
 		Sound.ui("building_tap")
-		action_ring.open("city-walls", "Стены поселения", best.position, stage.camera,
-			[["Оборона", "defence", show_city_defence], ["Строить", "build", show_build_menu.bind("support")]])
+		action_ring.open("city-walls", Lang.t("Стены поселения"), best.position, stage.camera,
+			[[Lang.t("Оборона"), "defence", show_city_defence], [Lang.t("Строить"), "build", show_build_menu.bind("support")]])
 	elif best.get("kind","") == "encounter":
 		inspect_encounter(best.item)
 	elif best.get("kind","") == "settlement":
@@ -7306,7 +7743,7 @@ func pick_world_feature(screen_position: Vector2) -> void:
 			chosen = item
 	if not chosen.is_empty():
 		open_modal(data.environmentModels[chosen.id].name)
-		row(modal_body, "Координаты · %d : %d" % [roundi(chosen.x + 150), roundi(chosen.z + 120)])
+		row(modal_body, Lang.t("Координаты · %d : %d") % [roundi(chosen.x + 150), roundi(chosen.z + 120)])
 
 func inspect_settlement(item: Dictionary) -> void:
 	v6_panels.world_view.settlement(item)
@@ -7326,7 +7763,7 @@ func show_relocation() -> void:
 	close_modal()
 	relocation_pins.show()
 	relocation_pins.queue_redraw()
-	message.text = "Выбери зелёную метку или открой список свободных мест"
+	message.text = Lang.t("Выбери зелёную метку или открой список свободных мест")
 
 func draw_relocation_pins() -> void:
 	if map_name != "world" or not is_instance_valid(stage):
@@ -7348,23 +7785,23 @@ func inspect_plot(plot: Dictionary) -> void:
 	if is_v6_server():
 		await v6_panels.catalog(str(plot.get("id", "")))
 		return
-	open_modal("Участок", "right")
-	row(modal_body, "Координаты · %d : %d" % [roundi(plot.x), roundi(plot.z)])
+	open_modal(Lang.t("Участок"), "right")
+	row(modal_body, Lang.t("Координаты · %d : %d") % [roundi(plot.x), roundi(plot.z)])
 	var kingdom: Variant = state.city.get("kingdom")
 	if not kingdom is Dictionary:
 		for definition in data.buildings:
 			if definition.base != "ECO-05" and data.types.has(definition.id):
 				button(modal_body, definition.ru, command.bind({"kind":"legacyBuilding", "action":"place",
 					"type":definition.id, "plotId":plot.id}), not player_id.is_empty() and builder_ready())
-		button(modal_body, "К списку участков", show_construction)
+		button(modal_body, Lang.t("К списку участков"), show_construction)
 		return
 	var worker_free := builder_ready()
 	if not worker_free:
 		add_workers_note(modal_body)
 	if plot.id not in kingdom.get("clearedPlots", []) and not plot.id.begins_with("site-"):
-		button(modal_body, "Расчистить · 15 еды · 6 сек.", command.bind({"kind":"kingdom","action":"clear","plotId":plot.id}),
+		button(modal_body, Lang.t("Расчистить · 15 еды · 6 сек."), command.bind({"kind":"kingdom","action":"clear","plotId":plot.id}),
 			not player_id.is_empty() and worker_free and balance("food") >= 15)
-		button(modal_body, "К списку участков", show_construction)
+		button(modal_body, Lang.t("К списку участков"), show_construction)
 		return
 	var existing := {}
 	for building in state.city.buildings:
@@ -7377,11 +7814,11 @@ func inspect_plot(plot: Dictionary) -> void:
 		if required <= hall:
 			var terms: Dictionary = data.buildingTerms[definition.id]
 			var order := {"kind":"kingdom","action":"build","plotId":plot.id,"type":definition.id}
-			button(modal_body, "%s · %s · %d сек." % [definition.ru, cost_label(terms.cost), int(terms.seconds)], command.bind(order),
+			button(modal_body, Lang.t("%s · %s · %d сек.") % [definition.ru, cost_label(terms.cost), int(terms.seconds)], command.bind(order),
 				not player_id.is_empty() and worker_free and can_afford(terms.cost))
 		else:
-			row(modal_body, "%s · ратуша %d" % [definition.ru, required])
-	button(modal_body, "К списку участков", show_construction)
+			row(modal_body, Lang.t("%s · ратуша %d") % [definition.ru, required])
+	button(modal_body, Lang.t("К списку участков"), show_construction)
 
 func pick_tree(screen_position: Vector2) -> void:
 	var distance := 34.0
@@ -7405,17 +7842,17 @@ func pick_tree(screen_position: Vector2) -> void:
 	var worked := pending_works.values().any(func(work): return str(work.get("tree", "")) == str(selected.id)) or \
 		server_jobs().any(func(job): return str(job.get("target", "")) == str(selected.id))
 	if worked:
-		row(modal_body, "Здесь уже работает рабочий.")
+		row(modal_body, Lang.t("Здесь уже работает рабочий."))
 	elif not builder_ready():
 		add_workers_note(modal_body)
 	if selected.id in felled:
 		var order := {"kind":"resource","action":"site","id":selected.id}
-		button(modal_body,"Подготовить участок",command.bind(order),not player_id.is_empty() and builder_ready() and not worked)
+		button(modal_body,Lang.t("Подготовить участок"),command.bind(order),not player_id.is_empty() and builder_ready() and not worked)
 	else:
 		var seconds := (tree_job_ms if tree_job_ms > 0.0 else float(selected.durationMs)) / 1000.0
-		row(modal_body, "%d дерева · %.0f сек." % [int(selected.wood), seconds])
+		row(modal_body, Lang.t("%d дерева · %.0f сек.") % [int(selected.wood), seconds])
 		var order := {"kind":"resource","action":"tree","id":selected.id}
-		button(modal_body,"Срубить",command.bind(order),not player_id.is_empty() and builder_ready() and not worked)
+		button(modal_body,Lang.t("Срубить"),command.bind(order),not player_id.is_empty() and builder_ready() and not worked)
 
 func run_smoke() -> void:
 	await get_tree().process_frame
@@ -7469,13 +7906,13 @@ func run_smoke() -> void:
 	state.city.demo.wallet.food = capacity() + 1500
 	show_economy("food")
 	var full: Array = modal_body.find_children("*", "Label", true, false)
-	if not full.any(func(label): return label.text == "Еда — " + format_balance(capacity() + 1500)) or \
-		not full.any(func(label): return label.text.begins_with("Производство приостановлено")):
+	if not full.any(func(label): return label.text == Lang.t("Еда — ") + format_balance(capacity() + 1500)) or \
+		not full.any(func(label): return label.text.begins_with(Lang.t("Производство приостановлено"))):
 		get_tree().quit(40)
 		return
 	state.city.demo.wallet.food = mini(food, capacity() - 1)
 	show_economy("food")
-	if modal_body.find_children("*", "Label", true, false).any(func(label): return label.text.begins_with("Производство приостановлено")):
+	if modal_body.find_children("*", "Label", true, false).any(func(label): return label.text.begins_with(Lang.t("Производство приостановлено"))):
 		get_tree().quit(41)
 		return
 	state.city.demo.wallet.food = food
@@ -7573,7 +8010,7 @@ func run_smoke() -> void:
 		get_tree().quit(38)
 		return
 	grid.get_child(0).pressed.emit()
-	if modal_title.text == "Окружение мира":
+	if modal_title.text == Lang.t("Окружение мира"):
 		get_tree().quit(39)
 		return
 	close_modal()
@@ -7599,8 +8036,8 @@ func run_smoke() -> void:
 		printerr(message.text)
 		get_tree().quit(19)
 		return
-	var nickname := "Северный дозор"
-	var city_name := "Речной дозор"
+	var nickname := Lang.t("Северный дозор")
+	var city_name := Lang.t("Речной дозор")
 	await command({"kind":"editNames", "nickname":nickname, "settlementName":city_name})
 	if state.nickname != nickname or state.city.name != city_name:
 		printerr(message.text)
@@ -7718,21 +8155,21 @@ func smoke_city_march_preview() -> bool:
 	var target: Dictionary = state.encounters.filter(func(item): return int(item.level) == 1)[0]
 	inspect_encounter(target)
 	var attack := modal_footer.get_child(0) as Button
-	if attack.text != "Атаковать":
+	if attack.text != Lang.t("Атаковать"):
 		return false
 	attack.pressed.emit()
 	var send := modal_footer.find_child("MarchSend", true, false) as Button
 	var quote := modal_body.find_child("MarchQuote", true, false) as Label
 	var quantity := modal_body.find_children("*", "SpinBox", true, false)[0] as SpinBox
-	if quantity.value <= 0 or send.get_meta("route_ready", false) or modal_title.text != "Создать войско":
+	if quantity.value <= 0 or send.get_meta("route_ready", false) or modal_title.text != Lang.t("Создать войско"):
 		return false
-	var clear_button := modal_footer.get_children().filter(func(child): return child is Button and child.text == "Очистить")[0] as Button
+	var clear_button := modal_footer.get_children().filter(func(child): return child is Button and child.text == Lang.t("Очистить"))[0] as Button
 	clear_button.pressed.emit()
-	if not send.disabled or quote.text != "Выберите воинов":
+	if not send.disabled or quote.text != Lang.t("Выберите воинов"):
 		return false
 	quantity.value = 1
 	var deadline := Time.get_ticks_msec() + 8000
-	var retry := modal_body.find_children("*", "Button", true, false).filter(func(child): return child.text == "Повторить расчёт")[0] as Button
+	var retry := modal_body.find_children("*", "Button", true, false).filter(func(child): return child.text == Lang.t("Повторить расчёт"))[0] as Button
 	while not send.get_meta("route_ready", false) and not retry.visible and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 	if OS.get_environment("DRENOVAR_TEST_CITY_PREVIEW_TIMEOUT") == "1":
@@ -7743,7 +8180,7 @@ func smoke_city_march_preview() -> bool:
 		while not send.get_meta("route_ready", false) and Time.get_ticks_msec() < deadline:
 			await get_tree().process_frame
 		print("DRENOVAR native smoke: recovered from city march preview timeout.")
-	var confirmed: bool = send.get_meta("route_ready", false) and not send.disabled and is_instance_valid(stage.route_preview) and quote.text.begins_with("Прибытие")
+	var confirmed: bool = send.get_meta("route_ready", false) and not send.disabled and is_instance_valid(stage.route_preview) and quote.text.begins_with(Lang.t("Прибытие"))
 	if not confirmed:
 		printerr("The city march did not calculate the route inline: ", quote.text)
 	close_modal()

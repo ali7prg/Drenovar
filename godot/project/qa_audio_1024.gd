@@ -331,6 +331,30 @@ func unlock_forest() -> void:
 		game.accept(response)
 	await frames(10)
 	report.forest_unlocked = game.forest_game != null and game.forest_game.client.unlocked()
+	await skip_story_scenes()
+
+## The story scenes own the screen while they run: the Birch Clearing intro (src/story, Town Hall I,
+## build 1025) and the forest's Hall III unlock intro hide the HUD and keep the forest ambience off
+## (forest_game.story_presenting). This test was written before they existed (build 1024); it skips
+## them the way a player does («Пропустить»), so the buttons and the forest mood are measured in play.
+func skip_story_scenes() -> void:
+	var forest = game.forest_game
+	var deadline := Time.get_ticks_msec() + 20000
+	var skipped := []
+	while Time.get_ticks_msec() < deadline:
+		var story_intro = game.story_flow.intro
+		if story_intro != null and is_instance_valid(story_intro) and story_intro.running:
+			story_intro.skip()
+			skipped.append("story intro")
+		if forest != null and forest.intro.presenting():
+			await forest.intro.on_skip()
+			skipped.append("unlock intro")
+		await frames(5)
+		var offered: bool = forest != null and String(forest.intro.intro_state().get("status", "")) == "pending"
+		if not offered and not (forest != null and (forest.intro.presenting() or forest.story_presenting())) and game.story_flow.intro == null:
+			break
+	report.story_skipped = skipped
+	check(forest == null or not (forest.intro.presenting() or forest.story_presenting()), "the story scenes are skipped before the forest checks (%s)" % [skipped])
 
 ## Over the unlocked forest the forest layer itself asks for the forest theme (music_mood).
 func forest_mood_check() -> void:
@@ -462,7 +486,14 @@ func press_count(path: NodePath) -> int:
 	var before: int = sound.ui_plays
 	button.pressed.emit()
 	await frames(3)
-	return sound.ui_plays - before
+	var plays: int = sound.ui_plays - before
+	# The menu's «Вступление» tile replays the story intro (build 1025): its sound is counted, then the
+	# replay is skipped so the scene does not own the screen for the rest of the run.
+	var story_intro = game.story_flow.intro
+	if story_intro != null and is_instance_valid(story_intro) and story_intro.running:
+		story_intro.skip()
+		await frames(3)
+	return plays
 
 func panel_buttons(label: String, opener: Callable, container_of: Callable, limit: int, results: Dictionary) -> void:
 	opener.call()

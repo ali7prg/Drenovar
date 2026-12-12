@@ -1,11 +1,11 @@
 {
   "id": "lf_orc_warden",
-  "generation": "v2 pipeline, authored one-to-one after the owner's painting (forest_rescue/qa/references/story/lf_orc_warden_reference.png): SDF body + lamellar / cloak / hair / horn meshes, hand-painted procedural atlas (orc_tex), shared human_shared rig",
+  "generation": "DRENOVAR godot/art/tripo: the owner's 3D orc model (DRENOVAR_02_Creatures/Orc_Warrior.fbx) re-rigged onto the human_shared rig; the drain-glow bands of the earlier warden are kept",
   "rig": "human_shared",
   "tris": {
-    "LOD0": 19543,
-    "LOD1": 7750,
-    "LOD2": 2865
+    "LOD0": 20000,
+    "LOD1": 8000,
+    "LOD2": 3000
   },
   "budget": {
     "LOD0": 20000,

@@ -74,12 +74,17 @@ func node_rows(parent: Node3D) -> Array:
 		var overrides: Array = []
 		for mesh: MeshInstance3D in child.find_children("*", "MeshInstance3D", true, false):
 			overrides.append(material_key(mesh.material_override))
-		rows.append("%s|%s|%s|%s" % [child.scene_file_path, var_to_str(child.transform.origin), str(child.transform.basis.get_scale().snappedf(0.0001)), str(overrides)])
+		# Since build 1026 a building stands on its levelled pad (landscape.gd update_building_pads), not
+		# on the 0.5.9 slope: X/Z are compared with 0.5.9; the height with a full rebuild (ground_snapshot).
+		var at := child.transform.origin
+		rows.append("%s|%s|%s|%s" % [child.scene_file_path, var_to_str(Vector2(at.x, at.z)), str(child.transform.basis.get_scale().snappedf(0.0001)), str(overrides)])
 	rows.sort()
 	return rows
 
-func marker_rows(markers: Array) -> Array:
-	var rows: Array = markers.map(func(m): return "%s|%s|%s" % [m.get("id", ""), m.kind, var_to_str(m.position)])
+## flat: X/Z only (city markers stand on the 1026 pads; their height is compared with a rebuild).
+func marker_rows(markers: Array, flat := false) -> Array:
+	var rows: Array = markers.map(func(m): return "%s|%s|%s" % [m.get("id", ""), m.kind,
+		var_to_str(Vector2(m.position.x, m.position.z)) if flat else var_to_str(m.position)])
 	rows.sort()
 	return rows
 
@@ -131,7 +136,7 @@ func workers_of_original(stage: Node3D) -> Array:
 
 func snapshot(stage: Node3D, yard) -> Dictionary:
 	return {"buildings": without_reworked(without_scaffold(node_rows(stage.buildings))), "workers": workers_of_original(stage),
-		"markers": marker_rows(stage.place_markers), "plots": marker_rows(yard_plots(stage.empty_plots, yard))}
+		"markers": marker_rows(stage.place_markers, true), "plots": marker_rows(yard_plots(stage.empty_plots, yard), true)}
 
 func town_rows(stage: Node3D) -> Array:
 	var rows: Array = []
@@ -143,9 +148,18 @@ func town_rows(stage: Node3D) -> Array:
 
 func ground_snapshot(stage: Node3D) -> Dictionary:
 	return {"batches": batch_rows(stage), "trees": stage.selectable_trees.map(func(t): return t.id),
+		"building_heights": stage.buildings.get_children().map(func(n): return snappedf(n.transform.origin.y, 0.0001)),
+		"marker_heights": stage.place_markers.map(func(m): return snappedf(m.position.y, 0.0001)),
 		"standing": stage.standing_tree_cells.size(), "parade": stage.parade_slots.map(func(s): return var_to_str(s.position)),
 		"streets": var_to_str(stage.city_streets), "town": town_rows(stage),
 		"mask": str(hash(stage.town_plan.mask.get_data())) if stage.town_plan.mask != null else ""}
+
+## The first row only one side has (0.5.9 → current), for the failure message.
+func first_difference(a: Array, b: Array) -> String:
+	for row in a:
+		if not row in b:
+			return "0.5.9 only: " + str(row).left(220) + " | current only: " + str(b.filter(func(r): return not r in a).slice(0, 1)).left(220)
+	return "current only: " + str(b.filter(func(r): return not r in a).slice(0, 1)).left(220)
 
 func compare(label: String, before: Node3D, after: Node3D, fresh: Node3D) -> void:
 	for zoom in [32.0, 70.0, 110.0]:
@@ -158,7 +172,7 @@ func compare(label: String, before: Node3D, after: Node3D, fresh: Node3D) -> voi
 		var a := snapshot(before, after.walls)
 		var b := snapshot(after, after.walls)
 		for key in a:
-			check(a[key] == b[key], "%s zoom=%d: %s differs from 0.5.9" % [label, zoom, key])
+			check(a[key] == b[key], "%s zoom=%d: %s differs from 0.5.9 (%s)" % [label, zoom, key, first_difference(a[key], b[key])])
 		var c := ground_snapshot(after)
 		var d := ground_snapshot(fresh)
 		for key in c:

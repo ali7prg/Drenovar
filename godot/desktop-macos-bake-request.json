@@ -1,0 +1,6 @@
+{
+  "commit": "8193db22873e42d2230c6acddba45713619ed38f",
+  "tag": "desktop-v0.6.0-b1032-pc3",
+  "runner": "macos-15",
+  "note": "macOS archive of PC revision 3 with baked Metal shaders, into the pc3 release."
+}

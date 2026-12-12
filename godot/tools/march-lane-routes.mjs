@@ -16,7 +16,8 @@ const city = dump.state.city;
 const routes = [];
 // The creatures of the city, and a ring of other targets around the walls (east bank too).
 const targets = [...dump.targets];
-for (const [x, z] of [[-44, -44], [44, -40], [40, 44], [-46, 30], [10, -50], [-50, 0], [52, 10]]) targets.push({id: `t${x}_${z}`, x, z});
+// (build 1035: [36, -54] is the far bank of the wide river, Tenerys II's lair, reached by raft)
+for (const [x, z] of [[-44, -44], [44, -40], [40, 44], [-46, 30], [10, -50], [-50, 0], [52, 10], [36, -54]]) targets.push({id: `t${x}_${z}`, x, z});
 for (const t of targets) {
   try {
     const path = marchRoute(home, {x: t.x, z: t.z}, city, dump.wall);

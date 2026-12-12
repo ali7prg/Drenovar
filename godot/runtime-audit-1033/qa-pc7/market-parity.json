@@ -1,0 +1,111 @@
+{
+ "fixture": "24 buildings on V6 plots v1-0..v1-23 (every type once except B24, which excludes B22), levels I-V, from drenovar-server 783120d (/api/state); market B05 I->II, then every building +1 within I-V, each compared with the same state built anew",
+ "pc7": {
+  "checks": 158,
+  "failures": [
+   "market I→II: town ground heights equal a rebuild (6837 points, 64 differ, max 0.1153 at Vector2(-13, 15), 0 unmatched)",
+   "echo: town ground heights equal a rebuild (6837 points, 64 differ, max 0.1153 at Vector2(-13, 15), 0 unmatched)",
+   "B04 +1: town ground heights equal a rebuild (6837 points, 858 differ, max 0.0047 at Vector2(-10, -10), 0 unmatched)",
+   "B04 +1: scenery heights equal a rebuild (3139 points, 29 differ, max 0.0047 at Vector2(14.371, 0.685), 0 unmatched)",
+   "B05 +1: town ground heights equal a rebuild (6837 points, 64 differ, max 0.1153 at Vector2(-13, 15), 0 unmatched)",
+   "B07 +1: town ground heights equal a rebuild (6837 points, 81 differ, max 0.0824 at Vector2(1, -29), 0 unmatched)",
+   "B07 +1: scenery heights equal a rebuild (3139 points, 46 differ, max 0.0871 at Vector2(2.692, -31.053), 0 unmatched)",
+   "B09 +1: town ground heights equal a rebuild (6837 points, 72 differ, max 0.0912 at Vector2(-14, -27), 0 unmatched)",
+   "B09 +1: scenery heights equal a rebuild (3139 points, 13 differ, max 0.0909 at Vector2(-14.022, -25.943), 0 unmatched)",
+   "B10 +1: town ground heights equal a rebuild (6837 points, 249 differ, max 1.1527 at Vector2(-32, 3), 0 unmatched)",
+   "B10 +1: scenery heights equal a rebuild (3139 points, 7 differ, max 0.7659 at Vector2(-37.606, 3.516), 0 unmatched)",
+   "B11 +1: town ground heights equal a rebuild (6837 points, 782 differ, max 0.2754 at Vector2(-23, 3), 0 unmatched)",
+   "B11 +1: scenery heights equal a rebuild (3139 points, 7 differ, max 0.0044 at Vector2(-27.346, 20.926), 0 unmatched)",
+   "B12 +1: town ground heights equal a rebuild (6837 points, 730 differ, max 0.0794 at Vector2(-9, 36), 0 unmatched)",
+   "B12 +1: scenery heights equal a rebuild (3139 points, 4 differ, max 0.0012 at Vector2(-27.346, 20.926), 0 unmatched)",
+   "B16 +1: town ground heights equal a rebuild (6837 points, 123 differ, max 0.3366 at Vector2(19, -12), 0 unmatched)",
+   "B16 +1: scenery heights equal a rebuild (3139 points, 15 differ, max 0.2237 at Vector2(30.061, -12.784), 0 unmatched)",
+   "B17 +1: town ground heights equal a rebuild (6837 points, 27 differ, max 0.5068 at Vector2(34, -27), 0 unmatched)",
+   "B17 +1: scenery heights equal a rebuild (3139 points, 3 differ, max 0.0091 at Vector2(34.747, -15.572), 0 unmatched)",
+   "B21 +1: town ground heights equal a rebuild (6837 points, 210 differ, max 2.1839 at Vector2(-11, 38), 0 unmatched)",
+   "B21 +1: scenery heights equal a rebuild (3139 points, 2 differ, max 1.5715 at Vector2(-10.018, 38.155), 0 unmatched)",
+   "B23 +1: town ground heights equal a rebuild (6837 points, 60 differ, max 0.1884 at Vector2(34, 36), 0 unmatched)",
+   "B25 +1: town ground heights equal a rebuild (6837 points, 10 differ, max 0.0038 at Vector2(46, 19), 0 unmatched)"
+  ],
+  "relevelled_instances": 0,
+  "market": {
+   "town ground": {
+    "at": "Vector2(-13, 15)",
+    "differ": 64,
+    "max": 0.1153,
+    "points": 6837,
+    "unmatched": 0
+   },
+   "ground tiles": {
+    "at": "Vector2(0, 0)",
+    "differ": 0,
+    "max": 0.0,
+    "points": 65536,
+    "unmatched": 0
+   },
+   "scenery": {
+    "at": "Vector2(0, 0)",
+    "differ": 0,
+    "max": 0.0,
+    "points": 3139,
+    "unmatched": 0
+   },
+   "yard dressing": {
+    "at": "Vector2(0, 0)",
+    "differ": 0,
+    "max": 0.0,
+    "points": 1112,
+    "unmatched": 0
+   },
+   "buildings": {
+    "at": "Vector2(0, 0)",
+    "differ": 0,
+    "max": 0.0,
+    "points": 24,
+    "unmatched": 0
+   }
+  }
+ },
+ "fixed": {
+  "checks": 158,
+  "failures": [],
+  "relevelled_instances": 126,
+  "market": {
+   "town ground": {
+    "at": "Vector2(0, 0)",
+    "differ": 0,
+    "max": 0.0,
+    "points": 6837,
+    "unmatched": 0
+   },
+   "ground tiles": {
+    "at": "Vector2(0, 0)",
+    "differ": 0,
+    "max": 0.0,
+    "points": 65536,
+    "unmatched": 0
+   },
+   "scenery": {
+    "at": "Vector2(0, 0)",
+    "differ": 0,
+    "max": 0.0,
+    "points": 3139,
+    "unmatched": 0
+   },
+   "yard dressing": {
+    "at": "Vector2(0, 0)",
+    "differ": 0,
+    "max": 0.0,
+    "points": 1112,
+    "unmatched": 0
+   },
+   "buildings": {
+    "at": "Vector2(0, 0)",
+    "differ": 0,
+    "max": 0.0,
+    "points": 24,
+    "unmatched": 0
+   }
+  }
+ }
+}

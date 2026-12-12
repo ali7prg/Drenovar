@@ -12,7 +12,7 @@ config_version=5
 
 config/name="DRENOVAR"
 config/version="0.6.0"
-config/build_number="1023"
+config/build_number="1034"
 run/main_scene="res://main.tscn"
 run/main_scene.combat_lab="res://combat_lab.tscn"
 config/features=PackedStringArray("4.6", "Mobile")
@@ -32,6 +32,7 @@ general/ios/mix_with_others=true
 
 [autoload]
 
+Loc="*res://src/i18n/loc.gd"
 Sound="*res://src/audio/sound.gd"
 
 [display]
@@ -40,14 +41,31 @@ window/size/viewport_width=1366
 window/size/viewport_height=630
 window/stretch/mode="canvas_items"
 window/handheld/orientation=0
+window/size/mode.drenovar_pc=3
+window/size/window_width_override.drenovar_pc=1600
+window/size/window_height_override.drenovar_pc=900
+window/stretch/aspect.drenovar_pc="expand"
 
 [rendering]
 
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
+renderer/rendering_method.drenovar_pc="forward_plus"
 rendering_device/driver.ios="metal"
+textures/vram_compression/import_s3tc_bptc=true
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=1
+anti_aliasing/quality/msaa_3d.drenovar_pc=2
+anti_aliasing/quality/screen_space_aa.drenovar_pc=2
+textures/default_filters/anisotropic_filtering_level.drenovar_pc=4
+lights_and_shadows/directional_shadow/size.drenovar_pc=8192
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality.drenovar_pc=4
+lights_and_shadows/positional_shadow/soft_shadow_filter_quality.drenovar_pc=3
+mesh_lod/lod_change/threshold_pixels.drenovar_pc=0.5
+
+[threading]
+
+worker_pool/max_threads.drenovar_pc=8
 
 [shader_globals]
 

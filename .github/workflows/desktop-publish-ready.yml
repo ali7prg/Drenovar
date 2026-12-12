@@ -1,0 +1,129 @@
+name: DRENOVAR PC — publish the ready archives of a build run
+
+# Publishes the platforms of a desktop-builds.yml run that are ready, without waiting for the others
+# (pc4: the owner asked for Windows and Linux while the macOS job, the Metal shader baker on a GitHub
+# Mac, was still running). The run's exports are packed with package_desktop.py, the same archives
+# as that run's own package job. Without a release for the tag, the pre-release is created (its notes
+# say which platforms follow); with one, the given archives and their SHA256.txt lines are added or
+# replaced, and once all three archives are there the notes are the plain release notes again.
+# The build run's own publish step then finds the release and stops (a published build is never
+# replaced); its baked macOS export is added here with "platforms": ["macos"].
+#
+# Started by a push of godot/desktop-publish-request.json on a PC branch:
+#   {"run_id": "<desktop-builds run id>", "commit": "<its full sha>", "tag": "desktop-v…-pcN",
+#    "platforms": ["windows", "linux"]}    or    [..., "platforms": ["macos"]]
+on:
+  push:
+    branches: ['claude/drenovar-pc-*']
+    paths: [godot/desktop-publish-request.json]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            godot/tools/
+            godot/runtime-audit-*/
+            godot/desktop-publish-request.json
+            godot/project/project.godot
+      - name: Read the request
+        id: req
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json, re
+          r = json.load(open("godot/desktop-publish-request.json"))
+          p = open("godot/project/project.godot").read()
+          platforms = [x for x in r["platforms"] if x in ("windows", "linux", "macos")]
+          assert platforms, "no platform to publish"
+          print("run_id=%s" % int(r["run_id"]))
+          print("commit=%s" % r["commit"])
+          print("tag=%s" % r["tag"])
+          print("revision=%s" % r["tag"].rsplit("-pc", 1)[1])
+          print("platforms=%s" % " ".join(platforms))
+          print("linux_job=%s" % str(any(x in platforms for x in ("windows", "linux"))).lower())
+          print("macos=%s" % str("macos" in platforms).lower())
+          print("version=%s" % re.search(r'config/version="([^"]+)"', p).group(1))
+          print("build=%s" % re.search(r'config/build_number="([^"]+)"', p).group(1))
+          PY
+          cat "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: steps.req.outputs.linux_job == 'true'
+        with:
+          name: exports-linux-job
+          path: ${{ runner.temp }}/out
+          run-id: ${{ steps.req.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: steps.req.outputs.macos == 'true'
+        with:
+          name: exports-macos-baked
+          path: ${{ runner.temp }}/out/macos
+          run-id: ${{ steps.req.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Pack the archives
+        run: |
+          mkdir -p "$RUNNER_TEMP/dist"
+          for p in ${{ steps.req.outputs.platforms }}; do
+            python3 godot/tools/package_desktop.py "$RUNNER_TEMP/out" "$RUNNER_TEMP/pack-$p" --version "${{ steps.req.outputs.version }}" --build "${{ steps.req.outputs.build }}" --commit "${{ steps.req.outputs.commit }}" --only "$p"
+            cp "$RUNNER_TEMP/pack-$p"/DRENOVAR-*.zip "$RUNNER_TEMP/dist/"
+          done
+          ls -la "$RUNNER_TEMP/dist"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.req.outputs.tag }}
+          COMMIT: ${{ steps.req.outputs.commit }}
+          VERSION: ${{ steps.req.outputs.version }}
+          BUILD: ${{ steps.req.outputs.build }}
+          REVISION: ${{ steps.req.outputs.revision }}
+        run: |
+          notes="$GITHUB_WORKSPACE/godot/runtime-audit-$BUILD/RELEASE-PC-RU.md"
+          test -s "$notes"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum DRENOVAR-*.zip > new.txt
+          exists=false
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exists=true
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256.txt --output old.txt --clobber
+          else
+            : > old.txt
+          fi
+          python3 - "$notes" <<'PY'
+          import os, sys
+          order = ["DRENOVAR-Windows-x64.zip", "DRENOVAR-macOS-Universal.zip", "DRENOVAR-Linux-x64.zip"]
+          names = {"DRENOVAR-Windows-x64.zip": "Windows", "DRENOVAR-macOS-Universal.zip": "macOS", "DRENOVAR-Linux-x64.zip": "Linux"}
+          sums = {}
+          for path in ("old.txt", "new.txt"):
+              for line in open(path).read().splitlines():
+                  parts = line.split()
+                  if len(parts) == 2 and parts[1] in order:
+                      sums[parts[1]] = parts[0]
+          lines = ["%s  %s" % (sums[f], f) for f in order if f in sums]
+          lines += ["commit %s" % os.environ["COMMIT"], "version %s build %s" % (os.environ["VERSION"], os.environ["BUILD"])]
+          open("SHA256.txt", "w").write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          missing = [names[f] for f in order if f not in sums]
+          text = open(sys.argv[1]).read()
+          if missing:
+              text = ("Архив для %s добавится в этот релиз, когда закончится его сборка (у Mac шейдеры Metal запекаются "
+                      "на отдельной машине GitHub, это около двух часов); остальные архивы готовы.\n\n" % " и ".join(missing)) + text
+          open("notes.md", "w").write(text)
+          open("complete", "w").write("true" if not missing else "false")
+          PY
+          if [ "$exists" = false ]; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "$COMMIT" --title "DRENOVAR для ПК — сборка $BUILD (pc$REVISION)" --notes-file notes.md
+          else
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" DRENOVAR-*.zip SHA256.txt --clobber
+          for f in DRENOVAR-*.zip; do
+            echo "Download: https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/$f"
+          done

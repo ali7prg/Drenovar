@@ -1,0 +1,23 @@
+{
+  "note": "Accounts of 1033 pc4 (the delivered archive) with its own DRENOVAR.exe on windows-2022, against the TEST server (synthetic realm reseeded). This run: English first launch, guest, restart, Google link; the update over pc5. Russian windows and the A→B→A switch were run on pc3 (same account code).",
+  "archive": {
+    "url": "https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1033-pc4/DRENOVAR-Windows-x64.zip",
+    "sha256": "c96a52ec13ae7b8016bcec123696276dc41defd75a79a09176173e82b65265ba"
+  },
+  "old": {
+    "url": "https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1032-pc5/DRENOVAR-Windows-x64.zip",
+    "sha256": "3bd2b6125c24504ea815fb73aa118008cdfe529b21b3bd387bf9e2ae40d091f1"
+  },
+  "server": "https://drenovar-game-test.ali069587.workers.dev",
+  "email_b": "qa-profile-b@example.com",
+  "scenarios": [
+    "en",
+    "upgrade"
+  ],
+  "steps": [
+    "first",
+    "again",
+    "restart",
+    "google"
+  ]
+}

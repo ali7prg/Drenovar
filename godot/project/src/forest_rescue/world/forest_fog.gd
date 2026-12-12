@@ -41,6 +41,8 @@ static var _noise3d: ImageTexture3D
 static var _noise_image: Image
 static var _noise3d_images: Array[Image] = []
 static var _noise_task := -1
+## Checkpoint reveals computing on the pool (1032): waited for when the fog leaves the tree.
+var _jobs: Array[int] = []
 
 
 static func prepare_noise_async() -> void:
@@ -545,9 +547,11 @@ func set_target(bits: PackedByteArray, anchors: PackedByteArray, animate: bool, 
 		var task := WorkerThreadPool.add_task(func() -> void:
 			job.tops = fog_tops(bits)
 			job.sdf = signed_distance(bits))
+		_jobs.append(task)
 		while not WorkerThreadPool.is_task_completed(task):
 			await get_tree().process_frame
 		WorkerThreadPool.wait_for_task_completion(task)
+		_jobs.erase(task)
 		if serial != _target_serial:
 			return
 		tops = job.tops
@@ -722,3 +726,9 @@ func displayed_clear(x: float, z: float) -> float:
 		return 0.0
 	var p := state_image.get_pixel(cell.x + GRID_OFFSET, cell.y + GRID_OFFSET)
 	return smoothstep(-2.0, 2.0, (lerpf(p.g, p.r, reveal_t) - 0.5) * SDF_RANGE)
+
+## A scene reload while a reveal's distance fields are computing: the job finishes first.
+func _exit_tree() -> void:
+	for task in _jobs:
+		WorkerThreadPool.wait_for_task_completion(task)
+	_jobs.clear()

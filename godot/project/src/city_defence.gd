@@ -1,4 +1,5 @@
 extends RefCounted
+const Lang = preload("res://src/i18n/loc.gd")
 
 # What the wall and the watchtower give the settlement when another player attacks
 # it from the world map. The same table as the server patch city-defence-v1
@@ -27,11 +28,11 @@ static func stats(hall_level: int, wall_level: int, watch_level: int) -> Diction
 
 static func wall_rows(s: Dictionary) -> Array:
 	return [
-		["Защита гарнизона", "+%d%%" % s.defence_pct],
-		["Мощь укреплений", str(s.fort_power)],
-		["Лучники на стенах", str(s.archers)],
-		["Сила лучника", str(s.archer_power)],
-		["Потери гарнизона", "−%d%%" % s.loss_cut_pct],
+		[Lang.t("Защита гарнизона"), "+%d%%" % s.defence_pct],
+		[Lang.t("Мощь укреплений"), str(s.fort_power)],
+		[Lang.t("Лучники на стенах"), str(s.archers)],
+		[Lang.t("Сила лучника"), str(s.archer_power)],
+		[Lang.t("Потери гарнизона"), "−%d%%" % s.loss_cut_pct],
 	]
 
 # The watchtower's own part: what it adds over the wall alone.
@@ -39,7 +40,7 @@ static func watchtower_rows(hall_level: int, wall_level: int, watch_level: int) 
 	var with_tower := stats(hall_level, wall_level, watch_level)
 	var without := stats(hall_level, wall_level, 0)
 	return [
-		["Защита гарнизона", "+%d%%" % (with_tower.defence_pct - without.defence_pct)],
-		["Лучники на башне", str(with_tower.archers - without.archers)],
-		["Мощь укреплений", "+%d" % (with_tower.fort_power - without.fort_power)],
+		[Lang.t("Защита гарнизона"), "+%d%%" % (with_tower.defence_pct - without.defence_pct)],
+		[Lang.t("Лучники на башне"), str(with_tower.archers - without.archers)],
+		[Lang.t("Мощь укреплений"), "+%d" % (with_tower.fort_power - without.fort_power)],
 	]

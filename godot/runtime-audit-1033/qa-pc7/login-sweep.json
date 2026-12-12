@@ -1,0 +1,186 @@
+{
+ "step": "fresh-login (clean install, «Played before? Sign in», email, code from the local QA mailbox, the saved settlement opens)",
+ "renderer": "OpenGL llvmpipe under xvfb 1280x720, DRENOVAR_PC=1, local accounts server (drenovar-server 783120d)",
+ "fixed": {
+  "runs": 17,
+  "passed": 17,
+  "rows": [
+   {
+    "pressed_after_s": 0.5,
+    "screen_at_press": "loading",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 3.0,
+    "screen_at_press": "loading",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 4.0,
+    "screen_at_press": "loading",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 4.5,
+    "screen_at_press": "loading",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 5.0,
+    "screen_at_press": "loading",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 5.5,
+    "screen_at_press": "loading",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 6.0,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 6.5,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 7.0,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 7.5,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 8.0,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 10.0,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 11.0,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 12.0,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 13.0,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 14.0,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 20.0,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   }
+  ]
+ },
+ "pc7": {
+  "runs": 4,
+  "passed": 3,
+  "rows": [
+   {
+    "pressed_after_s": 102.0,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 104.0,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 106.0,
+    "screen_at_press": "intro",
+    "passed": true,
+    "checks": "13/13",
+    "failures": [],
+    "vault_stage": "done"
+   },
+   {
+    "pressed_after_s": 108.0,
+    "screen_at_press": "intro",
+    "passed": false,
+    "checks": "5/6",
+    "failures": [
+     "the email window (login)"
+    ],
+    "vault_stage": "intro"
+   }
+  ]
+ }
+}

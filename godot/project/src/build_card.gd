@@ -20,6 +20,7 @@ extends TextureButton
 ## Geometry (polish pass 4): the card body is the lower part of the node; the diorama (baked
 ## close on the building, transparent) stands on the body's top edge, its tile half inside the
 ## body and the building rising above it into the city behind the strip.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 const SIZE := Vector2(206, 404)
@@ -133,7 +134,7 @@ func refresh() -> void:
 	if stamp != null:
 		stamp.visible = done()
 		stamp.queue_redraw()
-	accessibility_name = "%s · %s" % [title, note if not note.is_empty() else ("построено " + built_text)]
+	accessibility_name = "%s · %s" % [title, note if not note.is_empty() else (Lang.t("построено ") + built_text)]
 	queue_redraw()
 
 ## The largest font size (19, 17 or 15) at which a name fits the band; trimmed only past 15.
@@ -183,14 +184,14 @@ func _draw() -> void:
 		if state == "busy":
 			draw_busy(y)
 		elif state == "soon":
-			var soon := UiKit.KitText.line("Скоро", UiKit.LABEL_FONT, 19)
+			var soon := UiKit.KitText.line(Lang.t("Скоро"), UiKit.LABEL_FONT, 19)
 			soon.draw(get_canvas_item(), Vector2(roundf((size.x - soon.get_size().x) * 0.5), y + 14.0), UiKit.BRONZE)
 		else:
 			draw_cost(y)
 	# Foot: «Построено x/max».
 	var foot := Rect2(8, size.y - 36, size.x - 16, 27)
 	draw_style_box(style("foot"), foot)
-	var left := UiKit.KitText.line("Строится" if state == "busy" else "Построено", UiKit.BODY_FONT, 14)
+	var left := UiKit.KitText.line(Lang.t("Строится") if state == "busy" else Lang.t("Построено"), UiKit.BODY_FONT, 14)
 	left.draw(get_canvas_item(), Vector2(foot.position.x + 9, foot.position.y + roundf((foot.size.y - left.get_size().y) * 0.5)), UiKit.INK_MUTED)
 	var right := UiKit.KitText.line(time_text if state == "busy" else built_text, UiKit.LABEL_FONT, 16)
 	right.draw(get_canvas_item(), Vector2(foot.end.x - 9 - right.get_size().x, foot.position.y + roundf((foot.size.y - right.get_size().y) * 0.5)), UiKit.INK)
@@ -220,7 +221,7 @@ func draw_cost(y: float) -> void:
 		rows = [keys.slice(0, split), keys.slice(split)]
 	if keys.is_empty():
 		rows = []
-		var free := UiKit.KitText.line("Бесплатно", UiKit.LABEL_FONT, 17)
+		var free := UiKit.KitText.line(Lang.t("Бесплатно"), UiKit.LABEL_FONT, 17)
 		free.draw(get_canvas_item(), Vector2(roundf((size.x - free.get_size().x) * 0.5), y + 6), UiKit.GOOD)
 	for row: Array in rows:
 		var parts: Array = []
@@ -253,7 +254,7 @@ func draw_busy(y: float) -> void:
 	draw_style_box(style("track"), bar)
 	if progress > 0.0:
 		draw_style_box(style("fill"), Rect2(bar.position, Vector2(maxf(16.0, bar.size.x * clampf(progress, 0.0, 1.0)), bar.size.y)))
-	var label := UiKit.KitText.line("Строительство идёт", UiKit.LABEL_FONT, 16)
+	var label := UiKit.KitText.line(Lang.t("Строительство идёт"), UiKit.LABEL_FONT, 16)
 	label.draw(get_canvas_item(), Vector2(roundf((size.x - label.get_size().x) * 0.5), y + 34), UiKit.GOOD)
 
 ## The colour layer of a finished type over its silver card: a plain caption where the cost
@@ -263,7 +264,7 @@ class Stamp extends Control:
 	var card
 
 	func caption() -> Array:
-		return {"group": ["Пищевой участок", "уже занят"], "start": ["Даётся только", "при основании"]}.get(card.state, ["Больше строить", "нельзя"])
+		return {"group": [Lang.t("Пищевой участок"), Lang.t("уже занят")], "start": [Lang.t("Даётся только"), Lang.t("при основании")]}.get(card.state, [Lang.t("Больше строить"), Lang.t("нельзя")])
 
 	func _draw() -> void:
 		if card == null:

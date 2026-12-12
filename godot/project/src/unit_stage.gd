@@ -5,16 +5,21 @@ extends Control
 ## light falling on the figure, drifting embers and a name plate. Drag to turn the plinth.
 ##
 ## Cost rules:
-## - The window opens with only the 2D layers and the baked portrait of the unit (its first
-##   frame costs no 3D work). The 3D world is built after that frame, the model comes from a
-##   worker thread (request() is called when the barracks ring or inspector opens), and the
-##   live view fades in over the portrait, which is placed where the model will stand.
+## - The window opens with only the 2D layers (its first frame costs no 3D work). The 3D world
+##   is built after that frame, the model comes from a worker thread (request() is called when
+##   the barracks ring or inspector opens, and for every unit of the building when the window
+##   opens) and the live view fades in. Only when the model is late (PORTRAIT_DELAY_MS) does
+##   the baked portrait stand in for it, placed where the model will stand.
+## - Switching units keeps the live model until the next one is ready, then crossfades from a
+##   still of the old view to the new one (build 1030, owner: the portrait flashing in between
+##   read as «другое изображение»).
 ## - The SubViewport lives only while the window is open: it is a child of this node, which
 ##   the window frees on close. It renders at device resolution (canvas size x content scale)
 ##   with 4x MSAA, so the unit stays as crisp as the rest of the UI on the phone.
 ## The same camera, framing rule and three-point light bake the card portraits
 ## (tools/bake_unit_portraits.gd), which also measures each unit's posed silhouette, weapons
 ## included (assets/ui/units/framing.json): skinned meshes only report their rest pose.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 const WarriorVisual = preload("res://src/warrior_visual.gd")
@@ -40,6 +45,9 @@ const FIGURE_CENTRE := 0.43
 const PORTRAIT_DIR := "res://assets/ui/units/"
 const FRAMING_PATH := "res://assets/ui/units/framing.json"
 const DAIS_STONE := "res://assets/city/premium/surfaces07/stone-albedo.jpg"
+## The portrait stands in only for a model that is not ready this long after the window opens.
+const PORTRAIT_DELAY_MS := 350
+const SWITCH_FADE := 0.26
 
 static var scenes := {}
 static var recent: Array = []
@@ -59,6 +67,8 @@ var tint := Color("#7d8288")
 var backdrop: StageBackdrop
 var placeholder: TextureRect
 var view: TextureRect
+var snapshot: TextureRect
+var opened_msec := 0
 var viewport: SubViewport
 var turntable: Node3D
 var holder: Node3D
@@ -157,6 +167,7 @@ static func warm_portraits(ids: Array) -> void:
 ## (T-pose) bounds, so a rigged unit is measured on its posed bones instead.
 static func figure(unit: Node3D) -> Dictionary:
 	var box := AABB()
+	var stance := Vector3.INF
 	for part: MeshInstance3D in unit.find_children("*", "MeshInstance3D", true, false):
 		var lower := part.name.to_lower()
 		if "spear" in lower or "lance" in lower:
@@ -181,7 +192,27 @@ static func figure(unit: Node3D) -> Dictionary:
 		var head := skeleton.find_bone("head")
 		if head >= 0:
 			top = minf(box.end.y, (skeleton.global_transform * skeleton.get_bone_global_pose(head)).origin.y + 0.24)
-	return {"bottom": box.position.y, "top": top, "box": box}
+		# What it stands on: the four hooves of a horse, else the middle of both feet (ankle and toes).
+		for marks: Array in [["HindLHoof", "HindRHoof", "FrontLHoof", "FrontRHoof"], ["foot.L", "toe1-1.L", "foot.R", "toe1-1.R"]]:
+			var sum := Vector3.ZERO
+			var found := 0
+			for mark: String in marks:
+				var bone := skeleton.find_bone(mark)
+				if bone >= 0:
+					sum += (skeleton.global_transform * skeleton.get_bone_global_pose(bone)).origin
+					found += 1
+			if found == marks.size():
+				stance = sum / found
+				break
+	if stance == Vector3.INF:
+		stance = box.get_center()
+	return {"bottom": box.position.y, "top": top, "box": box, "stance": stance}
+
+## The point the unit stands on: the middle of its feet (hooves) at the soles. The stage turns
+## it about this point, the plinth is centred on it and the framing is measured from it.
+static func feet_of(shape: Dictionary) -> Vector3:
+	var stance: Vector3 = shape.get("stance", shape.box.get_center())
+	return Vector3(stance.x, shape.bottom, stance.z)
 
 ## Width of a box seen from a camera direction (for wide figures: the knight, the ram).
 static func projected_width(box: AABB, direction: Vector3) -> float:
@@ -257,6 +288,10 @@ static func stage_materials(unit: Node3D) -> void:
 	for part: MeshInstance3D in unit.find_children("*", "MeshInstance3D", true, false):
 		if part.mesh == null:
 			continue
+		if part.name == WarriorVisual.STAGE_FILL:
+			# The patches over the holes of the troop shells (godot/art/tripo/holes.py, the cloth round
+			# each hole carried on into it): the stage keeps the stance they fit.
+			part.visible = true
 		for surface in part.mesh.get_surface_count():
 			var material := part.get_active_material(surface) as BaseMaterial3D
 			if material == null or material.has_meta("drenovar_stage_helmet"):
@@ -270,6 +305,11 @@ static func stage_materials(unit: Node3D) -> void:
 			if material.has_meta("drenovar_stage_surface"):
 				continue
 			material.set_meta("drenovar_stage_surface", true)
+			# The troops' cloth drawn on both sides: through what is left of a tear (a notch in a
+			# shield's edge, a slit in a hem) the stage shows the inside of the cloth or the wood,
+			# never the backdrop behind it. (The ram's scene is the field's too: left as it is.)
+			if part.skin != null:
+				material.cull_mode = BaseMaterial3D.CULL_DISABLED
 			var name := material.resource_name.to_lower()
 			if WarriorVisual.has_part(name, ["skin", "_head", "beard"]):
 				material.metallic_specular = 0.22
@@ -319,7 +359,7 @@ static func extents(id: String, shape: Dictionary) -> Dictionary:
 		return {"up": [0.0, 1.9], "right": [-0.45, 0.45]}
 	var basis := axes()
 	var box: AABB = shape.box
-	var feet := Vector3(box.get_center().x, shape.bottom, box.get_center().z)
+	var feet := feet_of(shape)
 	var up := [INF, -INF]
 	var side := [INF, -INF]
 	for i in 8:
@@ -526,11 +566,20 @@ func _ready() -> void:
 	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	view.modulate.a = 0.0
 	add_child(view)
+	snapshot = TextureRect.new()
+	snapshot.name = "SwitchStill"
+	snapshot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	snapshot.stretch_mode = TextureRect.STRETCH_SCALE
+	snapshot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	snapshot.modulate.a = 0.0
+	add_child(snapshot)
 	motes = UiKit.embers(400.0, 460.0)
 	motes.amount = 22
 	add_child(motes)
 	build_plate()
-	show_portrait()
+	placeholder.texture = portrait(unit_id)
+	placeholder.modulate.a = 0.0
+	opened_msec = Time.get_ticks_msec()
 	resized.connect(layout)
 	layout()
 	set_process(true)
@@ -554,7 +603,7 @@ func build_plate() -> void:
 	plate.badge = UiKit.tex("kit_badge")
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(plate)
-	info = UiKit.info_chip("Подробнее о войске")
+	info = UiKit.info_chip(Lang.t("Подробнее о войске"))
 	info.name = "UnitInfo"
 	info.pressed.connect(func(): info_pressed.emit())
 	add_child(info)
@@ -591,6 +640,8 @@ func layout() -> void:
 		return
 	view.position = Vector2.ZERO
 	view.size = size
+	snapshot.position = Vector2.ZERO
+	snapshot.size = size
 	place_portrait()
 	motes.position = Vector2(size.x * 0.5, size.y * (FEET - 0.02))
 	motes.emission_rect_extents = Vector2(size.x * 0.24, 10.0)
@@ -622,6 +673,9 @@ func render_size() -> Vector2i:
 	return Vector2i(maxi(2, roundi(size.x * scale.x)), maxi(2, roundi(size.y * scale.y)))
 
 func _process(delta: float) -> void:
+	if model == null and fade == null and Time.get_ticks_msec() - opened_msec > PORTRAIT_DELAY_MS:
+		# The model is late: its baked portrait stands in, where the model will stand.
+		show_portrait()
 	if not world_built:
 		return
 	if not waiting_path.is_empty():
@@ -690,7 +744,16 @@ func build_world() -> void:
 
 func place_model(scene: PackedScene) -> void:
 	if is_instance_valid(model):
+		# A switch: a still of the old unit covers the swap and fades into the new one.
+		var still := viewport.get_texture().get_image() if DisplayServer.get_name() != "headless" else null
+		if still != null and not still.is_empty():
+			snapshot.texture = ImageTexture.create_from_image(still)
+			snapshot.modulate.a = view.modulate.a
+		view.modulate.a = 0.0
 		model.get_parent().queue_free()
+		spin = 0.0
+		spin_velocity = 0.0
+		turntable.rotation.y = 0.0
 	var mount := Node3D.new()
 	turntable.add_child(mount)
 	model = scene.instantiate() as Node3D
@@ -705,7 +768,9 @@ func place_model(scene: PackedScene) -> void:
 	play_idle(model)
 	var shape := figure(model)
 	var box: AABB = shape.box
-	var feet := Vector3(box.get_center().x, shape.bottom, box.get_center().z)
+	var feet := feet_of(shape)
+	# The unit turns about the middle of its feet, on the middle of the plinth.
+	mount.position = Vector3(-feet.x, 0.0, -feet.z)
 	var aspect := size.x / maxf(1.0, size.y)
 	var ext := extents(unit_id, shape)
 	var visible_height := fit(ext, aspect, TOP, FEET, width_share(unit_id))
@@ -720,33 +785,50 @@ func place_model(scene: PackedScene) -> void:
 	mount.add_child(plinth)
 	# Contact shadow just above the oak (WarriorVisual puts it under the feet).
 	WarriorVisual.ground_shadow(mount, box)
-	mount.get_child(mount.get_child_count() - 1).position.y = shape.bottom + 0.004
-	aim(camera, feet, ext, visible_height, FEET)
+	mount.get_child(mount.get_child_count() - 1).position = Vector3(feet.x, shape.bottom + 0.004, feet.z)
+	aim(camera, Vector3(0.0, feet.y, 0.0), ext, visible_height, FEET)
 	reveal()
 
 func play_idle(unit: Node3D) -> void:
-	var drill := str(data.get("unitModels", {}).get(unit_id, {}).get("drill", ""))
-	var clip := "Recruit_Showcase" if drill == "Mounted_Drill" else "Idle"
 	for player: AnimationPlayer in unit.find_children("*", "AnimationPlayer", true, false):
-		for name: String in player.get_animation_list():
-			if clip.to_lower() in name.to_lower():
-				player.get_animation(name).loop_mode = Animation.LOOP_LINEAR
-				player.play(name, 0.0)
-				break
+		var name := showcase_clip(player)
+		if not name.is_empty():
+			player.get_animation(name).loop_mode = Animation.LOOP_LINEAR
+			player.play(name, 0.0)
+			# Posed now, not at the next frame: the stage measures the feet right after.
+			player.advance(0.0)
+
+## The clip the stage and the card portraits show: Recruit_Showcase, the display pose every
+## troops06 soldier has since build 1029 (godot/art/tripo/showcase.py: the combat stance each
+## model was sculpted in, the archer at full draw), else Idle.
+static func showcase_clip(player: AnimationPlayer) -> String:
+	var idle := ""
+	for name: String in player.get_animation_list():
+		var lower := name.to_lower()
+		if "recruit_showcase" in lower:
+			return name
+		if idle.is_empty() and "idle" in lower:
+			idle = name
+	return idle
 
 func reveal() -> void:
 	if fade != null:
 		fade.kill()
 	fade = create_tween().set_parallel()
-	fade.tween_property(view, "modulate:a", 1.0, 0.28).set_trans(Tween.TRANS_SINE)
-	fade.tween_property(placeholder, "modulate:a", 0.0, 0.32).set_trans(Tween.TRANS_SINE)
+	fade.tween_property(view, "modulate:a", 1.0, SWITCH_FADE).set_trans(Tween.TRANS_SINE)
+	fade.tween_property(placeholder, "modulate:a", 0.0, SWITCH_FADE).set_trans(Tween.TRANS_SINE)
+	fade.tween_property(snapshot, "modulate:a", 0.0, SWITCH_FADE).set_trans(Tween.TRANS_SINE)
 
 func show_portrait() -> void:
 	placeholder.texture = portrait(unit_id)
-	placeholder.modulate.a = 1.0
+	if fade != null:
+		fade.kill()
+	fade = create_tween()
+	fade.tween_property(placeholder, "modulate:a", 1.0, 0.16).set_trans(Tween.TRANS_SINE)
 
-## Switches the unit on the stage (card tap, building switch): the portrait of the new
-## unit shows at once, the live model follows when its scene is ready.
+## Switches the unit on the stage (card tap, building switch): the live unit stays until the
+## next one's scene is ready (the building's units are loaded when the window opens), then the
+## view crossfades to it (place_model).
 func show_unit(id: String, unit_tier: int, caption: String) -> void:
 	if id == unit_id:
 		return
@@ -761,16 +843,10 @@ func show_unit(id: String, unit_tier: int, caption: String) -> void:
 		tint = c
 		if is_instance_valid(backdrop):
 			backdrop.queue_redraw_all(), from, to, 0.22)
-	if fade != null:
-		fade.kill()
-	view.modulate.a = 0.0
-	show_portrait()
-	spin = 0.0
-	spin_velocity = 0.0
 	model_path = model_for(data, unit_id)
-	if is_instance_valid(model):
-		model.get_parent().queue_free()
-		model = null
+	if not is_instance_valid(model):
+		# Nothing live yet (the first model is still loading): the late-model portrait is the new unit's.
+		placeholder.texture = portrait(unit_id)
 	if world_built:
 		waiting_path = model_path
 	request(model_path)

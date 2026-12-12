@@ -1,4 +1,5 @@
 extends CanvasLayer
+const Lang = preload("res://src/i18n/loc.gd")
 
 # Combat diagnostics for a phone (off by default; Плавность на устройстве →
 # «Диагностика боя»). Shows frame time, render/combat CPU time, memory, counts and
@@ -87,7 +88,7 @@ func _ready() -> void:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(row)
-	for spec in [["◀", func(): selected -= 1], ["▶", func(): selected += 1], ["Отчёт", copy_report], ["–", func(): compact = not compact]]:
+	for spec in [["◀", func(): selected -= 1], ["▶", func(): selected += 1], [Lang.t("Отчёт"), copy_report], ["–", func(): compact = not compact]]:
 		var b := Button.new()
 		b.text = spec[0]
 		b.focus_mode = Control.FOCUS_NONE
@@ -101,6 +102,18 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), false)
+
+## The overlay stands above every window (layer 90), and its text grows downwards: with a window
+## open its buttons sat over the window's own (QA 1032-pc3: «◀ ▶ Отчёт –» at 34 x 26 took the click
+## meant for the Crafts medallion of «Строительство»). While a window is open it steps aside; the log
+## keeps running.
+func _process(_delta: float) -> void:
+	var host := get_parent()
+	if panel == null or host == null or not "modal" in host or not is_instance_valid(host.modal):
+		return
+	var shown: bool = not host.modal.visible
+	if panel.visible != shown:
+		panel.visible = shown
 
 func now_ms() -> int:
 	return int((Time.get_ticks_usec() - started_usec) / 1000)
@@ -356,7 +369,7 @@ func participants(stage) -> Array:
 	return list
 
 static func metric(value: float, unit := "мс") -> String:
-	return "н/д" if value <= 0.0 else "%.1f %s" % [value, unit]
+	return Lang.t("н/д") if value <= 0.0 else "%.1f %s" % [value, Lang.t(unit)]
 
 func update_text(stage) -> void:
 	var stats := frame_stats()
@@ -364,16 +377,16 @@ func update_text(stage) -> void:
 	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(viewport)
 	var cpu := RenderingServer.viewport_get_measured_render_time_cpu(viewport)
 	var lines: Array[String] = []
-	lines.append("FPS %.0f · кадр p50 %.1f / p95 %.1f / p99 %.1f / макс %.1f мс" % [stats.fps_avg, stats.p50, stats.p95, stats.p99, stats.max])
+	lines.append(Lang.t("FPS %.0f · кадр p50 %.1f / p95 %.1f / p99 %.1f / макс %.1f мс") % [stats.fps_avg, stats.p50, stats.p95, stats.p99, stats.max])
 	if compact:
 		text.text = lines[0]
 		return
-	lines.append(">25 мс: %d · >50: %d · >100: %d (из %d кадров)" % [stats.over_25ms, stats.over_50ms, stats.over_100ms, stats.frames])
-	lines.append("рендер CPU %s · GPU %s · бой (скрипт) p95 %.2f мс · диагностика p95 %.2f мс" % [metric(cpu), metric(gpu), stats.combat_p95_ms, stats.diagnostics_p95_ms])
+	lines.append(Lang.t(">25 мс: %d · >50: %d · >100: %d (из %d кадров)") % [stats.over_25ms, stats.over_50ms, stats.over_100ms, stats.frames])
+	lines.append(Lang.t("рендер CPU %s · GPU %s · бой (скрипт) p95 %.2f мс · диагностика p95 %.2f мс") % [metric(cpu), metric(gpu), stats.combat_p95_ms, stats.diagnostics_p95_ms])
 	var static_mb := Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
-	lines.append("память: скрипты %s · видео %s · текстуры %s" % [metric(static_mb, "МБ"),
-		metric(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, "МБ"),
-		metric(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0, "МБ")])
+	lines.append(Lang.t("память: скрипты %s · видео %s · текстуры %s") % [metric(static_mb, Lang.t("МБ")),
+		metric(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, Lang.t("МБ")),
+		metric(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0, Lang.t("МБ"))])
 	var fx := 0
 	for kind in stage.battle_fx.used:
 		fx += int(stage.battle_fx.used[kind])
@@ -383,11 +396,11 @@ func update_text(stage) -> void:
 	var creatures := 0
 	for creature in stage.creatures.get_children():
 		if creature is Node3D and creature.visible: creatures += 1
-	lines.append("отрядов %d · бойцов %d · зверей %d · эффектов %d · павших %d · узлов %d" % [armies, count_soldiers(stage), creatures, fx,
+	lines.append(Lang.t("отрядов %d · бойцов %d · зверей %d · эффектов %d · павших %d · узлов %d") % [armies, count_soldiers(stage), creatures, fx,
 		stage.fallen_bodies.size(), Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
 	var view = stage.combat_view
-	lines.append("задержка показа %.0f → %.0f мс · стоял %.1f с · догонял %.1f с" % [view.delay_ms, view.delay_target, view.held_ms / 1000.0, view.caught_up_ms / 1000.0])
-	lines.append("удары: начато %d · прервано %d · зверь атак %d · скачков %d · скрыто %d · удалено %d" % [
+	lines.append(Lang.t("задержка показа %.0f → %.0f мс · стоял %.1f с · догонял %.1f с") % [view.delay_ms, view.delay_target, view.held_ms / 1000.0, view.caught_up_ms / 1000.0])
+	lines.append(Lang.t("удары: начато %d · прервано %d · зверь атак %d · скачков %d · скрыто %d · удалено %d") % [
 		int(counters.get("soldier_attack_start", 0)) + int(counters.get("soldier_attack_next", 0)), int(counters.get("soldier_attack_cut", 0)),
 		int(counters.get("creature_attack_start", 0)), int(counters.get("soldier_jump", 0)) + int(counters.get("creature_jump", 0)),
 		int(counters.get("army_hidden", 0)) + int(counters.get("soldier_hidden", 0)) + int(counters.get("creature_hidden", 0)),
@@ -398,15 +411,15 @@ func update_text(stage) -> void:
 		var who: Node3D = list[selected]
 		var player := player_of(who)
 		var camera: Camera3D = get_viewport().get_camera_3d()
-		lines.append("[%d/%d] %s · клип %s · %s %.2f/%.2f с%s · %s" % [selected + 1, list.size(),
+		lines.append(Lang.t("[%d/%d] %s · клип %s · %s %.2f/%.2f с%s · %s") % [selected + 1, list.size(),
 			short(who.name) if who.get_parent() == stage.creatures else str(who.name), str(who.get_meta("clip", "?")),
 			str(player.assigned_animation).get_file() if player != null else "—",
 			player.current_animation_position if player != null else 0.0, player.current_animation_length if player != null else 0.0,
-			"" if player == null or player.is_playing() else " (пауза)",
-			"в кадре" if camera != null and camera.is_position_in_frustum(who.global_position + Vector3.UP) else "вне кадра"])
+			"" if player == null or player.is_playing() else Lang.t(" (пауза)"),
+			Lang.t("в кадре") if camera != null and camera.is_position_in_frustum(who.global_position + Vector3.UP) else Lang.t("вне кадра")])
 	var recent := ordered_log().slice(-4)
 	for row in recent:
-		lines.append("· %.1f с %s %s" % [row.t / 1000.0, row.k, str(row.get("who", row.get("army", row.get("ms", ""))))])
+		lines.append(Lang.t("· %.1f с %s %s") % [row.t / 1000.0, row.k, str(row.get("who", row.get("army", row.get("ms", ""))))])
 	text.text = "\n".join(lines)
 
 func report() -> Dictionary:
@@ -455,5 +468,5 @@ func copy_report() -> void:
 	for i in maxi(0, names.size() - 3):
 		DirAccess.remove_absolute(REPORT_DIR + "/" + names[i])
 	note("report_copied", {"bytes": json.length()})
-	text.text = "Отчёт скопирован (%d КБ). Вставьте его в сообщение." % ceili(json.length() / 1024.0)
+	text.text = Lang.t("Отчёт скопирован (%d КБ). Вставьте его в сообщение.") % ceili(json.length() / 1024.0)
 	next_text_ms = Time.get_ticks_msec() + 2500

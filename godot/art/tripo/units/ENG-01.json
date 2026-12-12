@@ -1,0 +1,98 @@
+{
+ "src": "Spearman",
+ "old": "../.orig/ENG-01-lod1.gltf",
+ "kind": "human",
+ "landmarks": "../landmarks/Spearman.json",
+ "prefix": "ENG-01",
+ "material": "ENG-01_tripo_cloth",
+ "lods": {
+  "lod1": {
+   "tris": 26000,
+   "tex": 2048
+  },
+  "lod2": {
+   "tris": 12000,
+   "tex": 1024
+  }
+ },
+ "weapons": [
+  {
+   "name": "Spear",
+   "bone": "wrist.R",
+   "select": {
+    "capsule": [
+     [
+      -0.174,
+      0.0,
+      -0.05
+     ],
+     [
+      -0.237,
+      1.0,
+      0.058
+     ]
+    ],
+    "r": 0.035,
+    "exclude": [
+     2
+    ]
+   },
+   "old_mesh": "Spear",
+   "old_sign": "+y",
+   "axis": [
+    "spear_butt",
+    "spear_tip"
+   ]
+  },
+  {
+   "name": "Shield",
+   "bone": "lowerarm02.L",
+   "select": {
+    "box": [
+     [
+      0.05,
+      0.15,
+      -0.13
+     ],
+     [
+      0.27,
+      0.72,
+      0.18
+     ]
+    ],
+    "include": [
+     108,
+     60,
+     103,
+     109,
+     64,
+     67,
+     69,
+     72,
+     88,
+     95,
+     96,
+     99,
+     104,
+     105,
+     106,
+     107,
+     110
+    ],
+    "min_frac": 2.0
+   },
+   "old_mesh": "Shield",
+   "old_sign": "+y"
+  }
+ ],
+ "frames": {
+  "wrist.R": {
+   "weapon": "Spear"
+  }
+ },
+ "twists": {
+  "lowerarm02.L": {
+   "weapon_normal": "Shield"
+  }
+ }
+}

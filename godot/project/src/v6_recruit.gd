@@ -10,6 +10,7 @@ extends RefCounted
 ## «Отменить». Costs and times use the server's own rules (cost x quantity, time with the
 ## building's speed bonus, rounded up); «Обучить» checks the authoritative quote and sends
 ## that exact intent, so the order never differs from what the window shows.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 const UnitStage = preload("res://src/unit_stage.gd")
@@ -87,7 +88,7 @@ func requirements(item: Dictionary) -> Array:
 	var home := str(item.get("building_id", type))
 	needs.append([str(panels.row_for(home, 1).get("name_ru", home)), own, level_of(home) >= own])
 	if hall > 1:
-		needs.append([str(panels.row_for("B01", 1).get("name_ru", "Ратуша")), hall, level_of("B01") >= hall])
+		needs.append([str(panels.row_for("B01", 1).get("name_ru", Lang.t("Ратуша"))), hall, level_of("B01") >= hall])
 	return needs
 
 func locked(item: Dictionary) -> bool:
@@ -153,6 +154,9 @@ func open(building_type: String, pick := "") -> void:
 		details = false
 	type = building_type
 	var list := units_of(type)
+	# Every unit of the building loads on a worker now, so a card tap swaps the live unit at once.
+	for each: Dictionary in list:
+		UnitStage.request(UnitStage.model_for(ui.data, str(each.get("unit_id", ""))))
 	if not pick.is_empty():
 		chosen[type] = pick
 	if not chosen.has(type) or unit(chosen[type]).is_empty() or str(unit(chosen[type]).building_id) != type:
@@ -160,7 +164,7 @@ func open(building_type: String, pick := "") -> void:
 	unit_id = chosen[type]
 	var item := unit(unit_id)
 	var title := str(panels.row_for(type, 1).get("name_ru", type))
-	var eyebrow: String = "ОБУЧЕНИЕ ВОЙСК · УРОВЕНЬ " + str(ROMAN[clampi(level_of(type), 1, 11) - 1])
+	var eyebrow: String = Lang.t("ОБУЧЕНИЕ ВОЙСК · УРОВЕНЬ ") + str(ROMAN[clampi(level_of(type), 1, 11) - 1])
 	if is_open():
 		ui.set_modal_heading(title, eyebrow)
 		stage.show_unit(unit_id, tier_of(item), unit_name(unit_id))
@@ -220,7 +224,7 @@ func build_rail() -> void:
 		if list.is_empty():
 			continue
 		var busy: bool = ui.state.v6.orders.any(func(o): return o.status == "pending" and str(o.building) == building_type)
-		var medal := UiKit.rail_medal(null, building_type == type, str(BRANCH.get(building_type, "")), busy, UiKit.tex(EMBLEMS[building_type]))
+		var medal := UiKit.rail_medal(null, building_type == type, Lang.t(str(BRANCH.get(building_type, ""))), busy, UiKit.tex(EMBLEMS[building_type]))
 		medal.name = "Rail" + building_type
 		medal.tooltip_text = str(panels.row_for(building_type, 1).get("name_ru", building_type))
 		medal.pressed.connect(panels.services.bind(building_type))
@@ -269,7 +273,7 @@ func render() -> void:
 	if type == "B17" and not details:
 		for machine: Dictionary in ui.state.v6.get("machines", []):
 			if machine.location == "home" and int(machine.hp) < int(machine.max_hp):
-				var repair: Button = ui.button(ui.modal_body, "Ремонт тарана · %d / %d" % [int(machine.hp), int(machine.max_hp)], panels.confirm.bind({"kind":"repair_ram", "machine_id":machine.id}))
+				var repair: Button = ui.button(ui.modal_body, Lang.t("Ремонт тарана · %d / %d") % [int(machine.hp), int(machine.max_hp)], panels.confirm.bind({"kind":"repair_ram", "machine_id":machine.id}))
 				UiKit.style_button(repair, "secondary", 18)
 	update_quote()
 
@@ -282,9 +286,9 @@ func top_row(item: Dictionary) -> void:
 		var id: String = candidate.unit_id
 		var closed := locked(candidate)
 		# A closed card says what opens it (the building level) instead of the count.
-		var count: String = "Нужен ур. " + str(ROMAN[int(candidate.get("required_building", 1)) - 1]) if closed else UiKit.compact(owned(id))
+		var count: String = Lang.t("Нужен ур. ") + str(ROMAN[int(candidate.get("required_building", 1)) - 1]) if closed else UiKit.compact(owned(id))
 		if closed and level_of(type) >= int(candidate.get("required_building", 1)):
-			count = "Ратуша " + str(ROMAN[int(candidate.get("required_hall", 1)) - 1])
+			count = Lang.t("Ратуша ") + str(ROMAN[int(candidate.get("required_hall", 1)) - 1])
 		var card: BaseButton = UiKit.tier_card(tier_of(candidate), unit_name(id), count, UnitStage.portrait(id), id == unit_id, closed)
 		card.name = "Card" + id
 		card.custom_minimum_size = CARD
@@ -304,25 +308,25 @@ func top_row(item: Dictionary) -> void:
 	var name := UiKit.label(head, unit_name(unit_id), 26, UiKit.INK, UiKit.LABEL_FONT, false)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var more: Button = ui.button(head, "Назад" if details else "Подробнее", toggle_details)
+	var more: Button = ui.button(head, Lang.t("Назад") if details else Lang.t("Подробнее"), toggle_details)
 	more.name = "RecruitDetails"
 	UiKit.style_button(more, "tertiary", 17)
 	more.custom_minimum_size = Vector2(136, 42)
 	more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var kind := str(stats.get("unit_class", "Осадная машина" if type == "B17" else BRANCH.get(type, "")))
-	UiKit.label(info, "%s · ступень %s · в войске %s" % [kind, ROMAN[tier_of(item) - 1], ui.format_balance(owned(unit_id))], 16, UiKit.INK_MUTED, null, false)
+	var kind := str(stats.get("unit_class", Lang.t("Осадная машина") if type == "B17" else Lang.t(str(BRANCH.get(type, "")))))
+	UiKit.label(info, Lang.t("%s · ступень %s · в войске %s") % [kind, ROMAN[tier_of(item) - 1], ui.format_balance(owned(unit_id))], 16, UiKit.INK_MUTED, null, false)
 	var role := str(stats.get("role", ""))
 	if type == "B17":
-		role = "Бьёт стену: %d урона за удар каждые %d с. Обычным войскам урона не наносит." % [int(item.get("wall_damage_per_strike", 0)), int(item.get("strike_period_seconds", 0))]
+		role = Lang.t("Бьёт стену: %d урона за удар каждые %d с. Обычным войскам урона не наносит.") % [int(item.get("wall_damage_per_strike", 0)), int(item.get("strike_period_seconds", 0))]
 	if not role.is_empty():
 		var text := UiKit.label(info, role, 16, UiKit.INK)
 		text.max_lines_visible = 2
 	var values: Array = []
 	if type == "B17":
-		values = [["Урон стене за удар", int(item.get("wall_damage_per_strike", 0)), "kit_ic_wall"], ["Мест в армии", int(item.get("army_slots", 1)), "kit_ic_places"]]
+		values = [[Lang.t("Урон стене за удар"), int(item.get("wall_damage_per_strike", 0)), "kit_ic_wall"], [Lang.t("Мест в армии"), int(item.get("army_slots", 1)), "kit_ic_places"]]
 	else:
-		values = [["Атака", int(stats.get("attack", 0)), "kit_ic_attack"], ["Защита", int(stats.get("defense", 0)), "kit_ic_defence"],
-			["Здоровье", int(stats.get("hp", 0)), "kit_ic_health"], ["Мощь", int(item.get("power_reference", stats.get("power", 0))), "kit_ic_power"]]
+		values = [[Lang.t("Атака"), int(stats.get("attack", 0)), "kit_ic_attack"], [Lang.t("Защита"), int(stats.get("defense", 0)), "kit_ic_defence"],
+			[Lang.t("Здоровье"), int(stats.get("hp", 0)), "kit_ic_health"], [Lang.t("Мощь"), int(item.get("power_reference", stats.get("power", 0))), "kit_ic_power"]]
 	var figures := UiKit.figures(info, values)
 	figures.name = "RecruitFigures"
 
@@ -338,7 +342,7 @@ func order_panel(item: Dictionary) -> void:
 	slider = pair[0]
 	field = pair[1]
 	quantity.get_child(0).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var top: Button = ui.button(quantity, "Макс", func():
+	var top: Button = ui.button(quantity, Lang.t("Макс"), func():
 		var best := max_quantity(unit(unit_id))
 		if best > 0:
 			field.value = best)
@@ -359,11 +363,11 @@ func order_panel(item: Dictionary) -> void:
 	go.name = "RecruitAction"
 	go.add_theme_constant_override("separation", 14)
 	ui.modal_body.add_child(go)
-	clock = UiKit.timer_pill(go, "Время обучения", "")
+	clock = UiKit.timer_pill(go, Lang.t("Время обучения"), "")
 	var pill: Control = go.get_child(0)
 	pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	train_button = ui.button(go, "В очередь" if not orders().is_empty() else "Обучить", train)
+	train_button = ui.button(go, Lang.t("В очередь") if not orders().is_empty() else Lang.t("Обучить"), train)
 	train_button.name = "RecruitTrain"
 	UiKit.style_button(train_button, "primary", 22)
 	train_button.custom_minimum_size = Vector2(250, 56)
@@ -383,11 +387,11 @@ func chips_row(item: Dictionary) -> void:
 	var slots := maxi(1, effect(prefix() + "_orders"))
 	var free := maxi(0, slots - orders().size())
 	var chips := [
-		["RecruitBatch", "kit_ic_batch", "до " + ui.format_balance(batch), "Партия: до %s за один приказ." % ui.format_balance(batch), false],
+		["RecruitBatch", "kit_ic_batch", Lang.t("до ") + ui.format_balance(batch), Lang.t("Партия: до %s за один приказ.") % ui.format_balance(batch), false],
 		["RecruitArmy", "kit_ic_places", "%s / %s" % [ui.format_balance(used), ui.format_balance(capacity)],
-			"Армия: занято %s мест из %s; %s занимает %d." % [ui.format_balance(used), ui.format_balance(capacity), unit_name(unit_id), places], used + places > capacity],
+			Lang.t("Армия: занято %s мест из %s; %s занимает %d.") % [ui.format_balance(used), ui.format_balance(capacity), unit_name(unit_id), places], used + places > capacity],
 		["RecruitQueue", "kit_hourglass", "%d / %d" % [orders().size(), slots],
-			("Очередь здания: свободно %d из %d. " % [free, slots]) + ("Приказы идут друг за другом; ресурсы резервируются, отмена их вернёт." if free > 0 else "Новое обучение — после завершения или отмены."), free == 0],
+			(Lang.t("Очередь здания: свободно %d из %d. ") % [free, slots]) + (Lang.t("Приказы идут друг за другом; ресурсы резервируются, отмена их вернёт.") if free > 0 else Lang.t("Новое обучение — после завершения или отмены.")), free == 0],
 	]
 	for entry: Array in chips:
 		var chip := UiKit.chip(str(entry[1]), str(entry[2]), str(entry[3]), bool(entry[4]))
@@ -435,9 +439,9 @@ func update_quote() -> void:
 	var places := count * maxi(1, int(item.get("army_slots", 1)))
 	var reason := ""
 	if not short.is_empty():
-		reason = "Не хватает: " + ", ".join(short) + "."
+		reason = Lang.t("Не хватает: ") + ", ".join(short) + "."
 	elif places > free:
-		reason = "В армии свободно %s мест из %s." % [ui.format_balance(maxi(0, free)), ui.format_balance(int(ui.state.v6.get("army_capacity", 0)))]
+		reason = Lang.t("В армии свободно %s мест из %s.") % [ui.format_balance(maxi(0, free)), ui.format_balance(int(ui.state.v6.get("army_capacity", 0)))]
 	update_hint(reason)
 	if train_button != null and not submitting:
 		train_button.disabled = not reason.is_empty()
@@ -467,23 +471,23 @@ func lock_panel(item: Dictionary) -> void:
 	# A unit that needs a building past the open level (main.gd MAX_OPEN_BUILDING_LEVEL) is not
 	# offered yet: no upgrade is suggested for it.
 	var later := requirements(item).any(func(need: Array) -> bool: return not need[2] and int(need[1]) > ui.MAX_OPEN_BUILDING_LEVEL)
-	UiKit.label(texts, "Откроется с новыми уровнями зданий" if later else "Откроется, когда выполнены условия", 20, UiKit.INK, UiKit.LABEL_FONT)
+	UiKit.label(texts, Lang.t("Откроется с новыми уровнями зданий") if later else Lang.t("Откроется, когда выполнены условия"), 20, UiKit.INK, UiKit.LABEL_FONT)
 	for need: Array in requirements(item):
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 10)
 		texts.add_child(line)
 		UiKit.mark(line, "tick" if need[2] else "lozenge", UiKit.GOOD if need[2] else UiKit.BAD, 18.0)
-		UiKit.label(line, "%s · уровень %s" % [need[0], ROMAN[int(need[1]) - 1]], 18, UiKit.GOOD if need[2] else UiKit.BAD, null, false)
-	var upgrade: Button = ui.button(row, "Скоро" if later else "Улучшить здание", panels.inspect.bind(type if level_of(type) < int(item.get("required_building", 1)) else "B01"), not later)
+		UiKit.label(line, Lang.t("%s · уровень %s") % [need[0], ROMAN[int(need[1]) - 1]], 18, UiKit.GOOD if need[2] else UiKit.BAD, null, false)
+	var upgrade: Button = ui.button(row, Lang.t("Скоро") if later else Lang.t("Улучшить здание"), panels.inspect.bind(type if level_of(type) < int(item.get("required_building", 1)) else "B01"), not later)
 	upgrade.name = "RecruitUpgrade"
 	UiKit.style_button(upgrade, "secondary", 18)
 	upgrade.custom_minimum_size = Vector2(220, 52)
 	upgrade.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var cost := cost_for(item, 1)
-	UiKit.label(ui.modal_body, "Один воин на нынешнем уровне здания:", 15, UiKit.INK_MUTED)
+	UiKit.label(ui.modal_body, Lang.t("Один воин на нынешнем уровне здания:"), 15, UiKit.INK_MUTED)
 	var strip := UiKit.cost_strip(ui.modal_body, cost, ui.resource_icons, {}, ui.RESOURCE_NAMES)
 	strip.name = "RecruitCost"
-	UiKit.timer_pill(ui.modal_body, "Время обучения", panels.duration(seconds_for(item, 1)))
+	UiKit.timer_pill(ui.modal_body, Lang.t("Время обучения"), panels.duration(seconds_for(item, 1)))
 
 func details_sheet(item: Dictionary) -> void:
 	var stats := roster(unit_id)
@@ -496,21 +500,21 @@ func details_sheet(item: Dictionary) -> void:
 	# The figures row above already shows the headline numbers; the sheet adds the rest.
 	var rows: Array = []
 	if type == "B17":
-		rows = [["Удар каждые", "%d с" % int(item.get("strike_period_seconds", 0))], ["Урон обычным войскам", str(int(item.get("normal_troop_damage", 0)))]]
+		rows = [[Lang.t("Удар каждые"), Lang.t("%d с") % int(item.get("strike_period_seconds", 0))], [Lang.t("Урон обычным войскам"), str(int(item.get("normal_troop_damage", 0)))]]
 	else:
-		rows = [["Скорость", str(stats.get("speed", "—"))], ["Мест в армии", str(int(item.get("army_slots", 1)))]]
-	rows.append(["Содержание в час", "нет" if float(item.get("upkeep_per_hour", 0)) <= 0.0 else str(item.upkeep_per_hour)])
-	rows.append(["Обучение одного", panels.duration(seconds_for(item, 1))])
+		rows = [[Lang.t("Скорость"), str(stats.get("speed", "—"))], [Lang.t("Мест в армии"), str(int(item.get("army_slots", 1)))]]
+	rows.append([Lang.t("Содержание в час"), Lang.t("нет") if float(item.get("upkeep_per_hour", 0)) <= 0.0 else str(item.upkeep_per_hour)])
+	rows.append([Lang.t("Обучение одного"), panels.duration(seconds_for(item, 1))])
 	for pair: Array in rows:
 		var line := UiKit.stat_row(grid, str(pair[0]), str(pair[1]), "", true)
 		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for key: String in ["strengths", "weakness", "special"]:
 		var text := str(stats.get(key, ""))
 		if not text.is_empty():
-			var caption: String = {"strengths": "Сильные стороны", "weakness": "Слабости", "special": "Особенность"}[key]
+			var caption: String = {"strengths": Lang.t("Сильные стороны"), "weakness": Lang.t("Слабости"), "special": Lang.t("Особенность")}[key]
 			var line := UiKit.label(ui.modal_body, caption + ": " + text, 16, UiKit.INK)
 			line.name = "RecruitNote"
-	UiKit.label(ui.modal_body, "Требуется: " + " · ".join(requirements(item).map(func(n): return "%s %s" % [n[0], ROMAN[int(n[1]) - 1]])), 15, UiKit.INK_MUTED)
+	UiKit.label(ui.modal_body, Lang.t("Требуется: ") + " · ".join(requirements(item).map(func(n): return "%s %s" % [n[0], ROMAN[int(n[1]) - 1]])), 15, UiKit.INK_MUTED)
 
 func queue_card(order: Dictionary) -> void:
 	var card := PanelContainer.new()
@@ -535,11 +539,11 @@ func queue_card(order: Dictionary) -> void:
 	var ends := float(order.ends_at) * 1000.0
 	var now: float = ui.timer_now()
 	var waiting := starts > now
-	var name := UiKit.label(head, ("Ремонт тарана" if order.kind == "repair_ram" else "%s × %s" % [unit_name(id), ui.format_balance(int(order.get("quantity", 1)))]), 20, UiKit.INK, UiKit.LABEL_FONT, false)
+	var name := UiKit.label(head, (Lang.t("Ремонт тарана") if order.kind == "repair_ram" else "%s × %s" % [unit_name(id), ui.format_balance(int(order.get("quantity", 1)))]), 20, UiKit.INK, UiKit.LABEL_FONT, false)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var left := UiKit.label(head, "", 20, UiKit.BRONZE, UiKit.LABEL_FONT, false)
 	left.name = "RecruitTimeLeft"
-	ui.bind_countdown(left, "Ожидает" if waiting else "", starts if waiting else ends)
+	ui.bind_countdown(left, Lang.t("Ожидает") if waiting else "", starts if waiting else ends)
 	var bar := UiKit.progress_bar(middle, 0.0 if waiting or ends <= starts else (now - starts) / (ends - starts))
 	bar.name = "RecruitProgress"
 	if not waiting and ends > now:
@@ -551,11 +555,11 @@ func queue_card(order: Dictionary) -> void:
 	actions.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(actions)
 	if order.kind in ["train", "siege"] and not waiting:
-		var hurry: Button = ui.button(actions, "Ускорить", panels.speedups.bind(order, panels.services.bind(type)))
+		var hurry: Button = ui.button(actions, Lang.t("Ускорить"), panels.speedups.bind(order, panels.services.bind(type)))
 		hurry.name = "RecruitSpeedup"
 		UiKit.style_button(hurry, "secondary", 18)
 		hurry.custom_minimum_size = Vector2(176, 46)
-	var stop: Button = ui.button(actions, "Отменить", Callable())
+	var stop: Button = ui.button(actions, Lang.t("Отменить"), Callable())
 	stop.name = "RecruitCancel"
 	UiKit.style_button(stop, "danger", 16)
 	stop.custom_minimum_size = Vector2(176, 40)
@@ -589,7 +593,7 @@ func train() -> void:
 	submitting = true
 	var button := train_button
 	button.disabled = true
-	button.text = "Выполняем…"
+	button.text = Lang.t("Выполняем…")
 	var intent := {"kind": "siege" if type == "B17" else "train", "unit": unit_id, "quantity": count, "economy_version": VERSION}
 	var view := generation
 	var response: Dictionary = await ui.request("command", {"kind": "v6quote", "intent": intent})
@@ -599,11 +603,11 @@ func train() -> void:
 	if not response.get("ok", false):
 		submitting = false
 		var reason: Dictionary = response.get("reason", {})
-		var text := str(reason.get("message", response.get("error", "Нет ответа сервера")))
+		var text := str(reason.get("message", response.get("error", Lang.t("Нет ответа сервера"))))
 		if reason.has("resource"):
-			text += ": %s — нужно %s, есть %s" % [ui.RESOURCE_NAMES.get(reason.resource, reason.resource), ui.format_balance(int(reason.get("required", 0))), ui.format_balance(int(reason.get("available", 0)))]
+			text += Lang.t(": %s — нужно %s, есть %s") % [ui.RESOURCE_NAMES.get(reason.resource, reason.resource), ui.format_balance(int(reason.get("required", 0))), ui.format_balance(int(reason.get("available", 0)))]
 		if is_instance_valid(button):
-			button.text = "Обучить" if orders().is_empty() else "В очередь"
+			button.text = Lang.t("Обучить") if orders().is_empty() else Lang.t("В очередь")
 			button.disabled = false
 		if is_instance_valid(hint):
 			hint.text = text
@@ -623,18 +627,18 @@ func cancel(order_id: String, button: Button) -> void:
 	if cancel_armed != order_id:
 		# Two taps: the first one asks, the second one cancels (within four seconds).
 		cancel_armed = order_id
-		button.text = "Точно отменить?"
+		button.text = Lang.t("Точно отменить?")
 		var weak: WeakRef = weakref(button)
 		ui.get_tree().create_timer(4.0).timeout.connect(func():
 			var still := weak.get_ref() as Button
 			if still != null and cancel_armed == order_id:
 				cancel_armed = ""
-				still.text = "Отменить")
+				still.text = Lang.t("Отменить"))
 		return
 	submitting = true
 	watched.erase(order_id)
 	button.disabled = true
-	button.text = "Отменяем…"
+	button.text = Lang.t("Отменяем…")
 	await ui.command({"kind": "v6", "intent": {"kind": "cancel", "order_id": order_id, "economy_version": VERSION}}, stay)
 	submitting = false
 	cancel_armed = ""
@@ -665,7 +669,7 @@ func refresh(force := false) -> void:
 func celebrate(id: String, count: int) -> void:
 	if not is_instance_valid(stage):
 		return
-	stage.celebrate("Обучено: %s × %s" % [unit_name(id), ui.format_balance(count)])
+	stage.celebrate(Lang.t("Обучено: %s × %s") % [unit_name(id), ui.format_balance(count)])
 	var card: BaseButton = cards.get(id)
 	if is_instance_valid(card):
 		card.pivot_offset = card.size * 0.5

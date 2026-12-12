@@ -5,6 +5,7 @@ extends Node
 ## Presentation only: the server decides every success, reward, position and timer.
 
 const Content = preload("res://src/forest_rescue/game/adventure_content.gd")
+const BossSpecies = preload("res://src/creature_visuals.gd")
 const Client = preload("res://src/forest_rescue/game/adventure_client.gd")
 const Hud = preload("res://src/forest_rescue/game/adventure_hud.gd")
 const Panels = preload("res://src/forest_rescue/game/adventure_panels.gd")
@@ -29,6 +30,8 @@ signal creature_roared(site_id: String, species: String)
 signal fight_hit(site_id: String, attacker: String, target: String)
 signal cage_opened(site_id: String)
 signal button_pressed(action: String)
+## A boss phase announced to the player (banner and roar): once per phase of a fight.
+signal boss_phase_announced(phase: String)
 
 ## Build 1024: a command taking longer than this shows the small «sending» dots on «Продолжить».
 const SENDING_HINT_MS := 1500
@@ -107,6 +110,7 @@ func on_state(state: Dictionary) -> void:
 	var previous := client.adv
 	client.ingest(state)
 	enter_session_once()
+	announce_restored_boss_phase()
 	sync_world()
 	actors.on_state(client.adv, previous)
 	mech.on_state()
@@ -329,6 +333,9 @@ func server_xz(target_id: String) -> Vector3:
 func target_position(target_id: String) -> Vector3:
 	if target_id.is_empty():
 		return Vector3.INF
+	if (target_id == HOME_TARGET or target_id == HORSE_TARGET) and actors != null:
+		# 1035: off the city wall once it has grown over the spot (WallGuard.anchor; label, beacon, poses, taps).
+		return actors.wall_guard.anchor(target_id, server_anchor_point(target_id))
 	var xz := server_xz(target_id)
 	if xz != Vector3.INF:
 		return ground(xz.x, xz.z)
@@ -358,6 +365,17 @@ func target_position(target_id: String) -> Vector3:
 		var center: Array = site.get("layoutCenterXZReference", [0, 0])
 		return ground(float(center[0]), float(center[1]))
 	return Vector3.INF
+
+## Build 1035: the server's own spot of the home reception / horse origin (before WallGuard moves it).
+func server_anchor_point(target_id: String) -> Vector3:
+	var xz := server_xz(target_id)
+	if xz != Vector3.INF:
+		return ground(xz.x, xz.z)
+	var value: Variant = world_call("poi_position", [target_id])
+	if value is Vector3 and value != Vector3.ZERO and value != Vector3.INF:
+		return value
+	var flat: Vector2 = Vector2(-8, -55) if target_id == HORSE_TARGET else Vector2(-8, -52)
+	return ground(flat.x, flat.y)
 
 ## Site anchors from the world layer; authored atlas offsets as a fallback.
 ## Yaw (deg) that shows the city camera the painted side of a prop: 45° (camera azimuth) minus the
@@ -438,8 +456,10 @@ func locked_reason() -> String:
 
 # ------------------------------------------------------------------ frame loop
 func _process(delta: float) -> void:
+	var probe_t := Time.get_ticks_usec()
 	track_stage()
 	maybe_attach_world()
+	main.probe_add("forest_attach_step", probe_t)
 	var active := city_active()
 	hud.visible = active and not story_presenting()
 	mech.visible = active and mech.is_open()
@@ -449,7 +469,9 @@ func _process(delta: float) -> void:
 	update_locked_dwell()
 	update_visibility()
 	if world_ready():
+		probe_t = Time.get_ticks_usec()
 		actors.tick(delta)
+		main.probe_add("forest_actors", probe_t)
 	hud.tick(delta)
 	intro.tick(delta)
 	mech.tick(delta)
@@ -993,9 +1015,7 @@ func on_events(events: Array) -> void:
 				audio.recorded("forest/roar")
 				actors.on_boss_started()
 			"boss_phase":
-				var phase_id := String(event.get("phase", ""))
-				hud.show_banner(content.text("boss.phase." + phase_id), "", 3.0)
-				actors.on_boss_phase(phase_id)
+				announce_boss_phase(String(event.get("phase", "")), client.battle())
 			"campaign_completed":
 				hud.show_banner(content.text("ending.title"), content.text("boss.victory"), 7.0)
 				audio.play_cue("fr_large_reward")
@@ -1004,6 +1024,57 @@ func on_events(events: Array) -> void:
 			"fog_revealed":
 				# The fog draws back: a soft swish (at most one every 1.5 s, Sound.MIN_GAP).
 				audio.recorded("forest/fog_reveal")
+
+# ------------------------------------------------------------------ boss phases, announced once
+## One banner per boss phase of a fight on this device (QA 1032-pc3). The first state after a reload
+## only marks the server's recent events as seen (nothing is replayed), so a phase the boss reached
+## while the game was closed or loading had no banner, only the header's title; a phase already
+## announced must not come again after a reload either. The phases announced are kept per fight in
+## user://, for the last few fights.
+const PHASES_SEEN_PATH := "user://forest_boss_phases.cfg"
+const PHASES_SEEN_FIGHTS := 6
+var phases_seen := {}
+var phases_seen_loaded := false
+## The phases this layer announced (QA reads it; a reload makes a new layer).
+var announced_phases: Array[String] = []
+
+static func fight_key(fight: Dictionary) -> String:
+	return "%s@%d" % [String(fight.get("siteId", fight.get("species", "boss"))), int(float(fight.get("startedAt", 0)))]
+
+func announce_boss_phase(phase_id: String, fight: Dictionary) -> void:
+	if phase_id.is_empty():
+		return
+	if not phases_seen_loaded:
+		phases_seen_loaded = true
+		var saved := ConfigFile.new()
+		if saved.load(PHASES_SEEN_PATH) == OK:
+			phases_seen = saved.get_value("boss", "phases", {})
+	var key := fight_key(fight) if not fight.is_empty() else "boss@0"
+	var seen: Array = phases_seen.get(key, [])
+	if phase_id in seen:
+		return
+	seen.append(phase_id)
+	phases_seen[key] = seen
+	while phases_seen.size() > PHASES_SEEN_FIGHTS:
+		phases_seen.erase(phases_seen.keys()[0])
+	var saved := ConfigFile.new()
+	saved.set_value("boss", "phases", phases_seen)
+	saved.save(PHASES_SEEN_PATH)
+	hud.show_banner(content.text("boss.phase." + phase_id), "", 3.0)
+	actors.on_boss_phase(phase_id)
+	announced_phases.append(phase_id)
+	boss_phase_announced.emit(phase_id)
+
+## A boss fight running when its state comes in (the first state after a reload, or a poll): the phase
+## it shows is announced if this device has not announced it yet.
+func announce_restored_boss_phase() -> void:
+	var fight: Dictionary = client.battle()
+	if fight.is_empty() or String(fight.get("outcome", "pending")) != "pending" or not client.adv.get("boss") is Dictionary:
+		return
+	if BossSpecies.shown_species(String(fight.get("species", ""))) != "ancient_maw":
+		return
+	# The server's projected phase (the presentation clock is still catching up right after a reload).
+	announce_boss_phase(String(client.adv.boss.get("phase", "")), fight)
 
 func on_network(status: String, detail: String) -> void:
 	# 1024: a silent repeat with the same key is the network layer's business: the small «sending» dots,

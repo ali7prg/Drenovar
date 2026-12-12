@@ -245,6 +245,115 @@ func clearance(q: Vector2, cap: float) -> float:
 					best = d
 	return maxf(best, 0.0)
 
+## Build 1030 QA («отряд проходит сквозь препятствия»): the lane is a corridor for the column's
+## centre line; a soldier's own place (muster, the rows spread across, the ends of the route, a lane
+## not yet in place) could still stand in a house, a trunk, a boulder or the wall (a rider 3.7 m inside
+## a store at the start, a spearman 0.5 m inside a boulder). This moves a body of `radius` at q out of
+## every solid zone it overlaps, to the nearest free point (a box grown by the radius, a trunk's disc
+## plus the radius), in up to three passes for a place between two zones. The result is a continuous
+## function of q, so a soldier walking past a corner slides along it instead of jumping. Returns q
+## when it is free or when the obstacle tables are not built for this map yet.
+func push_out(q: Vector2, radius: float) -> Vector2:
+	if cells.is_empty():
+		return q
+	for _pass in 3:
+		var moved := false
+		var x0 := floori((q.x - radius) / HASH)
+		var x1 := floori((q.x + radius) / HASH)
+		var z0 := floori((q.y - radius) / HASH)
+		var z1 := floori((q.y + radius) / HASH)
+		for cz in range(z0, z1 + 1):
+			for cx in range(x0, x1 + 1):
+				var list: Variant = cells.get(Vector2i(cx, cz))
+				if list == null:
+					continue
+				for code: int in list:
+					if code >= 0:
+						var c: Vector2 = disc_c[code]
+						var r: float = disc_r[code] + radius
+						var d := q.distance_to(c)
+						if d < r - 0.0005:
+							q = c + ((q - c) / d if d > 0.0001 else Vector2.RIGHT) * r
+							moved = true
+					else:
+						var k := -code - 1
+						var axis: Vector2 = box_axis[k]
+						var across := Vector2(-axis.y, axis.x)
+						var rel: Vector2 = q - box_c[k]
+						var lx := rel.dot(axis)
+						var lz := rel.dot(across)
+						var half: Vector2 = box_h[k] + Vector2(radius, radius)
+						if absf(lx) < half.x - 0.0005 and absf(lz) < half.y - 0.0005:
+							if half.x - absf(lx) < half.y - absf(lz):
+								lx = half.x if lx >= 0.0 else -half.x
+							else:
+								lz = half.y if lz >= 0.0 else -half.y
+							q = box_c[k] + axis * lx + across * lz
+							moved = true
+		if not moved:
+			return q
+	# Still in a zone after three passes: a place between zones that touch (two level-V houses whose
+	# outlines meet, a house against the wall). The nearest free point on rings around it.
+	if not overlaps(q, radius):
+		return q
+	for ring in range(1, 33):
+		var dist := ring * 0.2
+		var best := Vector2.INF
+		for k in 24:
+			var c := q + Vector2.from_angle(TAU * k / 24.0) * dist
+			if not overlaps(c, radius) and (best == Vector2.INF or c.distance_squared_to(q) < best.distance_squared_to(q)):
+				best = c
+		if best != Vector2.INF:
+			return best
+	return q
+
+## A body of `radius` at q overlaps a solid zone.
+func overlaps(q: Vector2, radius: float) -> bool:
+	var x0 := floori((q.x - radius) / HASH)
+	var x1 := floori((q.x + radius) / HASH)
+	var z0 := floori((q.y - radius) / HASH)
+	var z1 := floori((q.y + radius) / HASH)
+	for cz in range(z0, z1 + 1):
+		for cx in range(x0, x1 + 1):
+			var list: Variant = cells.get(Vector2i(cx, cz))
+			if list == null:
+				continue
+			for code: int in list:
+				if code >= 0:
+					if q.distance_to(disc_c[code]) < disc_r[code] + radius - 0.001:
+						return true
+				else:
+					var k := -code - 1
+					var axis: Vector2 = box_axis[k]
+					var rel: Vector2 = q - box_c[k]
+					var half: Vector2 = box_h[k] + Vector2(radius, radius)
+					if absf(rel.dot(axis)) < half.x - 0.001 and absf(rel.dot(Vector2(-axis.y, axis.x))) < half.y - 0.001:
+						return true
+	return false
+
+## True when the tables describe the stage's map as it is now (a building placed or moved, the wall
+## or the trees rebuilt change the key; a lane planned on an older key is planned again).
+func current_key(owner) -> String:
+	return "world" if owner.map_name == "world" else "%d/%d/%s" % [owner.vegetation_rebuilds, owner.town_rebuilds, owner.walls.signature]
+
+## Samples of a finished lane (every 0.25 m, ferry legs and the route's own ends excluded) whose
+## centre line has less than `body` of clearance: what is left after smoothing and simplify.
+func unsafe_samples(points: PackedVector3Array, ferry: PackedByteArray, body: float) -> int:
+	var bad := 0
+	for i in range(1, points.size()):
+		if ferry.size() > i and ferry[i] == 1:
+			continue
+		var a := Vector2(points[i - 1].x, points[i - 1].z)
+		var b := Vector2(points[i].x, points[i].z)
+		var n := maxi(1, ceili(a.distance_to(b) / 0.25))
+		for s in range(0, n + 1):
+			var q := a.lerp(b, float(s) / n)
+			if (i == 1 and q.distance_to(a) < 2.0) or (i == points.size() - 1 and q.distance_to(b) < 2.0):
+				continue
+			if clearance(q, body) < body * 0.999:
+				bad += 1
+	return bad
+
 func wet(q: Vector2) -> bool:
 	return not stage.dry_ground(Vector3(q.x, 0.0, q.y))
 
@@ -313,8 +422,14 @@ func plan(owner, points: PackedVector3Array, ferry: PackedByteArray, half_width:
 		if aborted:
 			return {}
 	profile.append(cap)
-	last = {"reference": given, "length": length, "moved": moved, "stations": profile.size()}
-	return {"points": out_points, "ferry": out_ferry, "clearance": profile, "moved": moved, "length": length}
+	# What the lane is after every transformation (offsets, smoothing, simplify, the ends): samples of
+	# its centre line closer than a body to a solid zone. The soldiers themselves are kept out of the
+	# zones by push_out (landscape.gd) whatever this says; a lane with such samples is still drawn when
+	# it is better than the server's route, and the count is reported.
+	var unsafe := unsafe_samples(out_points, out_ferry, body)
+	last = {"reference": given, "length": length, "moved": moved, "stations": profile.size(), "unsafe": unsafe, "key": signature}
+	return {"points": out_points, "ferry": out_ferry, "clearance": profile, "moved": moved, "length": length,
+		"unsafe": unsafe, "key": signature}
 
 # One dry stretch: stations along the route, lateral offsets, cheapest sequence.
 func plan_stretch(route: PackedVector3Array, half_width: float, body: float, corridor: float) -> Dictionary:
@@ -402,8 +517,10 @@ func plan_stretch(route: PackedVector3Array, half_width: float, body: float, cor
 			if aborted:
 				return {}
 	var end := (count - 1) * lanes + middle
-	if best[end] >= BLOCKED:
-		# Somewhere nothing is free within the corridor: keep the server's route there.
+	var blocked := best[end] >= BLOCKED
+	if blocked:
+		# Somewhere nothing is free within the corridor: the cheapest lane goes on, marked blocked (the
+		# soldiers' own places are still kept out of the solid zones, push_out).
 		last = {"kept": "blocked"}
 	var offsets := PackedFloat32Array()
 	offsets.resize(count)
@@ -427,7 +544,7 @@ func plan_stretch(route: PackedVector3Array, half_width: float, body: float, cor
 		lane.append(Vector3(q.x, 0.0, q.y))
 	lane[0] = route[0]
 	lane[count - 1] = route[route.size() - 1]
-	return {"points": simplify(lane, 0.06), "moved": moved}
+	return {"points": simplify(lane, 0.06), "moved": moved, "blocked": blocked}
 
 static func at_distance(route: PackedVector3Array, marks: PackedFloat32Array, at: float) -> Vector2:
 	var i := clampi(marks.bsearch(at), 1, marks.size() - 1)

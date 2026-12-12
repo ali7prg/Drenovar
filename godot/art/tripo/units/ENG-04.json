@@ -1,0 +1,70 @@
+{
+ "src": "Crossbowman",
+ "old": "../.orig/ENG-04-lod1.gltf",
+ "kind": "human",
+ "landmarks": "../landmarks/Crossbowman.json",
+ "prefix": "ENG-04",
+ "material": "ENG-04_tripo_cloth",
+ "lods": {
+  "lod1": {
+   "tris": 26000,
+   "tex": 2048
+  },
+  "lod2": {
+   "tris": 12000,
+   "tex": 1024
+  }
+ },
+ "weapons": [
+  {
+   "name": "Crossbow",
+   "bone": "wrist.R",
+   "select": {
+    "box": [
+     [
+      -0.26,
+      0.45,
+      -0.16
+     ],
+     [
+      0.26,
+      0.7,
+      0.28
+     ]
+    ],
+    "include": [
+     227,
+     226
+    ],
+    "min_frac": 2.0
+   },
+   "old_mesh": "Crossbow",
+   "old_axis": [
+    0.401,
+    0.541,
+    0.739
+   ],
+   "axis": [
+    "xbow_butt",
+    "xbow_nose"
+   ]
+  }
+ ],
+ "frames": {
+  "wrist.R": {
+   "weapon": "Crossbow",
+   "secondary": "fit",
+   "old_up_clip": [
+    "Attack",
+    0.4
+   ]
+  }
+ },
+ "offhand": {
+  "side": "L",
+  "holder": "wrist.R",
+  "weapon": "Crossbow",
+  "near": 0.07,
+  "far": 0.13
+ }
+}

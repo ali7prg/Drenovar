@@ -1,0 +1,88 @@
+{
+ "src": "Orc_Warrior",
+ "old": "../.orig/lf_orc_warden.glb",
+ "kind": "shared",
+ "landmarks": "../landmarks/Orc_Warrior.json",
+ "prefix": "lf_orc_warden",
+ "texdir_name": "lf_orc_warden_tex",
+ "material": "lf_orc_warden_body",
+ "scale": 2.17,
+ "recenter": {
+  "landmark": "pelvis",
+  "bone": "Hips"
+ },
+ "lods": {
+  "lod0": {
+   "tris": 20000,
+   "tex": 2048
+  },
+  "lod1": {
+   "tris": 8000,
+   "tex": 2048
+  },
+  "lod2": {
+   "tris": 3000,
+   "tex": 2048
+  }
+ },
+ "runtime": {
+  "file": "lf_orc_warden",
+  "mesh": "lf_orc_warden",
+  "material": "lf_orc_warden_body",
+  "roughness": 0.85
+ },
+ "glb": {
+  "image_name": "lf_orc_warden_color"
+ },
+ "keep_old_meshes": [
+  "lf_orc_warden_glow_LOD0",
+  "lf_orc_warden_glow_LOD1",
+  "lf_orc_warden_glow_LOD2"
+ ],
+ "retarget": "delta",
+ "weights": "heat",
+ "voxel": 0.02,
+ "smooth": 2,
+ "max_hops": 2,
+ "no_deform": [
+  "Index",
+  "Middle",
+  "Pinky",
+  "Ring",
+  "Thumb",
+  "Prop"
+ ],
+ "hands": {
+  "bones": {
+   "L": "LeftHand",
+   "R": "RightHand"
+  },
+  "radius": 0.1
+ },
+ "arm_chains": {
+  "r": [
+   0.085,
+   0.14
+  ],
+  "sides": {
+   "L": {
+    "arm": [
+     "LeftUpperArm",
+     "LeftLowerArm",
+     "LeftHand"
+    ],
+    "shoulder": "LeftShoulder",
+    "spine": "UpperChest"
+   },
+   "R": {
+    "arm": [
+     "RightUpperArm",
+     "RightLowerArm",
+     "RightHand"
+    ],
+    "shoulder": "RightShoulder",
+    "spine": "UpperChest"
+   }
+  }
+ }
+}

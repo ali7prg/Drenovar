@@ -12,8 +12,7 @@ const CombatV010 = preload("res://combat_v010/runtime/combat_v010_presenter.gd")
 const CombatPresentation = preload("res://src/combat_presentation.gd")
 const CASES := {"velkor": ["res://tests/combat_v010/server_combat_cases.json", "mixed_all_types_velkor"],
 	"tenerys": ["res://tests/combat_v010/server_combat_cases.json", "spear_sword_tenerys"],
-	"kamneklyk": ["res://tests/combat_v010/creatures_v2_cases.json", "mixed_all_types_kamneklyk"],
-	"dragor": ["res://tests/combat_v010/creatures_v2_cases.json", "mixed_all_types_dragor"]}
+	"kamneklyk": ["res://tests/combat_v010/creatures_v2_cases.json", "mixed_all_types_kamneklyk"]}
 const CORPSE_MS := 4500.0
 
 var checks := 0

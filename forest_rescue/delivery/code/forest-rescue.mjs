@@ -10,7 +10,7 @@ export const HORSE_ID='lf_horse_origin';
 export const BOSS_SPECIES='ancient_maw';
 export const GUARDIANS=Object.freeze([
   ['tenerys',1],['tenerys',1],['tenerys',1],['tenerys',2],['velkor',2],['kamneklyk',2],
-  ['tenerys',3],['velkor',3],['kamneklyk',3],['dragor',2],['dragor',3],['dragor',3]
+  ['tenerys',3],['velkor',3],['kamneklyk',3],['kornelom',2],['kornelom',3],['kornelom',3]
 ]);
 export const TASK_REWARDS=Object.freeze({
   discover:{food:2000,wood:2000,stone:1000,iron:500,coins:100},

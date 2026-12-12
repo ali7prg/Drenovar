@@ -23,6 +23,8 @@ const WATER_SHADER = preload("res://src/water.gdshader")
 const BIOME_SHADER = preload("res://src/biome.gdshader")
 const MEADOW_SHADER = preload("res://src/meadow.gdshader")
 const FOREST_SHADER = preload("res://src/forest.gdshader")
+const OwnerTrees = preload("res://src/trees/owner_trees.gd")  # build 1035: the owner's three trees
+const River = preload("res://src/river/river.gd")  # build 1035: the wide river (src/river/)
 const SCENERY_SHADER = preload("res://src/scenery.gdshader")
 const WORLD_ROAD_SHADER = preload("res://src/world_road.gdshader")
 const CityWorks = preload("res://src/city_works.gd")
@@ -84,10 +86,14 @@ var lane_queue: Array = []
 var lane_busy := false
 # How far a lane may leave the server's route (m): the world map's soldiers are smaller.
 const LANE_CORRIDOR := 8.0
+## Metres of march (unit scale 1) over which a column in sight walks from its old route onto a new lane.
+const LANE_BLEND_M := 8.0
 # The main gate scene of the wall (march_lanes: its passage is the way out).
 var gate_node: Node3D
 const CombatV010 = preload("res://combat_v010/runtime/combat_v010_presenter.gd")
 const CreatureVisuals = preload("res://src/creature_visuals.gd")
+# PC builds: wider full-detail rings and ambient occlusion (static fields stay 1.0/off on the phone).
+const PcGraphics = preload("res://src/pc/pc_graphics.gd")
 # Size of a field soldier (march and hunt) on each map. Up to build 1020 both maps
 # drew every soldier at 1.15: 2.0-2.2 m on foot, 3.1-3.3 m mounted (measured from
 # the GLB models, godot/tools/measure_field_scale.gd). In the city that is larger
@@ -120,7 +126,7 @@ const PLACEMENT_GHOST := preload("res://src/placement_ghost.gdshader")
 # Creature bodies at scale 1, measured from the GLB models: half length (the head
 # is at +X) and half width. Battle places hug this outline.
 const CREATURE_BODY := {"velkor": Vector2(2.51, 1.19), "tenerys": Vector2(2.63, 0.69),
-	"kamneklyk": Vector2(2.62, 1.04), "dragor": Vector2(3.15, 1.07)}
+	"kamneklyk": Vector2(2.62, 1.04)}
 # Creature models look along +X; headings (atan2(dx, dz)) look along +Z.
 const CREATURE_YAW := -PI * 0.5
 # Gap between the melee arc and the creature's body.
@@ -168,6 +174,8 @@ var uploaded_transform_bytes := 0
 var models: Dictionary = {}
 var trees: Dictionary = {}
 var geometries: Dictionary = {}
+## build_forest calls: a later one supersedes an earlier one still filling (keep_shown).
+var forest_build_serial := 0
 var army_routes: Dictionary = {}
 var place_markers: Array[Dictionary] = []
 var empty_plots: Array[Dictionary] = []
@@ -213,6 +221,8 @@ var v6_spots := {}
 func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_view: Dictionary) -> void:
 	data = game_data
 	map_name = scene_name
+	if scene_name == "city":
+		River.prepare_data(data)  # build 1035: trees and scenery the wider water took away
 	name = scene_name.capitalize()
 	var is_city := map_name == "city"
 	set_field_scale(FIELD_UNIT_SCALE if is_city else WORLD_UNIT_SCALE, 1.0 if is_city else WORLD_CREATURE_SCALE)
@@ -235,6 +245,7 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	env.adjustment_contrast = 1.1
 	env.adjustment_saturation = 0.9
 	env.adjustment_brightness = 1.0
+	PcGraphics.tune_environment(env)
 	camera.environment = env
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -32, 0)
@@ -285,6 +296,8 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 			var bounds: AABB = mesh.transform * mesh.get_aabb()
 			terrain_bounds = bounds if not terrain_bounds.has_volume() else terrain_bounds.merge(bounds)
 		terrain_slice = await setup_slice(terrain_slice)
+	if is_city:
+		River.carve_ground(self)  # build 1035: the baked ground tiles follow the wide river
 	add_child(buildings)
 	add_child(actors)
 	add_child(creatures)
@@ -437,6 +450,21 @@ func model_ready(path: String) -> bool:
 		models[path] = ResourceLoader.load_threaded_get(path)
 	return true
 
+## Soldiers of a fight created in one frame when the fight is on screen without them (see present_armies).
+const URGENT_CREATIONS := 40
+
+# The model, now: waits for a background load in progress instead of leaving the soldier out.
+func model_now(path: String) -> void:
+	if models.has(path):
+		return
+	if model_requests.has(path):
+		model_requests.erase(path)
+		var loaded: Variant = ResourceLoader.load_threaded_get(path)
+		if loaded is PackedScene:
+			models[path] = loaded
+			return
+	scene_resource(path)
+
 func prewarm_troops(unit_ids: Array) -> void:
 	for id in unit_ids:
 		if data.unitModels.has(id):
@@ -459,7 +487,302 @@ func point(value: Dictionary) -> Vector3:
 func array_point(value: Array) -> Vector3:
 	return Vector3(float(value[0]),float(value[1]),float(value[2]))
 
+## Height of the city ground: the hills and the river (raw_city_height) levelled under every
+## building to the height it stands on (building pads, build 1026).
 func sample_city(x: float, z: float) -> float:
+	var y := raw_city_height(x, z)
+	if building_pads.is_empty() or x < pads_bounds.position.x or z < pads_bounds.position.y \
+			or x > pads_bounds.end.x or z > pads_bounds.end.y:
+		return y
+	return padded_height(x, z, y)
+
+# --- Building pads (build 1026) -----------------------------------------------------------------
+# A building stands at the height of the ground under its centre. On a hillside the uphill side
+# of its body was inside the ground (up to 2-4 m on several plots) and the downhill side in the
+# air. Now the ground under every building's footprint (all its levels, +1 m) is levelled to that
+# height and slopes back to the hill over 3 m; construction sites get the same pad. The drawn
+# ground tiles are rewritten round the pads (apply_pads_to_ground) and sample_city, which places
+# the yards, streets, townsfolk, troops and trees, returns the levelled height.
+const PAD_MARGIN := 2.2               # flat ground round the footprint (> a ground-grid cell diagonal, 2.06 m)
+const PAD_BLEND := 3.0
+const SITE_PAD_HALF := 4.6
+var building_pads: Array = []          # [[Rect2 footprint, Rect2 level area, float height], ...] (x, z)
+var pads_bounds := Rect2()             # every pad's level area grown by PAD_BLEND
+var pads_signature := ""
+var pads_applied := ""                 # signature last written into the ground tiles
+const PAD_SOURCE_META := "drenovar_pad_source"
+
+static func rect_edge(r: Rect2, x: float, z: float) -> float:
+	return maxf(maxf(r.position.x - x, x - r.end.x), maxf(r.position.y - z, z - r.end.y))
+
+func padded_height(x: float, z: float, y: float) -> float:
+	return padded_height_with(building_pads, x, z, y)
+
+static func padded_height_with(pads: Array, x: float, z: float, y: float) -> float:
+	var reach := 0.0
+	var total := 0.0
+	var weighted := 0.0
+	for pad: Array in pads:
+		var edge := rect_edge(pad[1], x, z)
+		if edge >= PAD_BLEND:
+			continue
+		var k := 1.0 - smoothstep(0.0, PAD_BLEND, edge)
+		reach = maxf(reach, k)
+		# Where two level areas meet, the nearer footprint wins (inverse distance to the
+		# footprint): every footprint is exactly level, the ground between two runs smoothly.
+		var w := k / pow(maxf(rect_edge(pad[0], x, z), 0.0) + 0.05, 2.0)
+		total += w
+		weighted += w * float(pad[2])
+	if total <= 0.0:
+		return y
+	return lerpf(y, weighted / total, reach)
+
+## Pads from the town plan's lots (the footprint of the building's current level) and from the
+## plots of the construction orders that have no building yet. Buildings whose footprints overlap
+## or stand closer than CLUSTER_GAP, and within CLUSTER_STEP of each other in height, share one
+## level (the mean of their heights): the ground between two close buildings cannot step without
+## running under one of them.
+const CLUSTER_GAP := 2.5
+const CLUSTER_STEP := 2.5
+func update_building_pads(jobs: Array, occupied: Dictionary, spots: Dictionary) -> void:
+	var entries: Array = []           # [footprint, centre, raw height]
+	for lot: Dictionary in town_plan.lots:
+		var at: Vector2 = lot.at
+		entries.append([lot.body, at, raw_city_height(at.x, at.y)])
+	for job: Variant in jobs:
+		if not job is Dictionary:
+			continue
+		var id := str(job.get("plotId", ""))
+		if id.is_empty() or occupied.has(id) or not spots.has(id):
+			continue
+		var p: Vector3 = spots[id]
+		entries.append([Rect2(p.x - SITE_PAD_HALF, p.z - SITE_PAD_HALF, SITE_PAD_HALF * 2.0, SITE_PAD_HALF * 2.0), Vector2(p.x, p.z), raw_city_height(p.x, p.z)])
+	# A plot in the river channel keeps the ground as it is (no pit dug into the bank).
+	entries = entries.filter(func(e): return float(e[2]) >= -0.2)
+	var parent: Array = range(entries.size())
+	var find := func(i: int, f: Callable) -> int:
+		return i if parent[i] == i else f.call(parent[i], f)
+	for i in entries.size():
+		for j in range(i + 1, entries.size()):
+			if (entries[i][0] as Rect2).grow(CLUSTER_GAP).intersects(entries[j][0]) and absf(float(entries[i][2]) - float(entries[j][2])) < CLUSTER_STEP:
+				var a: int = find.call(i, find)
+				var b: int = find.call(j, find)
+				if a != b:
+					parent[b] = a
+	var sums := {}
+	for i in entries.size():
+		var root: int = find.call(i, find)
+		var area: float = maxf(1.0, (entries[i][0] as Rect2).get_area())
+		var acc: Array = sums.get(root, [0.0, 0.0])
+		sums[root] = [acc[0] + float(entries[i][2]) * area, acc[1] + area]
+	var pads: Array = []
+	for i in entries.size():
+		var acc: Array = sums[find.call(i, find)]
+		var footprint: Rect2 = entries[i][0]
+		pads.append([footprint, footprint.grow(PAD_MARGIN), float(acc[0]) / float(acc[1])])
+	var signature := JSON.stringify(pads.map(func(pad): return [pad[0].position.x, pad[0].position.y, pad[0].size.x, pad[0].size.y, snappedf(pad[2], 0.001)]))
+	if signature == pads_signature:
+		return
+	var old_pads := building_pads
+	var old_bounds := pads_bounds
+	pads_signature = signature
+	building_pads = pads
+	pads_bounds = Rect2()
+	for pad: Array in pads:
+		var area: Rect2 = (pad[1] as Rect2).grow(PAD_BLEND)
+		pads_bounds = area if not pads_bounds.has_area() else pads_bounds.merge(area)
+	static_heights.clear()
+	apply_pads_to_ground()
+	relevel_ground_cover(old_pads, old_bounds)
+
+## The pads changed (a building's new level, a construction site): the ground cover and the understory
+## (city_ground_detail) stand on static_height, which follows the pads, so their instances in the old
+## and new pad areas move up or down with the ground under them. Up to 1033 pc7 they kept the height
+## of the pads they were made with until the next full ground rebuild: after the market's I→II, grass
+## clumps beside it stood 0.11 off the ground of a reload of the same city (QA 1033 pc7). Only heights
+## change (no instance is added, removed or moved sideways), so the ground cover is not rebuilt.
+func relevel_ground_cover(old_pads: Array, old_bounds: Rect2) -> void:
+	var area := pads_bounds
+	if old_bounds.has_area():
+		area = old_bounds if not area.has_area() else area.merge(old_bounds)
+	if not area.has_area():
+		return
+	for batch: Dictionary in render_batches:
+		var node: Variant = batch.node
+		if not is_instance_valid(node) or (node as Node).get_parent() != city_ground_detail:
+			continue
+		var offset: Transform3D = batch.get("offset", Transform3D.IDENTITY)
+		# placed = placement * offset: the placement's origin (where the height was sampled) is
+		# placed.origin - placed.basis * (offset.basis⁻¹ * offset.origin).
+		var back := offset.basis.inverse() * offset.origin
+		var clusters: Array[PackedFloat32Array] = batch.clusters
+		var low: PackedVector3Array = batch.low
+		var high: PackedVector3Array = batch.high
+		var origins: PackedVector3Array = batch.origins
+		var moved := false
+		var batch_low := 0.0
+		var batch_high := 0.0
+		for c in clusters.size():
+			if low[c].x > area.end.x or high[c].x < area.position.x or low[c].z > area.end.y or high[c].z < area.position.y:
+				continue
+			var buffer: PackedFloat32Array = clusters[c]
+			var shifted := 0.0
+			var lowest := INF
+			var highest := -INF
+			var changed := false
+			for slot in range(0, buffer.size(), 12):
+				var placed_basis := Basis(Vector3(buffer[slot], buffer[slot + 4], buffer[slot + 8]),
+					Vector3(buffer[slot + 1], buffer[slot + 5], buffer[slot + 9]), Vector3(buffer[slot + 2], buffer[slot + 6], buffer[slot + 10]))
+				var at := Vector3(buffer[slot + 3], buffer[slot + 7], buffer[slot + 11]) - placed_basis * back
+				if not area.has_point(Vector2(at.x, at.z)):
+					continue
+				var raw := raw_city_height(at.x, at.z)
+				var delta := sample_city(at.x, at.z) - padded_height_with(old_pads, at.x, at.z, raw)
+				if absf(delta) < 0.000001:
+					continue
+				buffer[slot + 7] += delta
+				shifted += delta
+				lowest = minf(lowest, delta)
+				highest = maxf(highest, delta)
+				changed = true
+			if not changed:
+				continue
+			clusters[c] = buffer
+			# The culling box and the cell centre follow (a box only grows: it stays conservative).
+			var box_low := low[c]
+			var box_high := high[c]
+			var centre := origins[c]
+			box_low.y += minf(lowest, 0.0)
+			box_high.y += maxf(highest, 0.0)
+			centre.y += shifted / maxf(1.0, buffer.size() / 12.0)
+			low[c] = box_low
+			high[c] = box_high
+			origins[c] = centre
+			batch_low = minf(batch_low, lowest)
+			batch_high = maxf(batch_high, highest)
+			moved = true
+		if moved:
+			var multi: MultiMesh = (node as MultiMeshInstance3D).multimesh
+			var box := multi.custom_aabb
+			box.position.y += batch_low
+			box.size.y += batch_high - batch_low
+			multi.custom_aabb = box
+			batch.low = low
+			batch.high = high
+			batch.origins = origins
+			batch.mask = PackedByteArray()   # uploaded again at the next update_visible_batches
+	if is_instance_valid(camera):
+		camera_dirty = true
+
+## The level a building stands on: its pad's height when it has one (sample_city at its centre).
+func building_level(x: float, z: float) -> float:
+	return sample_city(x, z)
+
+## After the pads are set: buildings, their plots and their plates stand on their pad's level.
+func settle_on_pads(wanted: Array, spots: Dictionary) -> void:
+	if building_pads.is_empty():
+		return
+	var centres := {}
+	for lot: Dictionary in town_plan.lots:
+		var at: Vector2 = lot.at
+		centres[Vector2i(roundi(at.x * 100.0), roundi(at.y * 100.0))] = true
+	for entry: Array in wanted:
+		var xform: Transform3D = entry[2]
+		if centres.has(Vector2i(roundi(xform.origin.x * 100.0), roundi(xform.origin.z * 100.0))):
+			xform.origin.y = building_level(xform.origin.x, xform.origin.z)
+			entry[2] = xform
+	for id in spots:
+		var p: Vector3 = spots[id]
+		spots[id] = Vector3(p.x, building_level(p.x, p.z), p.z)
+	for marker: Dictionary in place_markers:
+		if String(marker.get("kind", "")) == "building" and not marker.get("wall", false):
+			var m: Vector3 = marker.position
+			marker.position = Vector3(m.x, building_level(m.x, m.z) + 5.0, m.z)
+
+## Rewrites the heights of the drawn ground tiles round the pads, from each tile's unlevelled
+## source (kept on the levelled mesh), so pads that move or go away leave no trace. Normals of
+## the changed vertices are recomputed from the new triangles.
+func apply_pads_to_ground(force := false) -> void:
+	if map_name != "city" or (pads_applied == pads_signature and not force):
+		return
+	pads_applied = pads_signature
+	for part: Variant in city_ground_meshes:
+		if not is_instance_valid(part) or (part as MeshInstance3D).mesh == null:
+			continue
+		var tile: MeshInstance3D = part
+		var source: Mesh = tile.mesh.get_meta(PAD_SOURCE_META) if tile.mesh.has_meta(PAD_SOURCE_META) else tile.mesh
+		var box: AABB = tile.global_transform * source.get_aabb()
+		var touched := building_pads.size() > 0 and Rect2(box.position.x, box.position.z, box.size.x, box.size.z).intersects(pads_bounds)
+		if not touched:
+			if source != tile.mesh:
+				tile.mesh = source
+			continue
+		var levelled := level_tile(source, tile.global_transform)
+		if levelled == null:
+			if source != tile.mesh:
+				tile.mesh = source
+			continue
+		levelled.set_meta(PAD_SOURCE_META, source)
+		tile.mesh = levelled
+	if townsfolk != null and townsfolk.has_method("ground_changed"):
+		townsfolk.ground_changed()
+
+func level_tile(source: Mesh, xform: Transform3D) -> ArrayMesh:
+	if source.get_surface_count() < 1:
+		return null
+	var out := ArrayMesh.new()
+	var changed := false
+	var inverse := xform.affine_inverse()
+	for surface in source.get_surface_count():
+		var arrays: Array = source.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var moved := PackedByteArray()
+		moved.resize(vertices.size())
+		for i in vertices.size():
+			var world := xform * vertices[i]
+			if world.x < pads_bounds.position.x or world.z < pads_bounds.position.y or world.x > pads_bounds.end.x or world.z > pads_bounds.end.y:
+				continue
+			var y := padded_height(world.x, world.z, world.y)
+			if absf(y - world.y) > 0.0005:
+				world.y = y
+				vertices[i] = inverse * world
+				moved[i] = 1
+				changed = true
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		var normals: Variant = arrays[Mesh.ARRAY_NORMAL]
+		if normals is PackedVector3Array and (normals as PackedVector3Array).size() == vertices.size():
+			arrays[Mesh.ARRAY_NORMAL] = relit_normals(vertices, normals, arrays[Mesh.ARRAY_INDEX], moved)
+		out.add_surface_from_arrays(source.surface_get_primitive_type(surface), arrays)
+		out.surface_set_material(surface, source.surface_get_material(surface))
+	return out if changed else null
+
+## Normals of the moved vertices from the faces around them (the others keep the tile's own).
+func relit_normals(vertices: PackedVector3Array, normals: PackedVector3Array, indices: Variant, moved: PackedByteArray) -> PackedVector3Array:
+	var result := normals.duplicate()
+	var sums := PackedVector3Array()
+	sums.resize(vertices.size())
+	var count := vertices.size()
+	var index: PackedInt32Array = indices if indices is PackedInt32Array else PackedInt32Array()
+	var triangles := index.size() / 3 if not index.is_empty() else count / 3
+	for t in triangles:
+		var a := index[t * 3] if not index.is_empty() else t * 3
+		var b := index[t * 3 + 1] if not index.is_empty() else t * 3 + 1
+		var c := index[t * 3 + 2] if not index.is_empty() else t * 3 + 2
+		if moved[a] == 0 and moved[b] == 0 and moved[c] == 0:
+			continue
+		var n := (vertices[b] - vertices[a]).cross(vertices[c] - vertices[a])
+		sums[a] += n
+		sums[b] += n
+		sums[c] += n
+	for i in count:
+		if moved[i] == 1 and sums[i].length_squared() > 0.0:
+			var n := sums[i].normalized()
+			# Faces wound either way: keep the tile's own up side.
+			result[i] = n if n.dot(normals[i]) >= 0.0 else -n
+	return result
+
+## The hills and the river of the settlement, before the building pads.
+func raw_city_height(x: float, z: float) -> float:
 	var west := -x + 0.16*z + 2.6*sin(z*0.095)
 	var north := -z + 0.13*x + 2.8*sin(x*0.078)
 	var shelf := 3.8*smoothstep(25,31,west)+2.1*smoothstep(43,49,west)+4.5*smoothstep(25,33,north)+1.7*smoothstep(43,50,north)+2.6*smoothstep(35,43,z+sin(x*0.08)*3)
@@ -467,9 +790,7 @@ func sample_city(x: float, z: float) -> float:
 	land += 2.0*(1.0-smoothstep(5.5,15,Vector2(x+25,z+7).length()))
 	land += 2.5*(1.0-smoothstep(5.5,15,Vector2(x+7,z+27).length()))
 	land += 1.1*(1.0-smoothstep(5.5,15,Vector2(x-28,z).length()))
-	var center := z+66+8*sin(z*0.068)+3.5*cos(z*0.127+0.3)+9*exp(-pow((z+25)/15,2))
-	var distance := absf(x-center)-4.3-0.65*sin(z*0.093+1.4)
-	var y := lerpf(-2.85+0.15*sin(z*0.15),land,smoothstep(-0.6,5.2,distance))
+	var y: float = River.ground(x, z, land)  # build 1035: the wide river (river-1035-v1, src/river/)
 	for lot in data.lots:
 		var edge := maxf(absf(x-float(lot.x))-float(lot.rx),absf(z-float(lot.z))-float(lot.rz))
 		if edge < 1.4:
@@ -530,12 +851,7 @@ func water_material(color: Color) -> ShaderMaterial:
 	return material
 
 func build_water() -> void:
-	var strips: Array = []
-	for i in range(data.water.size()-1):
-		var a: Array = data.water[i]
-		var b: Array = data.water[i+1]
-		strips.append([array_point(a[0]),array_point(a[1]),array_point(b[0]),array_point(b[1])])
-	path_mesh(strips, water_material(Color("#42777c")), 0.1)
+	River.build(self)  # build 1035: the wide river's water, banks and piers (src/river/)
 
 # Yards and streets for the buildings on their plots (see src/town_plan.gd). Streets
 # depend only on where the buildings stand (each yard is sized for the largest of its
@@ -553,9 +869,70 @@ func plan_town(town_buildings: Array, plots: Array, district: Variant) -> void:
 		obstacles.map(func(r: Rect2): return [r.position.x, r.position.y]), corners.map(func(c: Vector2): return [c.x, c.y])])
 	if key == geometries.get("town_signature", ""):
 		return
+	# PC: a new street layout (a building finished or moved; 0.3-0.4 s on a desktop for a large town)
+	# is laid out on a worker thread; the current streets stay until it is ready, then the city is
+	# presented again on it (ground, yards, trees, walkers).
+	if Engine.get_meta("drenovar_pc", false) and not town_plan.lots.is_empty() and \
+			town_plan.needs_layout(town_buildings, town_lots, gates, corners, obstacles):
+		if town_plan_task_key != key:
+			var next := TownPlan.new()
+			town_plan_task_key = key
+			town_plan_serial += 1
+			var task := WorkerThreadPool.add_task(next.plan.bind(town_buildings.duplicate(true), town_lots, gates.duplicate(true),
+				corners.duplicate(), obstacles.duplicate(), threaded_ground_check()), false, "town plan")
+			town_plan_tasks.append(task)
+			plan_town_later(next, task, key, town_plan_serial)
+		return
 	geometries["town_signature"] = key
 	town_plan.plan(town_buildings, town_lots, gates, corners, obstacles, town_ground_ok)
 	city_streets = town_plan.street_lines()
+
+var town_plan_task_key := ""
+var town_plan_serial := 0
+var town_plan_tasks: Array[int] = []
+
+## The street planner's ground test on a worker thread (PC builds): its own height memo and a copy of
+## the building pads. static_heights and building_pads belong to the main thread, which reads and
+## fills them while the planner runs; two threads writing one Dictionary corrupted it ("Bad address
+## index" in static_height, QA 1033). Same heights as town_ground_ok: raw ground, then the pads.
+func threaded_ground_check() -> Callable:
+	var memo := {}
+	var pads: Array = building_pads.duplicate(true)
+	var bounds := pads_bounds
+	var walled := walls.visible
+	return func(x: float, z: float) -> bool:
+		if maxf(absf(x), absf(z)) > 58.0:
+			return false
+		var cell := Vector2(x, z)
+		var height: Variant = memo.get(cell)
+		if height == null:
+			height = raw_city_height(x, z)
+			if not pads.is_empty() and x >= bounds.position.x and z >= bounds.position.y and x <= bounds.end.x and z <= bounds.end.y:
+				height = padded_height_with(pads, x, z, height)
+			memo[cell] = height
+		if float(height) < -0.2:
+			return false
+		return not walled or walls.inside(x, z, 1.0)
+
+
+func plan_town_later(next: TownPlan, task: int, key: String, serial: int) -> void:
+	# The main loop's frame, not get_tree(): an inactive map waits outside the tree (scene cache).
+	var loop := Engine.get_main_loop() as SceneTree
+	while task in town_plan_tasks and not WorkerThreadPool.is_task_completed(task):
+		await loop.process_frame
+	if not task in town_plan_tasks:
+		return
+	town_plan_tasks.erase(task)
+	WorkerThreadPool.wait_for_task_completion(task)
+	if serial != town_plan_serial or not is_inside_tree():
+		return   # a newer layout was asked for meanwhile
+	town_plan_task_key = ""
+	town_plan = next
+	city_streets = town_plan.street_lines()
+	geometries["town_signature"] = key
+	geometries["city_signature"] = ""
+	if forest_last_state.get("city") is Dictionary:
+		present_city(forest_last_state)
 
 func town_ground_ok(x: float, z: float) -> bool:
 	if maxf(absf(x), absf(z)) > 58.0 or static_height(x, z) < -0.2:
@@ -713,11 +1090,17 @@ func batch_mesh(parent: Node3D, mesh: Mesh, offset: Transform3D, cells: Dictiona
 	parent.add_child(node)
 	render_batches.append({"node":node, "clusters":clusters, "mask":PackedByteArray(),
 		"origins":origins_by_cell, "low":low_by_cell, "high":high_by_cell,
-		"total":count, "visible":0, "capacity":0, "layer":layer})
+		"total":count, "visible":0, "capacity":0, "layer":layer, "offset":offset})
 
-func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, staged := false, swap := false) -> void:
+## keep_shown (PC, a later update with the world layer): the canopy keeps drawing the current
+## trees while the new instance buffers fill over the next frames (forest_world.build_city_forest),
+## and the old ground cover stays until the new one is made (with swap), so a moved building or a
+## new site costs a few milliseconds per frame instead of one long frame.
+func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, staged := false, swap := false, keep_shown := false) -> void:
 	# Trees and stumps depend on felled trees; understory and meadow only on exclusions
 	# and streets. A felled tree therefore never rebuilds the ground cover.
+	forest_build_serial += 1
+	var serial := forest_build_serial
 	forest_last_city = city  # [forest_rescue_v1 hook] the lazy world layer rebuilds from these
 	forest_last_exclusions = exclusions
 	# [forest_rescue_v1 hook] 1022: a newly felled tree takes only its own instances out.
@@ -752,7 +1135,14 @@ func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, s
 	if forest_world != null:
 		forest_world.attach_canopy(group)
 		if staged:
-			await forest_world.build_city_forest(city, exclusions, true)
+			await forest_world.build_city_forest(city, exclusions, true, keep_shown)
+			if serial != forest_build_serial:
+				# A newer build took over: it keeps the ground cover on screen until its own is made
+				# (its swap holds these children too); only this build's old tree group goes.
+				for node in replaced:
+					if is_instance_valid(node) and node.get_parent() != city_ground_detail:
+						node.free()
+				return
 		else:
 			forest_world.build_city_forest(city, exclusions, false)
 		if rebuild_ground:
@@ -771,11 +1161,12 @@ func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, s
 	var details: Dictionary = {}
 	if rebuild_ground or eligible_trees.is_empty():
 		eligible_trees.clear()
+		var yard_ctx := OwnerTrees.yard_context(city, data)  # build 1035: the server's forest-yard rule
 		for tree in data.woods:
 			if tree.village and not city.get("kingdom") is Dictionary:
 				continue
 			var at := array_point(tree.p)
-			if inside_exclusions(at.x, at.z, exclusions) or on_street(Vector2(at.x, at.z), 1.5) or walls.blocks(at.x, at.z):
+			if inside_exclusions(at.x, at.z, exclusions) or on_street(Vector2(at.x, at.z), 1.5) or walls.blocks(at.x, at.z) or OwnerTrees.tree_gone(tree, yard_ctx):
 				continue
 			var detail: int = {"":0, "mid":1, "far":2}.get(tree.lod, 2)
 			eligible_trees.append({"tree": tree, "p": at, "cell": Vector2i(floori(at.x / 4.0), floori(at.z / 4.0)),
@@ -798,6 +1189,10 @@ func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, s
 		if not batches.has(key):
 			batches[key] = {"model":entry.model, "best":entry.detail, "placements":[]}
 		batches[key].placements.append(entry.transform)
+	# build 1035: every tree is one of the owner's three models (src/trees/owner_trees.gd)
+	if OwnerTrees.available():
+		OwnerTrees.batch_city_forest(self, group, eligible_trees, felled, CITY_TREE_CELL_SIZE)
+		batches.clear()
 	for key in batches:
 		var batch: Dictionary = batches[key]
 		var cells := group_placements(batch.placements, CITY_TREE_CELL_SIZE)
@@ -914,10 +1309,15 @@ func build_world_scenery() -> void:
 	var distant_canopies := {}
 	var slice_started := Time.get_ticks_usec()
 	var counted := 0
+	var owner_trees: Array = []  # build 1035: the world map's trees are the owner's three models
+	var owner_on := OwnerTrees.available()
 	for item in data.environment:
 		counted += 1
 		if counted % 256 == 0:
 			slice_started = await setup_slice(slice_started)
+		if owner_on and OwnerTrees.WORLD_TREES.has(item.id):
+			owner_trees.append(item)
+			continue
 		if not batches.has(item.id):
 			batches[item.id] = []
 		batches[item.id].append(model_transform(item.x, item.y, item.z, item.rotation, item.scale))
@@ -927,6 +1327,9 @@ func build_world_scenery() -> void:
 			if not distant_canopies.has(key):
 				distant_canopies[key] = []
 			distant_canopies[key].append(model_transform(item.x, item.y, item.z, 0.0, item.scale * canopy.scale))
+	if not owner_trees.is_empty():
+		OwnerTrees.batch_world_trees(self, scenery, owner_trees, data.environmentModels, WORLD_CAMERA_TILT)
+		slice_started = await setup_slice(slice_started)
 	for key in distant_canopies:
 		var transforms: Array = distant_canopies[key]
 		batch_silhouettes(scenery, data.distantModels[key], group_placements(transforms), transforms.size(),
@@ -970,8 +1373,11 @@ func update_visible_batches() -> void:
 		))
 		offsets.append(plane.d)
 	var overhead_canopies := camera_zoom >= CANOPY_OVERVIEW_ZOOM
-	var city_near_squared := 27.0 * 27.0 if camera_zoom <= 47.0 else 0.0
-	var city_mid_radius := clampf(camera_zoom * 0.52, 31.0, 46.0)
+	# Full-detail city trees around the camera focus: 27 m up to zoom 47 on the phone; a PC draws
+	# them further out and at higher zooms (PcGraphics.detail_reach).
+	var reach := PcGraphics.detail_reach
+	var city_near_squared := pow(27.0 * reach, 2.0) if camera_zoom <= 47.0 * (1.0 + (reach - 1.0) * 0.6) else 0.0
+	var city_mid_radius := clampf(camera_zoom * 0.52, 31.0, 46.0) * reach
 	var city_mid_squared := city_mid_radius * city_mid_radius
 	for batch in render_batches:
 		var node: MultiMeshInstance3D = batch.node
@@ -991,7 +1397,7 @@ func update_visible_batches() -> void:
 			if (layer.detail and (not detail_layer or camera_zoom >= 105.0)) or (layer.resource and not resource_layer):
 				node.hide()
 				continue
-			near_zoom = camera_zoom < (TOWN_DETAIL_ZOOM if town else (90.0 if layer.tree else 80.0))
+			near_zoom = camera_zoom < (TOWN_DETAIL_ZOOM if town else (90.0 if layer.tree else 80.0)) * (1.0 + (reach - 1.0) * 0.3)
 			if not near_zoom and not layer.far:
 				node.hide()
 				continue
@@ -1007,7 +1413,7 @@ func update_visible_batches() -> void:
 		var visible_count := 0
 		var choose_distance: bool = landscape and near_zoom and (town or layer.tree)
 		var compare_detail := landscape and not (silhouette and not town)
-		var world_radius_squared := TOWN_DETAIL_RADIUS * TOWN_DETAIL_RADIUS if town else 2500.0
+		var world_radius_squared := (TOWN_DETAIL_RADIUS * TOWN_DETAIL_RADIUS if town else 2500.0) * reach * reach
 		var far: bool = layer.get("far", false)
 		var best: int = layer.get("tree_best", 0)
 		for i in buffers.size():
@@ -1374,6 +1780,7 @@ func present_city(state: Dictionary, staged := false) -> void:
 	walls.custom_main_gate = not gate_scene.is_empty()
 	walls.main_gate_span = GATE_SCENE_HALF_SPAN * gate_scene_scale(defence_level)
 	walls.plan(hall_spot, hall_level, defence_level, walls_shown(hall_level, defence_level), obstacles, district, sample_city, lairs)
+	River.walls_changed(self)  # build 1035: the town landing stage shows only clear of the wall
 	var gate_signature := ""
 	if walls.visible and walls.custom_main_gate:
 		var out := walls.main_gate_outward
@@ -1406,6 +1813,8 @@ func present_city(state: Dictionary, staged := false) -> void:
 		if grove.id in progress.get("cleared", []):
 			var half := float(grove.size) * 0.5
 			exclusions.append(Rect2(grove.x - half, grove.z - half, grove.size, grove.size))
+	update_building_pads([order, construction.get("order2") if construction is Dictionary else null], occupied, plot_positions)
+	settle_on_pads(wanted_buildings, plot_positions)
 	sync_city_buildings(wanted_buildings)
 	gate_node = null
 	for child in buildings.get_children():
@@ -1419,9 +1828,12 @@ func present_city(state: Dictionary, staged := false) -> void:
 	work_sites = plot_positions
 	if staged:
 		await yield_frame()
-	if geometries.get("town_built", "") != geometries.get("town_signature", "") or not is_instance_valid(city_road_mesh):
-		geometries["town_built"] = geometries.get("town_signature", "")
-		town.build(town_plan, static_height)
+	# The yards and streets follow the plan and the ground under them (the pads: an upgrade or a new
+	# construction site can level it anew without a new plan).
+	var town_key: String = str(geometries.get("town_signature", "")) + "|" + pads_signature
+	if geometries.get("town_built", "") != town_key or not is_instance_valid(city_road_mesh):
+		geometries["town_built"] = town_key
+		town.build(town_plan, static_height, pads_signature)
 		city_road_mesh = town.ground
 		town_rebuilds += 1
 	var ground_key := JSON.stringify([exclusions.map(func(r: Rect2): return [r.position.x, r.position.y, r.size.x, r.size.y]),
@@ -1435,6 +1847,9 @@ func present_city(state: Dictionary, staged := false) -> void:
 		if staged:
 			await yield_frame()
 			await build_forest(city, exclusions, rebuild_ground, true)
+		elif Engine.get_meta("drenovar_pc", false) and forest_world != null and is_instance_valid(trees.get("node")):
+			# PC: rebuilt over the next frames while the current trees and ground cover stay on screen.
+			build_forest(city, exclusions, rebuild_ground, true, true, true)
 		else:
 			build_forest(city, exclusions, rebuild_ground)
 		vegetation_rebuilds += 1
@@ -1620,9 +2035,10 @@ func add_city_detail(parent: Node3D, path: String, p: Vector3) -> void:
 		mesh.material_override = scenery_material
 
 func sync_parade(army: Dictionary, district: Variant) -> void:
-	# The parade site depends on building markers and standing trees as well as the army.
+	# The parade site depends on building markers and standing trees as well as the army, and the
+	# troops stand on the ground (sample_city): a building pad levelled anew moves them with it.
 	var key := JSON.stringify([army, district, geometries.get("vegetation_signature", ""),
-		place_markers.map(func(marker): return [marker.position.x, marker.position.z])])
+		place_markers.map(func(marker): return [marker.position.x, marker.position.z]), pads_signature])
 	if key == geometries.get("parade_signature", ""):
 		return
 	geometries.parade_signature = key
@@ -1686,9 +2102,41 @@ func near_standing_tree(p: Vector2, radius_squared: float) -> bool:
 					return true
 	return false
 
+## The parade's soldiers stand a few dozen pixels tall at the usual city zooms, but each is drawn from a
+## ~11 000-triangle model (×3: depth pre-pass, colour, sun shadow): ~50 soldiers were 750 000 of the
+## frame's 1.18 million primitives at zoom 70 (QA pc8, qa_frame_geometry_pc8.gd). Up to PARADE_FAR_LOD_PX
+## tall on the screen, the models' own coarser mesh LODs (imported with them) draw the same picture:
+## frames compared pixel for pixel at 1080p — zoom 50, 60, 70, 110 — differ in 0 pixels, with 30 %
+## fewer primitives (qa_parade_lod_pc8.gd). Larger on the screen (a closer zoom, a bigger window),
+## the full model as before.
+const PARADE_FAR_LOD_BIAS := 0.1
+const PARADE_FAR_LOD_PX := 30.0
+const PARADE_SOLDIER_SCREEN_M := 1.42   # 1.8 m tall, seen from the city camera's 38° elevation
+var parade_lod_bias := 1.0
+
+func parade_lod_wanted() -> float:
+	if map_name != "city" or not is_instance_valid(camera) or camera.projection != Camera3D.PROJECTION_ORTHOGONAL:
+		return 1.0
+	# The window's own pixels (the 3D is drawn at the window's size; the canvas is the 1366-wide layout).
+	var window_px := float(DisplayServer.window_get_size().y)
+	if window_px <= 0.0 and get_viewport() != null:
+		window_px = get_viewport().get_visible_rect().size.y * get_viewport().get_final_transform().get_scale().y
+	var soldier_px := PARADE_SOLDIER_SCREEN_M * window_px / maxf(1.0, camera.size)
+	return PARADE_FAR_LOD_BIAS if soldier_px <= PARADE_FAR_LOD_PX else 1.0
+
+func apply_parade_lod(actor: Node, bias: float) -> void:
+	for node in actor.find_children("*", "GeometryInstance3D", true, false):
+		(node as GeometryInstance3D).lod_bias = bias
+
 func present_parade() -> void:
 	if parade_slots.is_empty():
 		return
+	var lod := parade_lod_wanted()
+	if lod != parade_lod_bias:
+		parade_lod_bias = lod
+		for child in parade.get_children():
+			if str(child.name).begins_with("rank"):
+				apply_parade_lod(child, lod)
 	var made := 0
 	for i in range(parade_slots.size()):
 		var slot := parade_slots[i]
@@ -1700,6 +2148,8 @@ func present_parade() -> void:
 		elif visible_rank and made < 4 and data.unitModels.has(slot.id):
 			var actor := add_warrior(parade, data.unitModels[slot.id].field, Transform3D(Basis.IDENTITY, slot.position))
 			actor.name = "rank" + str(i)
+			if parade_lod_bias != 1.0:
+				apply_parade_lod(actor, parade_lod_bias)
 			play_animation(actor, "Idle", "", -1.0, fposmod(float(i) * 0.381966, 1.0))
 			made += 1
 
@@ -1747,15 +2197,47 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 		if battles.has(id) or corpse:
 			path = []
 			moving = false
+		# Build 1028 (QA №7 «разворот на месте со скольжением опорных лап»): the turn-about at each end of a
+		# world patrol. Until 1027 the heading flipped by π the moment the creature arrived and the body
+		# was eased round in its Idle stance, the feet sliding about the model's centre. It now stops,
+		# turns round in four steps of its authored 45° turn clip (the body's yaw follows the clip's own
+		# yaw curve, so a standing foot stays where it is), stands a moment and walks back. The rest at
+		# each end lasts as long as that takes at the clip's own tempo (4 s for Velkor as before; longer
+		# for the heavier Kamneklyk and Kornelom); the walk between the ends is unchanged.
+		var turn_clip := &""
+		var turn_time := -1.0
+		var turning := false
+		var on_patrol := false
 		if map_name == "world" and encounter.status == "alive" and path.size() >= 2:
-			var phase := fposmod(server_ms, 16000.0)
-			var fraction := clampf(phase / 4000.0 - 1.0, 0.0, 1.0) if phase < 12000.0 else 4.0 - phase / 4000.0
+			on_patrol = true
 			var a := point(path[0])
 			var b := point(path[1])
-			p = a.lerp(b, fraction)
-			heading = atan2(b.x - a.x, b.z - a.z) + (PI if phase >= 8000.0 else 0.0)
-			moving = (phase >= 4000.0 and phase < 8000.0) or phase >= 12000.0
-			ground_speed = Vector2(b.x - a.x, b.z - a.z).length() / 4.0
+			var step_s := CreatureVisuals.turn_step_s(species) if CreatureVisuals.active(species) else 0.0
+			var rest_ms := maxf(PATROL_LEG_MS, step_s * 4000.0 + 2.0 * PATROL_TURN_PAUSE_MS)
+			var leg_ms := rest_ms + PATROL_LEG_MS
+			var phase := fposmod(server_ms, 2.0 * leg_ms)
+			var at_far := phase >= leg_ms
+			var local := phase - (leg_ms if at_far else 0.0)
+			var walked := clampf((local - rest_ms) / PATROL_LEG_MS, 0.0, 1.0)
+			p = a.lerp(b, 1.0 - walked if at_far else walked)
+			# The way it walks next; it arrived here facing the other way.
+			var onward := atan2(b.x - a.x, b.z - a.z) + (PI if at_far else 0.0)
+			heading = onward
+			moving = local >= rest_ms
+			ground_speed = Vector2(b.x - a.x, b.z - a.z).length() / (PATROL_LEG_MS / 1000.0)
+			if not moving:
+				turning = true
+				if step_s > 0.0:
+					var steps := clampf((local - PATROL_TURN_PAUSE_MS) / (step_s * 1000.0), 0.0, 4.0)
+					if steps < 4.0:
+						var step := mini(3, int(floor(steps)))
+						turn_time = (steps - float(step)) * step_s
+						heading = onward - PI + float(step) * PI * 0.25 + CreatureVisuals.turn_yaw(species, "turn_left", turn_time)
+						if steps > 0.0:
+							turn_clip = &"turn_left"
+				else:
+					# A model without turn clips: an unhurried about-turn over the rest.
+					heading = onward - PI * (1.0 - smoothstep(0.1, 0.9, local / rest_ms))
 		elif encounter.status == "alive" and path.size() > 2:
 			var route: Dictionary = patrol_routes.get(id, {})
 			if route.get("source", []) != path:
@@ -1764,10 +2246,42 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 			var phase := fposmod(maxf(0.0, server_ms - float(encounter.get("spawnedAt", server_ms))), 20000.0)
 			var fraction := (phase - 4000.0) / 16000.0
 			p = along_route(route, fraction)
-			var direction := along_route(route, fraction + 0.02) - p
-			heading = atan2(direction.x, direction.z)
 			moving = phase >= 4000.0
 			ground_speed = float(route.distances[-1]) / 16.0 if not route.distances.is_empty() else 0.0
+			# Build 1030 QA («остановка городского Тенериса»): in the 4 s rest of each loop both look-ahead
+			# points clamped to the route's start, the heading fell to atan2(0, 0) and the body swung 128.9°
+			# in its standing clip, while the eased place glided 0.18 m on into the stop. The place is now a
+			# function of the clock (no easing, like the world patrol), the heading the route's own tangent
+			# (never a zero vector), and at the stop the creature keeps the heading it arrived with and turns
+			# to the next leg in 45° steps of its authored turn clip, yaw frame for frame.
+			on_patrol = true
+			heading = patrol_heading(route, fraction)
+			if not moving:
+				var arrive := patrol_heading(route, 1.0)
+				var depart := patrol_heading(route, 0.0)
+				var diff := angle_difference(arrive, depart)
+				var steps_needed := roundi(absf(diff) / (PI * 0.25))
+				var step_s := CreatureVisuals.turn_step_s(species) if CreatureVisuals.active(species) else 0.0
+				heading = arrive
+				turning = true
+				if steps_needed > 0 and step_s > 0.0:
+					# the steps (and the pause before them) fit the rest; a slow turner steps a little quicker
+					var pace := minf(1.0, (4000.0 - 2.0 * PATROL_TURN_PAUSE_MS) / (steps_needed * step_s * 1000.0))
+					var steps := clampf((phase - PATROL_TURN_PAUSE_MS) * pace / (step_s * 1000.0), 0.0, float(steps_needed))
+					var side := &"turn_left" if diff > 0.0 else &"turn_right"
+					# each step turns diff / steps_needed: the clip's 45° scaled by at most 22.5° / 45°
+					var per_step := diff / float(steps_needed)
+					var step := mini(steps_needed - 1, int(floor(steps)))
+					var t := (steps - float(step)) * step_s
+					heading = arrive + per_step * float(step) + per_step * absf(CreatureVisuals.turn_yaw(species, side, t)) / (PI * 0.25)
+					if steps >= float(steps_needed):
+						heading = depart
+					elif steps > 0.0:
+						turn_clip = side
+						turn_time = t
+				elif absf(diff) > 0.01:
+					# a small kink between the legs (or a model without turn clips): an unhurried turn over the rest
+					heading = arrive + diff * smoothstep(0.15, 0.85, phase / 4000.0)
 		p = ground_point(p)
 		creature_markers.append({"position":p + Vector3.UP * 2.5, "id":id, "kind":"encounter", "item":encounter})
 		# Drawn while its body is inside the camera frustum and nearer than the end
@@ -1788,7 +2302,7 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 		if corpse:
 			fight_positions[id] = p
 			fight_cores[id] = float(plan.get("clear", 0.0))
-		if not close_enough or (map_name == "world" and camera_zoom > 132.0):
+		if not close_enough or (map_name == "world" and camera_zoom > troop_zoom_limit()):
 			continue
 		# World map: a creature is about as tall as the trees there (WORLD_CREATURE_SCALE),
 		# so the crowns around it fade like those beside a marching column; it stays in
@@ -1850,7 +2364,7 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				if not announced_fights.has(army.id):
 					announced_fights[army.id] = true
 					fight_started.emit(str(army.id), p)
-					combat_audio.fight_begins(str(army.id), p)
+					combat_audio.fight_begins(str(army.id), p, species)
 				fight_positions[id] = p
 				fight_cores[id] = float(plan.get("clear", 0.0))
 				if clip != "Roar":
@@ -1976,11 +2490,17 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 					fell = ended # a mark from an earlier fight of this actor
 				v010_time = maxf(0.0, server_ms - fell) / 1000.0
 			p.y -= smoothstep(CORPSE_MS - 2400.0, CORPSE_MS, age) * 2.6 * actor.scale.y
-		actor.rotation.y = lerp_angle(actor.rotation.y, heading + CREATURE_YAW, 1.0 - exp(-turn_rate * delta))
+		if turning and not battles.has(id) and not approaches.has(id) and not corpse:
+			# The patrol's turn-about: the yaw of the turn clip itself, frame for frame.
+			actor.rotation.y = heading + CREATURE_YAW
+		else:
+			actor.rotation.y = lerp_angle(actor.rotation.y, heading + CREATURE_YAW, 1.0 - exp(-turn_rate * delta))
 		if v2:
 			# Smoothed anchor (server position) plus the clip's own controller motion.
 			var anchor: Vector3 = actor.get_meta("anchor", actor.position)
-			anchor = anchor.lerp(p, 1.0 - exp(-5.0 * delta))
+			# (on its patrol the place is already a smooth function of the clock: easing it as well left the
+			# creature gliding ~0.1 m into each stop in its standing clip)
+			anchor = p if on_patrol and not battles.has(id) and not approaches.has(id) and not corpse else anchor.lerp(p, 1.0 - exp(-5.0 * delta))
 			actor.set_meta("anchor", anchor)
 			var yaw := actor.rotation.y - CREATURE_YAW
 			var offset := Vector3(sin(yaw), 0, cos(yaw)) * motion.x + Vector3(-cos(yaw), 0, sin(yaw)) * motion.y
@@ -1988,6 +2508,9 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 		else:
 			actor.position = actor.position.lerp(p, 1.0 - exp(-5.0 * delta))
 		if v010:
+			if v010_clip.is_empty() and turn_clip != &"" and clip == "Idle" and CombatV010.has_clip(actor, turn_clip):
+				v010_clip = turn_clip
+				v010_time = turn_time
 			if v010_clip.is_empty():
 				v010_clip = CombatV010.creature_clip(actor, clip)
 				if clip == "Idle" and battles.has(id):
@@ -1999,13 +2522,17 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 			var tempo := 1.0
 			if v2 and clip == "Walk" and ground_speed > 0.0:
 				# Walk tempo follows the patrol's real ground speed: hooves and paws stay planted.
-				tempo = clampf(ground_speed / maxf(0.05, CreatureVisuals.clip_speed(species, "Walk") * actor.scale.x), 0.35, 2.5)
-			CombatV010.drive(actor, v010_clip, v010_time, tempo)
+				# (1030 QA: the 0.35 floor let a level III Tenerys' paws slide; the clips' planted paws travel
+				# exactly at speed_mps, so the tempo is that ratio within what still reads as walking)
+				tempo = clampf(ground_speed / maxf(0.05, CreatureVisuals.clip_speed(species, "Walk") * actor.scale.x), 0.2, 2.5)
+			CombatV010.drive(actor, v010_clip, v010_time, tempo, 0.0, turn_clip != &"" and v010_clip == turn_clip)
 			if v2:
 				# Runes, veins and seams go out over the death clip and stay out on the corpse.
 				var death_s := float(CreatureVisuals.clip_row(species, "death").get("length_s", 2.0))
 				CreatureVisuals.set_life(actor, 0.0 if clip == "Death" and v010_time >= death_s else (1.0 - clampf(v010_time / death_s, 0.0, 1.0) if clip == "Death" else 1.0))
 			actor.set_meta("clip", clip)
+			# a standing turn step of the patrol (QA tells a stepped turn from a body swinging in Idle)
+			actor.set_meta("turn_step", String(v010_clip) if turn_clip != &"" and v010_clip == turn_clip else "")
 		elif clip_phase >= 0.0 or actor.get_meta("clip", "") != clip:
 			play_animation(actor, clip, "Idle", clip_phase)
 			actor.set_meta("clip", clip)
@@ -2065,6 +2592,9 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 			cue.queue_free()
 
 const REACTION_GAP_MS := 360.0
+## A world patrol: the walk from one end to the other, and the pause before and after the turn-about.
+const PATROL_LEG_MS := 4000.0
+const PATROL_TURN_PAUSE_MS := 300.0
 
 # Damage timeline of one battle from the server events: soldier hits with the
 # creature's remaining hp, and the creature's strikes on formation members.
@@ -2147,7 +2677,7 @@ func present_battle_fx(id: String, p: Vector3, encounter: Dictionary, army: Dict
 			var attacker: Vector3=members.get(strike_shower(route,float(hit[0]),str(hit[5]),int(hit[6])),centre)
 			var direction: Vector3=(attacker-p).normalized()
 			var contact:=p+direction*minf(creature_body(encounter).y,attacker.distance_to(p)*.5)
-			battle_fx.spark(contact,age/180.0,Color("#9a8060") if creature_species(encounter) in ["dragor","kamneklyk"] else Color("#94745a"),(.70 if str(hit[5]) in ["ENG-01","ENG-06"] else .45)*beast_k,fposmod(at*.013,1.0))
+			battle_fx.spark(contact,age/180.0,Color("#9a8060") if creature_species(encounter) == "kamneklyk" else Color("#94745a"),(.70 if str(hit[5]) in ["ENG-01","ENG-06"] else .45)*beast_k,fposmod(at*.013,1.0))
 	# Same target and exact authoritative tick only. Final contact remains separate.
 	var numbers := {}
 	for hit in timeline.hits:
@@ -2363,6 +2893,13 @@ func make_raft(width: float, length: float) -> Node3D:
 	for child in raft.get_children():
 		(child as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	return raft
+
+## Heading (atan2(dx, dz)) of a route at a fraction of its length: the tangent over ±2 % of it, so a
+## corner is anticipated and the ends (where a look-ahead clamps onto itself) still have a direction.
+func patrol_heading(route: Dictionary, fraction: float) -> float:
+	var ahead := clampf(fraction + 0.02, 0.04, 1.0)
+	var d := along_route(route, ahead) - along_route(route, ahead - 0.04)
+	return atan2(d.x, d.z)
 
 func along_route(route: Dictionary, fraction: float) -> Vector3:
 	var points: PackedVector3Array = route.points
@@ -2719,6 +3256,7 @@ func battle_events(army: Dictionary, slots: Array = [], plan: Dictionary = {}, m
 
 func present_armies(state: Dictionary, server_ms: float) -> void:
 	refresh_view_planes()
+	solid_ready = lanes.signature != "" and lanes.signature == lanes.current_key(self) and not lanes.cells.is_empty()
 	battle_fx.begin()
 	if fx_warm_frames > 0:
 		fx_warm_frames -= 1
@@ -2742,6 +3280,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 	var lines := {}
 	army_markers.clear()
 	var creation_budget := 6
+	var urgent_budget := URGENT_CREATIONS
 	# Where soldiers walk outside a fight: the trees there fade (update_march_clearing).
 	var walkers := PackedVector2Array()
 	# A column mustering while its lane is still being planned (march_lanes.gd).
@@ -2763,6 +3302,8 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			cache.merge(route_for(path, true), true)
 			cache.source = path
 			cache.erase("lane")
+			cache.erase("blend_from")
+			cache.server_route = {"points": cache.points, "ferry": cache.get("ferry", PackedByteArray())}
 		if cache.get("bag", {}) != bag or not cache.has("slots") or cache.get("returning", false) != returning:
 			# A recalled march (no battle) turns back where it stands: remember each
 			# soldier's place so it walks to its new place in the homeward column
@@ -2790,6 +3331,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			cache.extent = formation_extent(cache.slots)
 			cache.erase("strike_memo")
 			cache.erase("regroup_ms")
+			cache.erase("muster")
 		if fighting:
 			cache.identity_events = army_battle_events(army)
 		var timeline: Variant = [army.get("events"), army.get("fallen"), army.get("battle"), army.get("presentation"), army_battle_events(army).size()]
@@ -2812,6 +3354,10 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 		if not is_same(cache.get("lane_source"), cache.source):
 			cache.lane_source = cache.source
 			request_lane(cache)
+		elif lane_stale(cache):
+			# Build 1030 QA: the lane is planned again when a solid zone changed (a building placed,
+			# moved or upgraded, the wall or the trees rebuilt) or the column's width did.
+			request_lane(cache)
 		var start := float(army.get("returnStartsAt", server_ms) if returning else army.get("startsAt", server_ms))
 		var end := float(army.get("returnsAt", server_ms) if returning else army.get("arrivesAt", server_ms))
 		var travelling: bool = army.status == "outbound" or returning
@@ -2819,10 +3365,22 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 		# Its march lane, once planned: before the column sets off, or while it is out of
 		# sight (a hunt that has halted keeps the route its battle places were made on).
 		var halted_before: bool = cache.get("engage", {}).get("locked", false) and not returning
-		apply_lane(id, cache, server_ms < start or (not cache.get("in_view", false) and not fighting and not halted_before))
+		# Build 1030 QA («план успевал завершиться, однако ни разу не был применён, пока армия оставалась
+		# видимой»): a column already on its way in sight takes its lane too, by walking from where it is
+		# onto it over LANE_BLEND_M (no jump, no restart of the march; the soldiers' places stay out of
+		# the solid zones while it waits, solid_free).
+		var raft := false
+		for flag in cache.get("ferry", PackedByteArray()):
+			raft = raft or flag == 1
+		var blend_ok: bool = travelling and not fighting and not halted_before and not raft and server_ms >= start
+		apply_lane(id, cache, server_ms < start or (not cache.get("in_view", false) and not fighting and not halted_before),
+			blend_ok, clampf((server_ms - start) / duration, 0.0, 1.0))
 		if server_ms < start and not cache.get("lane_job", {}).get("done", true):
 			mustering = true
 		var fraction := (server_ms - start) / duration if travelling else 1.0
+		if cache.has("blend_from") and (fighting or not travelling or (clampf(fraction, 0.0, 1.0) - float(cache.blend_f0)) \
+				* float(cache.blend_from.distances[-1]) >= LANE_BLEND_M * unit_k):
+			cache.erase("blend_from")
 		var total := maxf(0.001, float(cache.distances[-1]))
 		var travel := clampf(fraction, 0.0, 1.0) * total
 		# Creature hunt: the column halts in front of the creature (never on it) and the
@@ -2879,7 +3437,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			var goal := float(plan.stop) if hunt and not returning else total
 			update_march_line(id, cache, travel, goal)
 			lines[id] = true
-		if map_name == "world" and camera_zoom > 132.0:
+		if map_name == "world" and camera_zoom > troop_zoom_limit():
 			cache.in_view = false
 			continue
 		# Whole formation (and a hunt's battle places), not the anchor point alone.
@@ -2958,7 +3516,20 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 				# A retired unit id (DRENOVAR-V6-ROSTER-5) has no model: the server converts saves on load.
 				if not data.unitModels.has(slot.id):
 					continue
-				if creation_budget <= 0 or not model_ready(str(data.unitModels[slot.id].field)) \
+				if melee:
+					# Build 1028 (QA №5 «урон появляется раньше арбалетчиков»): a fight is never shown
+					# without its soldiers. Opened straight into a battle (the lab's first case in a
+					# fresh process, the game started while an army fights) the model and the combat
+					# library were still loading in the background and the frame budget spread the
+					# rest: the creature lost health to a crowd that was not there for seconds. In a
+					# fight the load is finished now (one short wait instead of an empty field) and
+					# the whole crowd is created at once.
+					if urgent_budget <= 0:
+						continue
+					urgent_budget -= 1
+					model_now(str(data.unitModels[slot.id].field))
+					CombatV010.ready_now("troop", slot.id)
+				elif creation_budget <= 0 or not model_ready(str(data.unitModels[slot.id].field)) \
 						or not CombatV010.ready_for("troop", slot.id):
 					continue
 				unit = add_warrior(actor, data.unitModels[slot.id].field, Transform3D.IDENTITY)
@@ -2971,6 +3542,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			var pack := lerpf(1.0, RAFT_PACK, packing)
 			var side := float(slot.side) * (1.0 + spread * 0.22) * pack
 			var rear := (float(slot.rear) + spread * (4.0 if slot.ranged else 2.5) * unit_k) * pack
+			var open_side := side
 			if cache.has("lane") and not fighting and packing <= 0.0:
 				# The column closes up where its lane passes close to trees, houses, the
 				# wall or the water (march_lanes.gd); each row where it walks.
@@ -2978,9 +3550,69 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			# Each row walks the route itself, `rear` metres behind the anchor.
 			var row: Array = column_point(cache, travel, side, rear, heading, returning and not plan.is_empty())
 			var place: Vector3 = row[0]
+			# Build 1028 (QA №6 «воины перестраиваются перед отправлением, оставаясь в стойке»): the lane is
+			# planned in the background and put in place 0.5-0.8 s after the column appeared, while it
+			# still waits for its start. That turned the first leg and closed the rows up to the lane's
+			# clearance at the muster point (down to 0.15 of the formed width: five soldiers in 1.5 m,
+			# standing in each other, a rider's horse 2.4 m aside) — every figure carried there in its
+			# Idle stance. A waiting soldier now keeps the place and facing it was first given, in the
+			# open formation; from the start it walks from that place into its place in the lane's
+			# column over the first MUSTER_BLEND_M of the march, the closing-up done by its steps.
+			var muster_pace := 1.0
+			if not returning and army.status == "outbound" and packing <= 0.0:
+				var musters: Dictionary = cache.get("muster", {})
+				cache.muster = musters
+				if server_ms < start:
+					# The muster place is kept clear of solids from the start (QA 1032-pc3): the rear rows of a
+					# column leaving a large building stand inside its footprint, and solid_free pushed each
+					# rider out to the nearest edge every frame. From the start the place blended towards the
+					# lane through the footprint and the nearest edge flipped (east, then north): a knight
+					# jumped 3.3 m in one frame (98.7 m/s).
+					if not musters.has(key) or (not bool(musters[key][2]) and solid_ready):
+						var formed: Array = column_point(cache, 0.0, open_side, rear, heading, false)
+						musters[key] = [solid_free(formed[0], float(formed[1]), bool(slot.get("mounted", false))), float(formed[1]), solid_ready]
+					place = musters[key][0]
+					row[1] = musters[key][1]
+				elif musters.has(key):
+					var blend_m := MUSTER_BLEND_M * unit_k
+					# A row whose place in the lane is still inside a footprint (the rear of a column that
+					# leaves a large building) keeps its muster offset and walks straight on until that
+					# place is clear, then closes up: the blend no longer cuts through the building, where
+					# the nearest free edge flipped from one side to the other (QA 1032-pc3: a knight
+					# jumped 1-3 m in one frame).
+					var muster: Array = musters[key]
+					if muster.size() < 4 and solid_ready:
+						muster.append(lane_clear_from(cache, open_side, rear, heading, bool(slot.get("mounted", false))))
+					var hold: float = float(muster[3]) if muster.size() > 3 else 0.0
+					if travel < hold + blend_m:
+						var lane_side := open_side
+						if cache.has("lane"):
+							lane_side *= MarchLanes.squeeze(cache.lane, -rear, float(cache.lane_half), float(cache.lane_body))
+						var formed: Array = column_point(cache, 0.0, lane_side, rear, heading, false)
+						var off: Vector3 = (muster[0] as Vector3) - (formed[0] as Vector3)
+						off.y = 0.0
+						var u := clampf((travel - hold) / blend_m, 0.0, 1.0)
+						place += off * (1.0 - u * u * (3.0 - 2.0 * u))
+						# Its own ground speed while it closes up: the column's, plus the way across.
+						var along := Vector3(sin(float(row[1])), 0.0, cos(float(row[1])))
+						muster_pace = (along - off * (6.0 * u * (1.0 - u) / blend_m)).length()
+					else:
+						musters.erase(key)
+			if cache.has("blend_from") and not fighting:
+				# a lane put in place while the column is in sight: from where each row walked onto it
+				var old_route: Dictionary = cache.blend_from
+				var old_total := maxf(0.001, float(old_route.distances[-1]))
+				var f := clampf(fraction, 0.0, 1.0)
+				var w := clampf((f - float(cache.blend_f0)) * old_total / (LANE_BLEND_M * unit_k), 0.0, 1.0)
+				var was: Array = column_point(old_route, f * old_total, side, rear, heading, false)
+				w = w * w * (3.0 - 2.0 * w)
+				place = (was[0] as Vector3).lerp(place, w)
+				row[1] = lerp_angle(float(was[1]), float(row[1]), w)
 			if spread > 0.0:
 				var angle: float = TAU * i / cache.slots.size()
 				place = place.lerp(p + Vector3(cos(angle), 0.0, sin(angle)) * (7.5 if slot.mounted else 4.8) * unit_k, spread)
+			if packing <= 0.0:
+				place = solid_free(place, float(row[1]), bool(slot.get("mounted", false)))
 			var offset := place - p
 			place = ground_point(place)
 			if packing > 0.0:
@@ -2992,7 +3624,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			var clip := "walk" if walking else "idle"
 			var tempo := 1.0
 			if walking:
-				var gait := gait_for(slot.id, ground_speed, unit_scale, run_tempo_max)
+				var gait := gait_for(slot.id, ground_speed * muster_pace, unit_scale, run_tempo_max)
 				clip = gait[0]
 				tempo = gait[1]
 			# Where this soldier fights the creature, and whether it got there.
@@ -3500,13 +4132,14 @@ func stamp_clearing(c: Vector2, radius: float, px: int) -> void:
 # Plans the march lane of an army's current route in the background (one at a time;
 # a newer route of the same army replaces a waiting one).
 func request_lane(cache: Dictionary) -> void:
-	var job := {"source": cache.source, "done": false}
+	var job := {"source": cache.source, "done": false, "status": "planning"}
 	cache.lane_job = job
 	var half := 0.0
 	for slot in cache.slots:
 		half = maxf(half, absf(float(slot.side)))
 	cache.lane_body = 0.45 * unit_k
 	cache.lane_half = half + float(cache.lane_body)
+	job.half = cache.lane_half
 	lane_queue.append([cache, job])
 	if not lane_busy:
 		run_lanes()
@@ -3521,28 +4154,80 @@ func run_lanes() -> void:
 			continue
 		var corridor := LANE_CORRIDOR * (1.0 if map_name == "city" else 0.75)
 		var started := Time.get_ticks_usec()
-		job.lane = await lanes.plan(self, cache.points, cache.get("ferry", PackedByteArray()), float(cache.lane_half), float(cache.lane_body), corridor)
+		# (planned on the route the server gave, not on an earlier lane of this army)
+		var given: Dictionary = cache.get("server_route", {"points": cache.points, "ferry": cache.get("ferry", PackedByteArray())})
+		job.lane = await lanes.plan(self, given.points, given.ferry, float(cache.lane_half), float(cache.lane_body), corridor)
 		job.usec = Time.get_ticks_usec() - started
+		job.key = lanes.signature
 		job.done = true
+		job.status = "planned" if not job.lane.is_empty() else "kept"
 		if not is_inside_tree():
 			break
 	lane_busy = false
 
+## A finished lane no longer fits: the solid zones changed since it was planned, or the column's width.
+func lane_stale(cache: Dictionary) -> bool:
+	var job: Dictionary = cache.get("lane_job", {})
+	if not job.get("done", false) or lane_busy:
+		return false
+	if job.has("key") and lanes.signature != "" and job.key != lanes.current_key(self):
+		return true
+	var half := 0.0
+	for slot in cache.slots:
+		half = maxf(half, absf(float(slot.side)))
+	return absf(half + 0.45 * unit_k - float(job.get("half", half + 0.45 * unit_k))) > 0.05
+
+## Build 1030 QA: a soldier's body out of every solid zone (trunks, rocks, houses, the wall and the
+## gate's wings) — a rider's horse as three points along its length, so its head and croup stay out of
+## a corner too. Whatever the lane or the server's route does, no figure stands or walks in a solid zone.
+var solid_ready := false
+func solid_free(place: Vector3, heading: float, mounted: bool) -> Vector3:
+	if not solid_ready:
+		return place
+	var r := 0.45 * unit_k
+	var q := Vector2(place.x, place.z)
+	if not mounted:
+		q = lanes.push_out(q, r)
+	else:
+		var along := Vector2(sin(heading), cos(heading)) * 0.8 * unit_k
+		for _pass in 6:
+			var worst := Vector2.ZERO
+			for k in [-1.0, 0.0, 1.0]:
+				var probe: Vector2 = q + along * k
+				var d: Vector2 = lanes.push_out(probe, r) - probe
+				if d.length_squared() > worst.length_squared():
+					worst = d
+			if worst == Vector2.ZERO:
+				break
+			q += worst
+		# the rider himself stands free in any case (between trunks the head or croup may still brush one)
+		q = lanes.push_out(q, r)
+	return Vector3(q.x, place.y, q.y)
+
 # Puts a planned lane in place of the route as drawn so far (`now_ok`: the column is
 # not yet on its way or not in sight, so nothing on screen jumps).
-func apply_lane(id: String, cache: Dictionary, now_ok: bool) -> void:
+func apply_lane(id: String, cache: Dictionary, now_ok: bool, blend_ok := false, fraction := 0.0) -> void:
 	var job: Dictionary = cache.get("lane_job", {})
 	if not job.get("done", false) or job.get("applied", false):
 		return
 	if job.get("source") != cache.source:
 		job.applied = true
+		job.status = "superseded"
 		return
-	if not now_ok:
+	if not now_ok and not blend_ok:
 		return
 	job.applied = true
 	var lane: Dictionary = job.get("lane", {})
 	if lane.is_empty():
+		# planned, but the server's route is kept (a detour too long for the march's time)
+		job.status = "kept"
 		return
+	job.status = "applied"
+	if not now_ok:
+		# walk over from the route as drawn so far (column_point on both, blended in present_armies)
+		cache.blend_from = {"points": cache.points, "distances": cache.distances}
+		cache.blend_f0 = fraction
+		job.status = "applied_in_view"
 	var points: PackedVector3Array = lane.points
 	var distances := PackedFloat32Array()
 	for i in points.size():
@@ -3892,6 +4577,27 @@ func route_heading(cache: Dictionary, travel: float, fallback: float, window := 
 # approach from this same point at the halt (it used the creature's facing
 # instead, so at the start of a charge rear soldiers jumped up to ~6 m).
 const COLUMN_TURN_M := 2.5
+## Metres of march after which a row's place in the lane stands clear of solids (0: from the start).
+## The rear rows of a column leaving a large building have their lane places inside its footprint
+## for the first metres.
+func lane_clear_from(cache: Dictionary, open_side: float, rear: float, heading: float, mounted: bool) -> float:
+	var step := 0.25 * unit_k
+	var limit := MUSTER_BLEND_M * 3.0 * unit_k
+	var t := 0.0
+	while t <= limit:
+		var side := open_side
+		if cache.has("lane"):
+			side *= MarchLanes.squeeze(cache.lane, t - rear, float(cache.lane_half), float(cache.lane_body))
+		var row: Array = column_point(cache, t, side, rear, heading, false)
+		var at: Vector3 = row[0]
+		var free := solid_free(at, float(row[1]), mounted)
+		if Vector2(at.x, at.z).distance_to(Vector2(free.x, free.z)) < 0.02:
+			return t
+		t += step
+	return 0.0
+
+## Metres of march (at unit scale 1) over which a soldier walks from its muster place into the column.
+const MUSTER_BLEND_M := 6.0
 
 func column_point(cache: Dictionary, travel: float, side: float, rear: float, fallback: float, from_start := false) -> Array:
 	var total := maxf(0.001, float(cache.distances[-1]))
@@ -4065,6 +4771,11 @@ func present_training(state: Dictionary, server_ms: float) -> void:
 		if not retained.has(String(actor.name)):
 			actor.queue_free()
 
+## World map: armies and creatures are drawn up to this camera distance (132 on the phone; a PC
+## keeps them in sight further out, PcGraphics.detail_reach).
+static func troop_zoom_limit() -> float:
+	return 132.0 * (1.0 + (PcGraphics.detail_reach - 1.0) * 0.6)
+
 func update_camera(delta: float, snap := false) -> void:
 	if not snap and camera_target == target and camera_zoom == zoom and camera_yaw == world_yaw:
 		if camera_dirty:
@@ -4193,6 +4904,8 @@ func attach_forest_world(gate := Callable()) -> void:
 		forest_attach_state = "failed"
 		return
 	world.commit_ground()
+	# The forest keeps its rebuilt tiles between scenes: level the current building pads into them.
+	apply_pads_to_ground(true)
 	forest_world = world
 	world.visible = true
 	if not forest_last_city.is_empty():
@@ -4214,6 +4927,7 @@ func _setup_forest_world() -> void:
 	forest_world = script.new()
 	add_child(forest_world)
 	await forest_world.setup(self, city_ground_meshes)
+	apply_pads_to_ground(true)
 
 # --- Building placement (construction mode) ------------------------------------
 # A ghost of the chosen building that the player drags across the city with a
@@ -4413,6 +5127,11 @@ func clear_placement() -> void:
 # Unparented helpers are not freed by Node's normal child destruction.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
+		# A street planner still running when this map is freed finishes first: its task holds this
+		# node's ground test (plan_town_later then has nothing to wait for).
+		for task in town_plan_tasks:
+			WorkerThreadPool.wait_for_task_completion(task)
+		town_plan_tasks.clear()
 		for helper in [works, works2, town]:
 			if is_instance_valid(helper) and helper.get_parent() == null:
 				helper.free()

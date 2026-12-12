@@ -1,0 +1,23 @@
+{
+  "note": "Before: the published pc5 (build 1032), measured 2026-12-01 15:53-16:57 UTC (run 46684439671). After: 1033 pc2 on the same runner type, settings and route; the test realm reseeded before each measurement. Video: Movie Maker frames of 1033 pc2.",
+  "routes": [
+    "rendered",
+    "headless"
+  ],
+  "before_done": {
+    "url": "https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1032-pc5/DRENOVAR-Windows-x64.zip",
+    "sha256": "3bd2b6125c24504ea815fb73aa118008cdfe529b21b3bd387bf9e2ae40d091f1"
+  },
+  "after": {
+    "url": "https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1033-pc2/DRENOVAR-Windows-x64.zip",
+    "sha256": "01700c35e580ffcff2a7baa85f12e91116322a363ce6fe44e7ab015b2ea895ac"
+  },
+  "video": {
+    "url": "https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1033-pc2/DRENOVAR-Windows-x64.zip",
+    "sha256": "01700c35e580ffcff2a7baa85f12e91116322a363ce6fe44e7ab015b2ea895ac",
+    "routes": [
+      "video"
+    ],
+    "record": true
+  }
+}

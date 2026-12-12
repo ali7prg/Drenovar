@@ -1,0 +1,81 @@
+extends RefCounted
+## Build 1035 «река широкая и реалистичная, как у Viking Rise» (server patch river-1035-v1).
+## The one entry point landscape.gd calls (short hooks only; the code lives in src/river/):
+##   ground(x, z, land)   the city ground with the new river (raw_city_height)
+##   prepare_data(data)   game.json: resource trees and understory that the wider water took away
+##   carve_ground(stage)  the baked ground tiles follow the new river; the bank band
+##   build(stage)         the water (one mesh, one draw call), bank rocks and reeds, the raft landing stages
+##   walls_changed(stage) the town landing stage shows only clear of the town wall
+
+const RiverShape = preload("res://src/river/river_shape.gd")
+const RiverWater = preload("res://src/river/river_water.gd")
+const RiverGround = preload("res://src/river/river_ground.gd")
+const RiverBanks = preload("res://src/river/river_banks.gd")
+const META_MS := "river_1035_ms"
+const DEMO_LAIR := {"x": 36, "z": -54}
+const DEMO_PATROL := [{"x": 36, "z": -54}, {"x": 39.5, "z": -54}, {"x": 36, "z": -54}]
+
+
+static func ground(x: float, z: float, land: float) -> float:
+	return RiverShape.surface_with_land(x, z, land)
+
+
+## The server keeps only the trees on plantable ground (woodland forestLayout); game.json was made with the
+## v92 river. Takes out the resource trees (woods) and the understory now in the water or on its bank strip,
+## once per data dictionary.
+static func prepare_data(data: Dictionary) -> void:
+	if data.get("river_1035", false):
+		return
+	data["river_1035"] = true
+	if data.get("woods") is Array:
+		data.woods = (data.woods as Array).filter(func(tree): return keeps_tree(tree))
+	if data.get("cityUnderstory") is Array:
+		data.cityUnderstory = (data.cityUnderstory as Array).filter(func(prop): return dry_prop(float(prop.x), float(prop.z)))
+	# the offline demo state (no server): its Tenerys II lair lies in the water now; the server would settle it
+	# at DEMO_LAIR (citySpawns / cityPatrol of river-1035-v1 for the demo city)
+	var demo: Variant = data.get("demo")
+	if demo is Dictionary and demo.get("encounters") is Array:
+		for e: Dictionary in demo.encounters:
+			var home: Dictionary = e.get("home", e.get("position", {}))
+			if String(e.get("map", "city")) == "city" and not home.is_empty() and not RiverShape.plantable(float(home.x), float(home.z)):
+				e.home = DEMO_LAIR.duplicate()
+				e.position = DEMO_LAIR.duplicate()
+				e.patrol = DEMO_PATROL.duplicate(true)
+
+
+## A server resource tree the wide river did not take (the server's plantable at its spot).
+static func keeps_tree(tree: Dictionary) -> bool:
+	var p: Array = tree.p
+	var x := float(p[0])
+	var z := float(p[2])
+	if RiverShape.reach(z) <= 0.0 or x <= RiverShape.center_92(z):
+		return true   # the river is v92 there: game.json already holds only plantable trees
+	return RiverShape.plantable(x, z)
+
+
+## Small scenery (ferns, bushes, rocks) stays off the new water and its bank strip.
+static func dry_prop(x: float, z: float) -> bool:
+	if RiverShape.reach(z) <= 0.0 or x <= RiverShape.center_92(z):
+		return true
+	return RiverShape.distance(x, z) > 2.5
+
+
+static func carve_ground(stage: Node3D) -> void:
+	var stats := RiverGround.carve(stage.city_ground_meshes)
+	stage.set_meta(META_MS, {"ground": stats})
+
+
+## The wall was planned again: the town landing stage shows only while it is clear of it.
+static func walls_changed(stage: Node3D) -> void:
+	RiverBanks.walls_changed(stage)
+
+
+static func build(stage: Node3D) -> void:
+	var started := Time.get_ticks_usec()
+	RiverWater.build(stage)
+	var water_ms := (Time.get_ticks_usec() - started) / 1000.0
+	var banks := RiverBanks.build(stage)
+	var meta: Dictionary = stage.get_meta(META_MS) if stage.has_meta(META_MS) else {}
+	meta["water"] = snappedf(water_ms, 0.1)
+	meta["banks"] = banks
+	stage.set_meta(META_MS, meta)

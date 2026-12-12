@@ -11,7 +11,7 @@ import path from 'node:path';
 const root = process.env.DRENOVAR_SERVER_ROOT;
 if (!root) { console.error('DRENOVAR_SERVER_ROOT is not set'); process.exit(2); }
 const v92 = path.join(root, 'DRENOVAR-Server-v92');
-const {TREE_POOL} = await import(pathToFileURL(path.join(v92, 'dist/city/woodland.js')).href);
+const {TREE_POOL, forestLayout} = await import(pathToFileURL(path.join(v92, 'dist/city/woodland.js')).href);
 const {insideDistrict} = await import(pathToFileURL(path.join(v92, 'dist/city/garrison-layout.js')).href);
 const {yardPlan, lairSight, wallLevel} = await import(pathToFileURL(path.join(v92, 'gameplay37/server/navigation.mjs')).href);
 
@@ -21,7 +21,10 @@ const meadow = new Set(JSON.parse(readFileSync(path.join(here, '../project/data/
 const M = report.rule.M, M2 = report.rule.M2;
 // the client knows the trees of assets/game.json woods (the TREE_POOL trees on plantable ground); the others
 // are never shown and are compared apart
-const woods = new Set(JSON.parse(readFileSync(path.join(here, '../project/assets/game.json'), 'utf8')).woods.map(t => t.id));
+// (build 1035, the wide river: and only those still on plantable ground — the client drops the trees the
+// wider water took, src/river/river.gd prepare_data)
+const plantable = new Set(forestLayout([], true).map(t => t.id));
+const woods = new Set(JSON.parse(readFileSync(path.join(here, '../project/assets/game.json'), 'utf8')).woods.map(t => t.id).filter(id => plantable.has(id)));
 let failures = 0;
 for (const entry of report.rule.dump) {
   const city = entry.city, felled = new Set(city?.progress?.felled ?? []);

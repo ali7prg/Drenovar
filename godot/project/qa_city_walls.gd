@@ -101,7 +101,9 @@ func run() -> void:
 	await capture(game, out, "hall2_gate", walls.main_gate, 46.0)
 	# More buildings, a bigger hall: the yard grows and keeps them all inside.
 	set_hall(game, 4)
-	for entry in [["RES-02", "v1-17"], ["SUP-03", "v1-6"], ["SUP-04", "v1-16"], ["RES-03", "v1-27"], ["ECO-03", "v1-22"]]:
+	# (build 1035: SUP-04 on v1-24, not v1-16: v1-16 lies on the river bank, the server never builds there
+	# (no "dry" tag), and by the wide river the wall keeps to the bank top, not 8 m beyond such a building)
+	for entry in [["RES-02", "v1-17"], ["SUP-03", "v1-6"], ["SUP-04", "v1-24"], ["RES-03", "v1-27"], ["ECO-03", "v1-22"]]:
 		add_building(game, entry[0], entry[1])
 	game.state.city.military.garrison = {"x": -38.0, "z": 44.0, "elevation": stage.sample_city(-38.0, 44.0) + 0.65, "halfWidth": 14, "halfDepth": 11}
 	await present(game)

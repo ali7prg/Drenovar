@@ -649,6 +649,11 @@ func _restyle_river() -> void:
 			if shader != null and shader.resource_path == "res://src/water.gdshader":
 				child.material_override = material
 				child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# build 1035: the wide river keeps its own water (src/river/); it gets the deck shade and the lake
+	var river: Variant = stage.get_node_or_null("River1035")
+	if river is MeshInstance3D:
+		load("res://src/river/river_water.gd").set_forest(river, material.get_shader_parameter("bridge_rect"),
+			material.get_shader_parameter("lake_circle"), material.get_shader_parameter("lake_shape"))
 
 
 # ============================================================================================

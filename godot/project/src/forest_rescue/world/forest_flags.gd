@@ -96,6 +96,7 @@ const GAME_LAYER := [
 const WORLD_LAYER := [
 	"res://src/forest_rescue/world/forest_masks.gd",
 	"res://src/forest_rescue/world/forest_atlas.gd",
+	"res://src/river/river_shape.gd",   # build 1035: the wide river (forest_terrain base_height; landscape.gd too)
 	"res://src/forest_rescue/world/forest_terrain.gd",
 	"res://src/forest_rescue/world/forest_wind.gdshader",
 	"res://src/forest_rescue/world/forest_wind_cutout.gdshader",

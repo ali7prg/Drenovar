@@ -27,6 +27,8 @@ const DISTRICT_CLEARANCE := 4.5
 # building keeps only its own footprint inside the wall, not the full clearance.
 const CREATURE_CLEARANCE := 9.0
 const BUILDING_FOOTPRINT := 8.0
+const RIVER_FOOTPRINT_GAP := 1.5   # build 1035: by the river the wall may stand this close to a footprint
+const RIVER_FOOTPRINT_SQUEEZE := 4.0   # build 1035: …and this far inside it where the building stands at the bank
 # Cleared strip along the wall (no trees, bushes or grass): inside and outside.
 const BAND_INSIDE := 3.6
 const BAND_OUTSIDE := 8.0
@@ -198,13 +200,30 @@ func plan(hall_position: Vector2, level: int, defence_level: int, show_wall: boo
 				sum += radii[posmod(i + k, SAMPLES)]
 			smooth[i] = maxf(sum / 9.0, required[i])
 		radii = smooth
-	# The river: pull the line back to dry ground.
+	# The river: pull the line back to dry ground. Build 1035 (the wide river): the line never crosses
+	# water (it stops at the first wet ground going out from the hall) and by the river it may come in to
+	# the buildings' footprints + 1.5 m instead of their full clearance (the river guards that side). With
+	# the narrow v92 river the line used to jump over it onto the far bank; that bank is water now.
 	for i in SAMPLES:
 		var d := direction(i)
 		var r := radii[i]
-		var floor_r := maxf(required[i], half * 0.6)
+		var floor_r := maxf(minf(required[i], footprint[i] + RIVER_FOOTPRINT_GAP), half * 0.6)
+		var s := floor_r
+		while s < r:
+			if float(heights.call(center.x + d.x * s, center.y + d.y * s)) < -0.25:
+				r = maxf(floor_r, s - 1.0)
+				break
+			s += 1.0
 		while r > floor_r and float(heights.call(center.x + d.x * r, center.y + d.y * r)) < -0.25:
 			r -= 1.0
+		# a building at the very bank (its footprint + 1.5 m is wet already): the wall keeps to the bank top
+		# between it and the water, up to RIVER_FOOTPRINT_SQUEEZE inside the (generous) footprint circle
+		if float(heights.call(center.x + d.x * r, center.y + d.y * r)) < -0.25:
+			var s2 := r
+			while s2 > maxf(footprint[i] - RIVER_FOOTPRINT_SQUEEZE, half * 0.6) and float(heights.call(center.x + d.x * s2, center.y + d.y * s2)) < -0.25:
+				s2 -= 0.5
+			if float(heights.call(center.x + d.x * s2, center.y + d.y * s2)) >= -0.25:
+				r = s2
 		radii[i] = r
 	# Even out the dents at the river bank, never stepping back onto the water.
 	var dry := radii.duplicate()
@@ -218,7 +237,7 @@ func plan(hall_position: Vector2, level: int, defence_level: int, show_wall: boo
 			var sum := 0.0
 			for k in range(-3, 4):
 				sum += radii[posmod(i + k, SAMPLES)]
-			eased[i] = minf(dry[i], maxf(required[i], (low + sum / 7.0) * 0.5))
+			eased[i] = minf(dry[i], maxf(minf(required[i], dry[i]), (low + sum / 7.0) * 0.5))
 		radii = eased
 	keep_creatures_outside(creatures)
 	plan_gates(obstacles, district)

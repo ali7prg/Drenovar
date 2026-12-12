@@ -24,6 +24,7 @@ const BIOME_SHADER = preload("res://src/biome.gdshader")
 const MEADOW_SHADER = preload("res://src/meadow.gdshader")
 const FOREST_SHADER = preload("res://src/forest.gdshader")
 const OwnerTrees = preload("res://src/trees/owner_trees.gd")  # build 1035: the owner's three trees
+const River = preload("res://src/river/river.gd")  # build 1035: the wide river (src/river/)
 const SCENERY_SHADER = preload("res://src/scenery.gdshader")
 const WORLD_ROAD_SHADER = preload("res://src/world_road.gdshader")
 const CityWorks = preload("res://src/city_works.gd")
@@ -220,6 +221,8 @@ var v6_spots := {}
 func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_view: Dictionary) -> void:
 	data = game_data
 	map_name = scene_name
+	if scene_name == "city":
+		River.prepare_data(data)  # build 1035: trees and scenery the wider water took away
 	name = scene_name.capitalize()
 	var is_city := map_name == "city"
 	set_field_scale(FIELD_UNIT_SCALE if is_city else WORLD_UNIT_SCALE, 1.0 if is_city else WORLD_CREATURE_SCALE)
@@ -293,6 +296,8 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 			var bounds: AABB = mesh.transform * mesh.get_aabb()
 			terrain_bounds = bounds if not terrain_bounds.has_volume() else terrain_bounds.merge(bounds)
 		terrain_slice = await setup_slice(terrain_slice)
+	if is_city:
+		River.carve_ground(self)  # build 1035: the baked ground tiles follow the wide river
 	add_child(buildings)
 	add_child(actors)
 	add_child(creatures)
@@ -785,9 +790,7 @@ func raw_city_height(x: float, z: float) -> float:
 	land += 2.0*(1.0-smoothstep(5.5,15,Vector2(x+25,z+7).length()))
 	land += 2.5*(1.0-smoothstep(5.5,15,Vector2(x+7,z+27).length()))
 	land += 1.1*(1.0-smoothstep(5.5,15,Vector2(x-28,z).length()))
-	var center := z+66+8*sin(z*0.068)+3.5*cos(z*0.127+0.3)+9*exp(-pow((z+25)/15,2))
-	var distance := absf(x-center)-4.3-0.65*sin(z*0.093+1.4)
-	var y := lerpf(-2.85+0.15*sin(z*0.15),land,smoothstep(-0.6,5.2,distance))
+	var y: float = River.ground(x, z, land)  # build 1035: the wide river (river-1035-v1, src/river/)
 	for lot in data.lots:
 		var edge := maxf(absf(x-float(lot.x))-float(lot.rx),absf(z-float(lot.z))-float(lot.rz))
 		if edge < 1.4:
@@ -848,12 +851,7 @@ func water_material(color: Color) -> ShaderMaterial:
 	return material
 
 func build_water() -> void:
-	var strips: Array = []
-	for i in range(data.water.size()-1):
-		var a: Array = data.water[i]
-		var b: Array = data.water[i+1]
-		strips.append([array_point(a[0]),array_point(a[1]),array_point(b[0]),array_point(b[1])])
-	path_mesh(strips, water_material(Color("#42777c")), 0.1)
+	River.build(self)  # build 1035: the wide river's water, banks and piers (src/river/)
 
 # Yards and streets for the buildings on their plots (see src/town_plan.gd). Streets
 # depend only on where the buildings stand (each yard is sized for the largest of its
@@ -1782,6 +1780,7 @@ func present_city(state: Dictionary, staged := false) -> void:
 	walls.custom_main_gate = not gate_scene.is_empty()
 	walls.main_gate_span = GATE_SCENE_HALF_SPAN * gate_scene_scale(defence_level)
 	walls.plan(hall_spot, hall_level, defence_level, walls_shown(hall_level, defence_level), obstacles, district, sample_city, lairs)
+	River.walls_changed(self)  # build 1035: the town landing stage shows only clear of the wall
 	var gate_signature := ""
 	if walls.visible and walls.custom_main_gate:
 		var out := walls.main_gate_outward

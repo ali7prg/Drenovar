@@ -27,6 +27,7 @@ const OwnerTrees = preload("res://src/trees/owner_trees.gd")  # build 1035: the 
 const River = preload("res://src/river/river.gd")  # build 1035: the wide river (src/river/)
 const FieldBlock = preload("res://src/field_march/field_block.gd")  # [field-march-1035 hook] a field army's block
 const FieldBeasts = preload("res://src/field_march/field_beasts.gd")  # [field-march-1035 hook] round 5: beasts round field armies
+const FieldSpots = preload("res://src/field_march/field_rules.gd")  # [solids-1035 hook] the 1021 forest's trees where the server has them
 const SCENERY_SHADER = preload("res://src/scenery.gdshader")
 const WORLD_ROAD_SHADER = preload("res://src/world_road.gdshader")
 const CityWorks = preload("res://src/city_works.gd")
@@ -1167,7 +1168,10 @@ func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, s
 		for tree in data.woods:
 			if tree.village and not city.get("kingdom") is Dictionary:
 				continue
-			var at := array_point(tree.p)
+			var drawn: Vector2 = FieldSpots.drawn_at(tree)  # [solids-1035 hook] where the server's solids and the forest layer have it
+			var at := Vector3(drawn.x, sample_city(drawn.x, drawn.y), drawn.y)
+			if walls.blocks(float(tree.p[0]), float(tree.p[2])):
+				continue  # [solids-1035 hook] its own spot on the wall band: not drawn (forest_world.gd, the server)
 			if inside_exclusions(at.x, at.z, exclusions) or on_street(Vector2(at.x, at.z), 1.5) or walls.blocks(at.x, at.z) or OwnerTrees.tree_gone(tree, yard_ctx):
 				continue
 			var detail: int = {"":0, "mid":1, "far":2}.get(tree.lod, 2)
@@ -3621,7 +3625,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			if spread > 0.0:
 				var angle: float = TAU * i / cache.slots.size()
 				place = place.lerp(p + Vector3(cos(angle), 0.0, sin(angle)) * (7.5 if slot.mounted else 4.8) * unit_k, spread)
-			if packing <= 0.0 and not cache.has("field_block"):  # [field-march-1035 hook] a block keeps its spacing (relax)
+			if (packing <= 0.0 or dry_ground(place)) and not cache.has("field_block"):  # [field-march-1035 hook] a block keeps its spacing (relax); [solids-1035 hook] packed for the raft on a bank too
 				place = solid_free(place, float(row[1]), bool(slot.get("mounted", false)))
 			var offset := place - p
 			place = ground_point(place)
@@ -4147,7 +4151,7 @@ func request_lane(cache: Dictionary) -> void:
 	var half := 0.0
 	for slot in cache.slots:
 		half = maxf(half, absf(float(slot.side)))
-	cache.lane_body = 0.45 * unit_k
+	cache.lane_body = MarchLanes.lane_body_for(cache.slots, unit_scale)  # [solids-1035 hook] real body (was 0.45 unit_k)
 	cache.lane_half = half + float(cache.lane_body)
 	job.half = cache.lane_half
 	lane_queue.append([cache, job])
@@ -4185,7 +4189,8 @@ func lane_stale(cache: Dictionary) -> bool:
 	var half := 0.0
 	for slot in cache.slots:
 		half = maxf(half, absf(float(slot.side)))
-	return absf(half + 0.45 * unit_k - float(job.get("half", half + 0.45 * unit_k))) > 0.05
+	var body := MarchLanes.lane_body_for(cache.slots, unit_scale)  # [solids-1035 hook] as request_lane
+	return absf(half + body - float(job.get("half", half + body))) > 0.05
 
 ## Build 1030 QA: a soldier's body out of every solid zone (trunks, rocks, houses, the wall and the
 ## gate's wings) — a rider's horse as three points along its length, so its head and croup stay out of
@@ -4194,24 +4199,7 @@ var solid_ready := false
 func solid_free(place: Vector3, heading: float, mounted: bool) -> Vector3:
 	if not solid_ready:
 		return place
-	var r := 0.45 * unit_k
-	var q := Vector2(place.x, place.z)
-	if not mounted:
-		q = lanes.push_out(q, r)
-	else:
-		var along := Vector2(sin(heading), cos(heading)) * 0.8 * unit_k
-		for _pass in 6:
-			var worst := Vector2.ZERO
-			for k in [-1.0, 0.0, 1.0]:
-				var probe: Vector2 = q + along * k
-				var d: Vector2 = lanes.push_out(probe, r) - probe
-				if d.length_squared() > worst.length_squared():
-					worst = d
-			if worst == Vector2.ZERO:
-				break
-			q += worst
-		# the rider himself stands free in any case (between trunks the head or croup may still brush one)
-		q = lanes.push_out(q, r)
+	var q: Vector2 = lanes.free_body(Vector2(place.x, place.z), heading, mounted, unit_scale)  # [solids-1035 hook] the whole footprint, real sizes (march_lanes.gd)
 	return Vector3(q.x, place.y, q.y)
 
 # Puts a planned lane in place of the route as drawn so far (`now_ok`: the column is

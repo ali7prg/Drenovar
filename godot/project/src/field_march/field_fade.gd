@@ -110,6 +110,15 @@ func apply(rows: Array, server_ms: float) -> void:
 				if body.get_meta(WAS_IN, false):
 					body.set_meta(WAS_IN, false)
 					body.set_meta(OUT_AT, server_ms)
+				elif walking and not body.has_meta(WAS_IN) and not cuts.is_empty():
+					# Build 1035 solids, round 8: a soldier first drawn just past the gate (his model made a few frames
+					# late) fades in from that frame instead of popping in whole.
+					body.set_meta(WAS_IN, false)
+					var past := _project(cache, p, anchor - 60.0, anchor + 28.0)
+					for k in range(0, cuts.size(), 2):
+						if cuts[k + 1] > 0.0 and past - cuts[k] >= 0.0 and past - cuts[k] < 2.0 * ramp:
+							body.set_meta(OUT_AT, server_ms)
+							break
 				if walking:
 					# Near a crossing only (an army walking along the outside of the wall stays solid).
 					var near_line := false

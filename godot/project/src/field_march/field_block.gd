@@ -209,12 +209,16 @@ static func setup(cache: Dictionary, army: Dictionary, scale: float) -> void:
 	var slots: Array = cache.slots
 	var shape := layout(slots, scale)
 	var riders := {}
+	var mounted := PackedByteArray()
+	mounted.resize(slots.size())
 	for i in slots.size():
 		if slots[i].get("mounted", false):
 			riders["%s_%d" % [slots[i].id, int(slots[i].index)]] = true
+		mounted[i] = 1 if slots[i].get("mounted", false) else 0
 		var b: Vector2 = shape.block[i]
 		slots[i].fb = b
 		slots[i].fc = shape.column[i]  # round 5: his place in the narrow block
+		slots[i].fi = i  # build 1035 solids, round 8: his index in the folds (_fold)
 		slots[i].side = b.x
 		slots[i].rear = b.y
 	var old: Dictionary = cache.get("field_block", {})
@@ -224,6 +228,7 @@ static func setup(cache: Dictionary, army: Dictionary, scale: float) -> void:
 			shape[key] = old[key]
 	shape.scale = scale
 	shape.riders = riders
+	shape.mounted = mounted
 	cache.field_block = shape
 
 
@@ -235,7 +240,7 @@ static func row(stage: Node3D, cache: Dictionary, army: Dictionary, slot: Dictio
 	travel = _held(fb, travel, server_ms)
 	# round 5 (R5.2): his place between the whole block and the narrow one, as the lane asks
 	var narrowed := narrow_k(stage, cache, fb, travel, server_ms)
-	var b := place(slot, narrowed)
+	var b := place(slot, narrowed, fb)
 	var local := _local(fb, b.x, b.y)
 	var depth := lerpf(float(fb.depth_b), float(fb.depth_c), narrowed)
 	var place := _point(stage, cache, travel, local.x, local.y, heading, depth)
@@ -273,11 +278,78 @@ static func row(stage: Node3D, cache: Dictionary, army: Dictionary, slot: Dictio
 
 
 ## Round 5 (R5.2): a soldier's place in the block narrowed by k (0 the whole block, 1 the narrow one).
-static func place(slot: Dictionary, k: float) -> Vector2:
+## Build 1035 solids, round 8 (R8.1): part way, between the two folds of the block (_fold) either side of k.
+static func place(slot: Dictionary, k: float, fb: Dictionary = {}) -> Vector2:
 	var b: Vector2 = slot.fb
 	if k <= 0.0 or not slot.has("fc"):
 		return b
+	if k < 1.0 and slot.has("fi") and fb.has("column") and fb.has("mounted"):
+		var x := k * FOLD_STEPS
+		var s := mini(int(x), FOLD_STEPS - 1)
+		var i := int(slot.fi)
+		return _fold(fb, s)[i].lerp(_fold(fb, s + 1)[i], x - s)
 	return b.lerp(slot.fc, k)
+
+
+## Build 1035 solids, round 8 (R8.1): the block's places `s` steps of FOLD_STEPS from the whole block to the
+## narrow one, no two footprints in each other — each made once, when first asked. The places were a straight
+## lerp: a rank of riders folding into two files brought two of them 1.4 m apart nose to tail half way (a horse
+## is 2.6 m long), and relax() pushed the front one up to 2 m off his place on every frame of the fold (field
+## QA R4.1, 2 runs in 6; no solid within 4 m of him). Now each soldier first moves back (or up) to his rank of
+## the narrow block, over the first half, and then across to his file, over the second (widening: out to his
+## file first, then up into his rank): no two meet on the way (every mix of foot, riders and crossbows up to 24,
+## at 1/1600 steps). Any pair that still overlapped would be pushed apart here as relax() does (they all face
+## the block's way: upright rectangles), so relax() has nothing left to do; the soldiers walk fold to fold.
+const FOLD_STEPS := 16
+const FOLD_PASSES := 40
+static func _fold(fb: Dictionary, s: int) -> PackedVector2Array:
+	var folds: Array = fb.get("folds", [])
+	if folds.size() != FOLD_STEPS + 1:
+		folds = []
+		folds.resize(FOLD_STEPS + 1)
+		fb.folds = folds
+	if folds[s] != null:
+		return folds[s]
+	var block: Array = fb.block
+	var column: Array = fb.column
+	var mounted: PackedByteArray = fb.mounted
+	var n := block.size()
+	var u := float(s) / FOLD_STEPS
+	var pos := PackedVector2Array()
+	pos.resize(n)
+	var half := PackedVector2Array()
+	half.resize(n)
+	# back (or up) first, then in: along the way over the first half, across over the second
+	var along := smoothstep(0.0, 0.5, u)
+	var across := smoothstep(0.5, 1.0, u)
+	for i in n:
+		var b: Vector2 = block[i]
+		var c: Vector2 = column[i]
+		pos[i] = Vector2(lerpf(b.x, c.x, across), lerpf(b.y, c.y, along))
+		half[i] = (RIDER_RECT if mounted[i] == 1 else FOOT_RECT) * float(fb.scale)
+	if s > 0 and s < FOLD_STEPS:
+		for _pass in FOLD_PASSES:
+			var any := false
+			for i in n:
+				for j in range(i + 1, n):
+					var d := pos[j] - pos[i]
+					var gx := half[i].x + half[j].x - absf(d.x)
+					if gx <= 0.001:
+						continue
+					var gy := half[i].y + half[j].y - absf(d.y)
+					if gy <= 0.001:
+						continue
+					# the least push, one across the way dearer (relax()'s LATERAL_COST): half each
+					var push := Vector2(1.0 if d.x >= 0.0 else -1.0, 0.0) * (gx * 0.5 + 0.002)
+					if gx * (1.0 + LATERAL_COST) >= gy:
+						push = Vector2(0.0, 1.0 if d.y >= 0.0 else -1.0) * (gy * 0.5 + 0.002)
+					pos[i] -= push
+					pos[j] += push
+					any = true
+			if not any:
+				break
+	folds[s] = pos
+	return pos
 
 
 ## Round 5 (R5.2): how narrow the block walks with its front at `travel` (0..1), once a frame. A tight place of
@@ -296,8 +368,14 @@ static func narrow_k(stage: Node3D, cache: Dictionary, fb: Dictionary, travel: f
 		lane.resize(count)
 		lane.fill(0)
 	var depth := float(fb.depth_c)
-	var lo := maxi(0, int(floor((travel - depth - NARROW_RAMP_M) / NARROW_STEP)))
-	var hi := mini(count - 1, int(ceil((travel + NARROW_RAMP_M) / NARROW_STEP)))
+	# Build 1035 solids, round 7 (R7.4): turned about (mirror: a drag back the way it came) the ranks stand ahead
+	# of the anchor, not behind it — the block covers [travel, travel + depth] and narrows for a tight place there;
+	# it looked behind the anchor only. (Round 8: the rider 2 m off his place met no tree — no solid within 4 m of
+	# him; two riders folding stood in each other, _fold.)
+	var behind := depth if not fb.get("mirror", false) else 0.0
+	var before := 0.0 if not fb.get("mirror", false) else depth
+	var lo := maxi(0, int(floor((travel - behind - NARROW_RAMP_M) / NARROW_STEP)))
+	var hi := mini(count - 1, int(ceil((travel + before + NARROW_RAMP_M) / NARROW_STEP)))
 	var k := 0.0
 	for j in range(lo, hi + 1):
 		if lane[j] == 0:
@@ -306,10 +384,10 @@ static func narrow_k(stage: Node3D, cache: Dictionary, fb: Dictionary, travel: f
 			continue
 		var u := j * NARROW_STEP
 		var away := 0.0
-		if u > travel:
-			away = (u - travel) / maxf(0.001, minf(NARROW_RAMP_M, u))
-		elif u < travel - depth:
-			away = (travel - depth - u) / NARROW_RAMP_M
+		if u > travel + before:
+			away = (u - travel - before) / maxf(0.001, minf(NARROW_RAMP_M, u))
+		elif u < travel - behind:
+			away = (travel - behind - u) / NARROW_RAMP_M
 		k = maxf(k, clampf(1.0 - away, 0.0, 1.0))
 		if k >= 1.0:
 			break

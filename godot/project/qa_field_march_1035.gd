@@ -291,6 +291,15 @@ func sample(id: String, done: Callable, seconds: float, label: String, reduced :
 			stage().target = Vector3(c.x, stage().target.y, c.z)
 		var actor := stage().actors.get_node_or_null(NodePath(id)) as Node3D
 		if actor == null or not actor.visible:
+			# (round 8: the column hidden as a whole the frame its last soldiers reach alpha 0 — at home, at the
+			# gate's field point — ends their fade then; their own zero-alpha frame is never drawn, and the way home
+			# measured nothing, «median -1 ms», when that frame fell on the same tick)
+			if result.seen and not fm.rows.has(id):
+				var gone_at: float = game.server_time()
+				for key: String in last_full:
+					if not result.has("out_" + key):
+						result["out_" + key] = true
+						result.outs.append(gone_at - float(last_full[key]))
 			continue
 		var now: float = game.server_time()
 		var drawn_now := 0
@@ -349,7 +358,8 @@ func sample(id: String, done: Callable, seconds: float, label: String, reduced :
 			"min_soldier_to_wall_m": snappedf(float(result.wall_min), 0.01) if result.wall_min < INF else -1,
 			"route_min_wall_m": snappedf(float(result.hug_min), 0.01) if result.hug_min < INF else -1,
 			"max_alpha_step": snappedf(float(result.alpha_jump), 0.01), "walking_frames": result.slot_frames,
-			"worst_off_slot_m": snappedf(float(result.slot_worst), 0.01), "soldier_frames_off_slot": result.slot_over}
+			"worst_off_slot_m": snappedf(float(result.slot_worst), 0.01), "soldier_frames_off_slot": result.slot_over,
+			"off_slot_note": result.get("slot_note", ""), "off_slot_log": result.get("slot_log", [])}
 		if result.solid_hits > 0 or result.wall_min < WALL_KEEP:
 			print("SAMPLE %s solids: %d soldier-frames (worst %.2f m: %s); nearest to the wall %.2f m (%s)" % [label, result.solid_hits,
 				result.solid_worst, result.get("solid_note", ""), result.wall_min, result.get("wall_note", "")])
@@ -613,6 +623,7 @@ func slot_metrics(id: String, result: Dictionary) -> void:
 	result.slot_frames += 1
 	if float(fb.get("k", 0.0)) > 0.5:
 		result.narrow_frames = int(result.get("narrow_frames", 0)) + 1
+	var wants := {}  # (round 8: each soldier's place, for the note on a neighbour of one off his place)
 	for unit: Node in actor.get_children():
 		if not (unit is Node3D) or not (unit as Node3D).visible or float(unit.get_meta("fm_alpha", 1.0)) <= 0.0:
 			continue
@@ -621,9 +632,12 @@ func slot_metrics(id: String, result: Dictionary) -> void:
 			continue
 		# round 5 (R5.2): his place in the block as narrowed this frame
 		var k := float(fb.get("k", 0.0))
-		var b: Vector2 = FieldBlock.place(slot, k)
+		var b: Vector2 = FieldBlock.place(slot, k, fb)
 		var local: Vector2 = FieldBlock._local(fb, b.x, b.y)
 		var want: Array = FieldBlock._point(stage(), cache, travel, local.x, local.y, float(fb.get("now_heading", 0.0)), lerpf(float(fb.depth_b), float(fb.depth_c), k))
+		wants[unit] = want[0]
+	for unit: Node in wants:
+		var want: Array = [wants[unit]]
 		var at := (unit as Node3D).global_position
 		var off := Vector2(at.x - want[0].x, at.z - want[0].z).length()
 		if off > float(result.slot_worst):
@@ -631,6 +645,63 @@ func slot_metrics(id: String, result: Dictionary) -> void:
 			result.slot_note = "%s %.2f m off at (%.1f, %.1f), status %s" % [unit.name, off, at.x, at.z, status]
 		if off > SLOT_KEEP:
 			result.slot_over += 1
+			# (build 1035 solids, round 7: what the block was doing when a soldier stood off his place)
+			var log: Array = result.get("slot_log", [])
+			if log.size() == 0:
+				log.append("solid: " + solid_note(Vector2(at.x, at.z)))
+			if log.size() < 12:
+				log.append("%s %.2f m t=%.0f ms travel %.1f k %.2f fb.ms %.0f keys %s" % [unit.name, off, ms - t0, travel, float(fb.get("k", 0.0)),
+					float(fb.get("ms", -1.0)) - t0, ",".join(PackedStringArray(fb.keys().filter(func(k): return k in ["turn", "about", "mirror", "s0", "lane", "k_ms"])))])
+				# round 8 (R8.1): at, place, the route's end, and the nearest neighbour (where he is, his place)
+				var near: Node3D = null
+				for other: Node in wants:
+					if other != unit and (near == null or (other as Node3D).global_position.distance_to(at) < near.global_position.distance_to(at)):
+						near = other as Node3D
+				var end: Vector3 = cache.points[cache.points.size() - 1]
+				var line := "   at (%.2f, %.2f) place (%.2f, %.2f) end (%.2f, %.2f) total %.1f" % [at.x, at.z, want[0].x, want[0].z, end.x, end.z, total]
+				if near != null:
+					var nw: Vector3 = wants[near]
+					line += " near %s at (%.2f, %.2f) place (%.2f, %.2f): apart %.2f, places apart %.2f" % [near.name, near.global_position.x, near.global_position.z,
+						nw.x, nw.z, Vector2(near.global_position.x - at.x, near.global_position.z - at.z).length(), Vector2(nw.x - want[0].x, nw.z - want[0].z).length()]
+				# who stands within 3 m of his place (any child of the column, shown or not)
+				for other: Node in actor.get_children():
+					if other == unit or not (other is Node3D):
+						continue
+					var og := (other as Node3D).global_position
+					if Vector2(og.x - want[0].x, og.z - want[0].z).length() < 3.0:
+						var op: Variant = wants.get(other)
+						line += " | %s at (%.2f, %.2f) vis %s a %.2f place %s fwd (%.2f, %.2f)" % [other.name, og.x, og.z, (other as Node3D).visible, float(other.get_meta("fm_alpha", 1.0)),
+							"(%.2f, %.2f)" % [op.x, op.z] if op != null else "-", (other as Node3D).basis.z.x, (other as Node3D).basis.z.z]
+				line += " | own fwd (%.2f, %.2f)" % [(unit as Node3D).basis.z.x, (unit as Node3D).basis.z.z]
+				log.append(line)
+				result.slot_log = log
+
+
+## Round 8 (R8.1): the solid nearest a soldier off his place, and the tree it is (its id, its layout spot, the
+## forest layer's spot for it and where it is drawn).
+func solid_note(q: Vector2) -> String:
+	var solids = FieldBlock.solids
+	if solids == null:
+		return "no table"
+	var what: String = load("res://qa_solids_1035.gd").nearest_solid(solids, q)
+	var world = stage().get("forest_world")
+	if world == null:
+		return what
+	var remap: Dictionary = load("res://src/field_march/field_rules.gd").forest_data().get("remap", {})
+	var best := ""
+	var best_d := 2.5
+	for id in world.visual_pos:
+		var v: Vector2 = world.visual_pos[id]
+		if v.distance_to(q) < best_d:
+			best_d = v.distance_to(q)
+			var r: Variant = remap.get(id)
+			var original := Vector2.INF
+			for tree in game.data.woods:
+				if tree.id == id:
+					original = Vector2(float(tree.p[0]), float(tree.p[2]))
+					break
+			best = "tree %s drawn (%.2f, %.2f) layout spot (%.2f, %.2f) forest spot %s" % [id, v.x, v.y, original.x, original.y, str(r)]
+	return "%s; nearest drawn tree: %s" % [what, best]
 
 
 ## R3.4: no soldier pops in or out: the largest change of a soldier's alpha from one frame to the next.

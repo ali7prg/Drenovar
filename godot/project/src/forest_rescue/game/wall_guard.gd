@@ -58,6 +58,19 @@ const EXIT_FADE := 2.5
 const GATE_SCENE_HALF_SPAN := 5.9
 
 var game: Node
+
+## Build 1035, solids (task #12, the owner 2026-12-13: «войско сквозь стены, сквозь камни… не проходили… и деревьям,
+## и камням»): the forest's solids as the city's marches meet them (march_lanes.gd: the forest layer's trees, rocks
+## and fallen trunks, the town's trees and building lots; the sites' landmarks left out, the squad walks onto its
+## site), made in slices whenever the city changes; keep_out() moves each actor's body out of them too: a person's
+## disc, the mare's three along her heading. Presentation only, like the rest of this guard.
+const MarchLanes = preload("res://src/march_lanes.gd")
+const FOREST_PERSON := 0.4
+const FOREST_MARE := 0.6
+const FOREST_MARE_HALF := 1.1
+var forest = null
+var forest_ready := false
+var forest_busy := false
 var walls: Object
 var active := false
 var signature := ""
@@ -93,6 +106,7 @@ func setup(owner_game: Node) -> void:
 func refresh(stage: Object = null) -> bool:
 	if stage == null and game != null:
 		stage = game.get("stage")
+	forest_refresh(stage)
 	var plan: Object = stage.get("walls") if stage != null and is_instance_valid(stage) else null
 	# (src/city_walls.gd is the stage's own: reached through the plan, not preloaded into the forest layers)
 	if plan == null or not bool(plan.visible) or (plan.radii as PackedFloat32Array).size() != int(plan.get_script().SAMPLES):
@@ -383,6 +397,7 @@ static func as_point(value: Variant) -> Vector3:
 ## An actor's centre kept a body radius outside the masonry (moved straight out from the yard centre).
 ## allow_gate: inside a gate opening (and the yard behind it) is allowed — the people going home.
 func keep_out(p: Vector3, mare := false, allow_gate := false) -> Vector3:
+	p = forest_out(p, mare)
 	if not active:
 		return p
 	var table := mare_r if mare else person_r
@@ -747,3 +762,48 @@ static func fade(meshes: Array, amount: float) -> void:
 	for mesh in meshes:
 		if is_instance_valid(mesh):
 			(mesh as GeometryInstance3D).transparency = clampf(amount, 0.0, 1.0)
+
+
+# ------------------------------------------------------------------ the forest's solids (build 1035, task #12)
+## The table follows the city (its key: the trees felled or rebuilt, the buildings, the wall); planned in the
+## background in the lanes' slices, used once it describes the city as it is.
+func forest_refresh(stage: Object) -> void:
+	if forest_busy or stage == null or not is_instance_valid(stage) or String(stage.get("map_name")) != "city":
+		return
+	if forest == null:
+		forest = MarchLanes.new()
+		forest.with_marks = false
+	if forest_ready and forest.signature == forest.current_key(stage):
+		return
+	forest_ready = false
+	forest_busy = true
+	await forest.prepare(stage)
+	forest_busy = false
+	forest_ready = forest.signature != "" and is_instance_valid(stage) and forest.signature == forest.current_key(stage)
+
+
+## p with the actor's body moved out of the forest's solids (the mare's three discs along `heading`, else as the
+## director last turned her).
+func forest_out(p: Vector3, mare: bool, heading := NAN) -> Vector3:
+	if not forest_ready:
+		return p
+	var q := Vector2(p.x, p.z)
+	if not mare:
+		q = forest.push_out(q, FOREST_PERSON)
+		return Vector3(q.x, p.y, q.y)
+	var yaw := 0.0 if is_nan(heading) else heading
+	var director: Variant = game.get("actors") if game != null and is_nan(heading) else null
+	if director != null and director.get("motion") is Dictionary:
+		yaw = float(director.motion.get("horse", {}).get("yaw", 0.0))
+	var along := Vector2(sin(yaw), cos(yaw)) * FOREST_MARE_HALF
+	for _pass in 6:
+		var worst := Vector2.ZERO
+		for k in [-1.0, 0.0, 1.0]:
+			var c: Vector2 = q + along * k
+			var push: Vector2 = forest.push_out(c, FOREST_MARE) - c
+			if push.length_squared() > worst.length_squared():
+				worst = push
+		if worst.length_squared() < 0.000001:
+			break
+		q += worst
+	return Vector3(q.x, p.y, q.y)

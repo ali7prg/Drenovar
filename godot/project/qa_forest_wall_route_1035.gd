@@ -20,6 +20,9 @@ extends SceneTree
 ##   xvfb-run -a -s "-screen 0 1920x1080x24" godot --path godot/project --rendering-driver opengl3 \
 ##     --fixed-fps 30 -s qa_forest_wall_route_1035.gd -- --out=/abs/dir [--only=approach,overview]
 ## Run with DRENOVAR_LANGUAGE=ru or en: no caption is compared.
+## Build 1035, solids (task #12): with -- --solids every sampled pose is also measured against the forest's solids
+## (march_lanes.gd's city table: the forest layer's trees, rocks, fallen trunks and landmarks, the town's trees and
+## building lots), a pose already inside the wall left to A.
 
 const FIXTURES := "res://data/forest_rescue/game/fixtures/"
 const CityWalls = preload("res://src/city_walls.gd")
@@ -67,6 +70,11 @@ var last_cause := ""
 var totals := {"samples": 0, "hits": 0}
 var early_stop := 0.0
 var lines: Array[String] = []
+var solids_mode := false
+var forest_table = null
+var forest_report := {}
+var forest_totals := {"samples": 0, "hits": 0}
+var last_forest := 0.0
 
 
 func _initialize() -> void:
@@ -79,6 +87,8 @@ func _initialize() -> void:
 			quick = true
 		elif arg.begins_with("--plans="):
 			plans = arg.trim_prefix("--plans=")
+		elif arg == "--solids":
+			solids_mode = true
 	call_deferred("run")
 
 
@@ -346,7 +356,8 @@ func in_gate_opening(q: Vector2, radius: float) -> bool:
 
 
 ## Worst depth of a pose: a person's disc, or the mare's three discs along her heading.
-func pose_depth(p: Vector3, yaw: float, who: String, allow_gate := false) -> float:
+func pose_depth(p: Vector3, yaw: float, who: String, allow_gate := false, guarded := false) -> float:
+	last_forest = forest_depth(p if guarded else forest_guarded(p, yaw, who), yaw, who)
 	if who == "horse":
 		var fwd := Vector3(sin(yaw), 0, cos(yaw)) * MARE_HALF
 		return maxf(wall_depth(p, MARE), maxf(wall_depth(p + fwd, MARE), wall_depth(p - fwd, MARE)))
@@ -356,7 +367,60 @@ func pose_depth(p: Vector3, yaw: float, who: String, allow_gate := false) -> flo
 # ------------------------------------------------------------------ A. sampled walks
 var report: Dictionary = {}
 
+## The pose as the director places it (place() → wall_guard.keep_out: the forest's solids, build 1035 task #12).
+func forest_guarded(p: Vector3, yaw: float, who: String) -> Vector3:
+	var guard: Variant = actors.get("wall_guard") if forest_table != null else null
+	if guard == null or not guard.has_method("forest_out"):
+		return p
+	return guard.forest_out(p, who == "horse", yaw)
+
+
+## How deep a pose stands in the forest's solids (--solids): a person's disc, the mare's three.
+func forest_depth(p: Vector3, yaw: float, who: String) -> float:
+	if forest_table == null:
+		return 0.0
+	var discs: Array = [[Vector2(p.x, p.z), PERSON]]
+	if who == "horse":
+		var fwd := Vector2(sin(yaw), cos(yaw)) * MARE_HALF
+		discs = [[Vector2(p.x, p.z), MARE], [Vector2(p.x, p.z) + fwd, MARE], [Vector2(p.x, p.z) - fwd, MARE]]
+	var worst := 0.0
+	for d: Array in discs:
+		worst = maxf(worst, float(d[1]) - forest_table.clearance(d[0], float(d[1]) + 0.05))
+	return worst
+
+
+## The guard's own table (wall_guard.gd forest_refresh) built for this city before the poses are measured.
+func guard_ready() -> void:
+	var guard: Variant = actors.get("wall_guard")
+	if guard == null or not guard.has_method("forest_refresh"):
+		return
+	for attempt in 600:
+		guard.forest_refresh(game.stage)
+		if guard.forest_ready:
+			return
+		await frames(1)
+
+
+func tally_forest(label: String, who: String, wall: float, p: Vector3) -> void:
+	if forest_table == null or wall > 0.02:
+		return
+	var key := label + "|" + who
+	if not forest_report.has(key):
+		forest_report[key] = {"samples": 0, "hits": 0, "worst": 0.0, "at": Vector3.ZERO}
+	var entry: Dictionary = forest_report[key]
+	entry.samples += 1
+	forest_totals.samples += 1
+	if last_forest > 0.02:
+		entry.hits += 1
+		forest_totals.hits += 1
+		if last_forest > float(entry.worst):
+			entry.worst = last_forest
+			entry.at = p
+
+
 func tally(label: String, who: String, depth: float, p: Vector3) -> void:
+	if who != "route_dots":
+		tally_forest(label, who, depth, p)
 	var key := label + "|" + who
 	if not report.has(key):
 		report[key] = {"samples": 0, "hits": 0, "worst": 0.0, "at": Vector3.ZERO}
@@ -492,6 +556,21 @@ func flush(config: String) -> void:
 	note("CONFIG %s: %d samples, %d inside the wall" % [config, samples, bad])
 	check(bad == 0, "%s: %d sampled poses inside the wall / masonry" % [config, bad])
 	report.clear()
+	if forest_table != null:
+		var fkeys := forest_report.keys()
+		fkeys.sort()
+		var fbad := 0
+		var fsamples := 0
+		for key in fkeys:
+			var e: Dictionary = forest_report[key]
+			fsamples += int(e.samples)
+			if int(e.hits) > 0:
+				fbad += int(e.hits)
+				note("  FOREST HIT %s: %d / %d samples in a tree / rock, worst %.2f m at (%.1f, %.1f) — %s" % [key, e.hits, e.samples, e.worst, e.at.x, e.at.z,
+					load("res://qa_solids_1035.gd").nearest_solid(forest_table, Vector2(e.at.x, e.at.z))])
+		note("FOREST %s: %d samples, %d in a tree, rock or building" % [config, fsamples, fbad])
+		check(fbad == 0, "%s: %d sampled poses in the forest's solids" % [config, fbad])
+		forest_report.clear()
 
 
 func run_config(hall: int, layout: String, district: String, sites: Array) -> void:
@@ -500,6 +579,13 @@ func run_config(hall: int, layout: String, district: String, sites: Array) -> vo
 	var config := "hall%d_%s_%s" % [hall, layout, district]
 	var started := Time.get_ticks_msec()
 	var worst_ratio := 0.0
+	if solids_mode:
+		await apply(adventure_state(city, "escort", sites[0], 1.0))
+		forest_table = load("res://src/field_march/field_solids.gd").new()
+		forest_table.with_marks = false  # the sites' landmarks are the squad's destinations
+		load("res://src/march_lanes.gd").slice_override = 200000
+		await forest_table.prepare(game.stage)
+		await guard_ready()
 	for site_id in sites:
 		await apply(adventure_state(city, "escort", site_id, 1.0))
 		var result := sample_walk("escort_" + site_id.trim_prefix("lf_site_"), true)
@@ -591,6 +677,9 @@ func rig_ids() -> Array:
 
 
 func live_check(label: String, seconds: float, people_may_enter := false) -> Dictionary:
+	var forest_hits := 0
+	var forest_worst := 0.0
+	var forest_at := ""
 	var hits := 0
 	var samples := 0
 	var worst := 0.0
@@ -619,8 +708,13 @@ func live_check(label: String, seconds: float, people_may_enter := false) -> Dic
 				continue
 			var p: Vector3 = state.position
 			var who := "horse" if id == "horse" else ("people" if id.begins_with("lf_captive_") else "squad")
-			var depth := pose_depth(p, float(state.get("yaw", 0.0)), who, people_may_enter and who == "people")
+			var depth := pose_depth(p, float(state.get("yaw", 0.0)), who, people_may_enter and who == "people", true)
 			samples += 1
+			if forest_table != null and depth <= 0.02 and last_forest > 0.02:
+				forest_hits += 1
+				if last_forest > forest_worst:
+					forest_worst = last_forest
+					forest_at = "%s at (%.1f, %.1f): %s" % [id, p.x, p.z, load("res://qa_solids_1035.gd").nearest_solid(forest_table, Vector2(p.x, p.z))]
 			if last.has(id):
 				var step := Vector2(p.x - last[id].x, p.z - last[id].z).length()
 				if step > max_step:
@@ -635,6 +729,9 @@ func live_check(label: String, seconds: float, people_may_enter := false) -> Dic
 	note("LIVE %s: %d rig-frames, %d inside the wall%s, max step %.2f m/frame (%s)" % [label, samples, hits,
 		(" (worst %.2f m: %s)" % [worst, worst_at]) if hits > 0 else "", max_step, step_at])
 	check(hits == 0, "%s: %d rig-frames inside the wall (worst %.2f m %s)" % [label, hits, worst, worst_at])
+	if forest_table != null:
+		note("LIVE_FOREST %s: %d rig-frames in a tree, rock or building%s" % [label, forest_hits, (" (worst %.2f m: %s)" % [forest_worst, forest_at]) if forest_hits > 0 else ""])
+		check(forest_hits == 0, "%s: %d rig-frames in the forest's solids" % [label, forest_hits])
 	return {"hits": hits, "samples": samples}
 
 
@@ -658,6 +755,11 @@ func run_live(hall: int, layout: String, district: String) -> void:
 	var st := adventure_state(city, "escort", "lf_site_06", 1.0)
 	var arrive := float(st.adventure.squad.move.arriveAt)
 	await apply(st)
+	if solids_mode:
+		forest_table = load("res://src/field_march/field_solids.gd").new()
+		forest_table.with_marks = false
+		await forest_table.prepare(game.stage)
+		await guard_ready()
 	clock = arrive - 45000.0
 	forest.client.manual_clock_ms = clock
 	await preload_rigs()
@@ -984,6 +1086,11 @@ func run() -> void:
 	await run_live(5, "all", "south")
 	if not quick:
 		await run_live(3, "fixture", "none")
+	if solids_mode and not quick:
+		# build 1035 solids, round 7 (R7.3): the live frames at every hall
+		await run_live(4, "all", "west")
+		await run_live(2, "all", "south")
+		await run_live(1, "fixture", "none")
 	finish()
 
 

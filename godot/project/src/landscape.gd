@@ -25,6 +25,8 @@ const MEADOW_SHADER = preload("res://src/meadow.gdshader")
 const FOREST_SHADER = preload("res://src/forest.gdshader")
 const OwnerTrees = preload("res://src/trees/owner_trees.gd")  # build 1035: the owner's three trees
 const River = preload("res://src/river/river.gd")  # build 1035: the wide river (src/river/)
+const FieldBlock = preload("res://src/field_march/field_block.gd")  # [field-march-1035 hook] a field army's block
+const FieldBeasts = preload("res://src/field_march/field_beasts.gd")  # [field-march-1035 hook] round 5: beasts round field armies
 const SCENERY_SHADER = preload("res://src/scenery.gdshader")
 const WORLD_ROAD_SHADER = preload("res://src/world_road.gdshader")
 const CityWorks = preload("res://src/city_works.gd")
@@ -2284,6 +2286,8 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				elif absf(diff) > 0.01:
 					# a small kink between the legs (or a model without turn clips): an unhurried turn over the rest
 					heading = arrive + diff * smoothstep(0.15, 0.85, phase / 4000.0)
+		if map_name == "city" and encounter.status == "alive" and not battles.has(id) and not approaches.has(id) and not corpse:  # [field-march-1035 hook] round 5: a new lair walked to, field armies kept off
+			var held: Array = FieldBeasts.place(self, encounter, p, heading, moving, server_ms); p = held[0]; heading = held[1]; moving = held[2]
 		p = ground_point(p)
 		creature_markers.append({"position":p + Vector3.UP * 2.5, "id":id, "kind":"encounter", "item":encounter})
 		# Drawn while its body is inside the camera frustum and nearer than the end
@@ -3330,6 +3334,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			for slot in cache.slots:
 				slot.side = float(slot.side) * unit_k
 				slot.rear = float(slot.rear) * unit_k
+			FieldBlock.setup(cache, army, unit_scale)  # [field-march-1035 hook] a field army walks as a block
 			cache.extent = formation_extent(cache.slots)
 			cache.erase("strike_memo")
 			cache.erase("regroup_ms")
@@ -3353,7 +3358,9 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 		army_routes[id] = cache
 		if cache.slots.is_empty():
 			continue
-		if not is_same(cache.get("lane_source"), cache.source):
+		if cache.has("field_block"):  # [field-march-1035 hook] a field block walks the server's route as drawn
+			pass
+		elif not is_same(cache.get("lane_source"), cache.source):
 			cache.lane_source = cache.source
 			request_lane(cache)
 		elif lane_stale(cache):
@@ -3550,7 +3557,8 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 				# wall or the water (march_lanes.gd); each row where it walks.
 				side *= MarchLanes.squeeze(cache.lane, travel - rear, float(cache.lane_half), float(cache.lane_body))
 			# Each row walks the route itself, `rear` metres behind the anchor.
-			var row: Array = column_point(cache, travel, side, rear, heading, returning and not plan.is_empty())
+			var row: Array = FieldBlock.row(self, cache, army, slot, travel, heading, server_ms) if cache.has("field_block") \
+				else column_point(cache, travel, side, rear, heading, returning and not plan.is_empty())  # [field-march-1035 hook]
 			var place: Vector3 = row[0]
 			# Build 1028 (QA №6 «воины перестраиваются перед отправлением, оставаясь в стойке»): the lane is
 			# planned in the background and put in place 0.5-0.8 s after the column appeared, while it
@@ -3561,7 +3569,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			# open formation; from the start it walks from that place into its place in the lane's
 			# column over the first MUSTER_BLEND_M of the march, the closing-up done by its steps.
 			var muster_pace := 1.0
-			if not returning and army.status == "outbound" and packing <= 0.0:
+			if not returning and army.status == "outbound" and packing <= 0.0 and not cache.has("field_block"):  # [field-march-1035 hook]
 				var musters: Dictionary = cache.get("muster", {})
 				cache.muster = musters
 				if server_ms < start:
@@ -3613,7 +3621,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			if spread > 0.0:
 				var angle: float = TAU * i / cache.slots.size()
 				place = place.lerp(p + Vector3(cos(angle), 0.0, sin(angle)) * (7.5 if slot.mounted else 4.8) * unit_k, spread)
-			if packing <= 0.0:
+			if packing <= 0.0 and not cache.has("field_block"):  # [field-march-1035 hook] a block keeps its spacing (relax)
 				place = solid_free(place, float(row[1]), bool(slot.get("mounted", false)))
 			var offset := place - p
 			place = ground_point(place)
@@ -3708,7 +3716,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 						clip = "idle"
 						tempo = 1.0
 						facing = atan2(beast.x - place.x, beast.z - place.z)
-			if returning and cache.has("turn_from") and cache.turn_from.has(node_name):
+			if returning and cache.has("turn_from") and cache.turn_from.has(node_name) and not cache.has("field_block"):  # [field-march-1035 hook] a block turns as one
 				var from: Vector3 = cache.turn_from[node_name]
 				var turn_ms: Dictionary = cache.get("turn_ms", {})
 				cache.turn_ms = turn_ms

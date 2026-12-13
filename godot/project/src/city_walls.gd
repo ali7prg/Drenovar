@@ -731,10 +731,27 @@ func crosses_only_at_gates(points: PackedVector3Array) -> bool:
 		for s in range(1, steps + 1):
 			var at := p.lerp(q, float(s) / steps)
 			var now := inside(at.x, at.y)
-			if now != was and not is_gate_segment(int(round(sample_index(at.x, at.y))) % SAMPLES):
+			if now != was and not (at_gate(at.x, at.y) if server_gate_rule else is_gate_segment(int(round(sample_index(at.x, at.y))) % SAMPLES)):
 				return false
 			was = now
 	return true
+
+## Build 1035 (field march): inside a gate opening the way the server sees a route's crossing (navigation.mjs
+## atGate: within the gate's half width + 0.5 sample of its centre, the radii it was sent rounded to 0.1 m).
+## The segment test above is half a sample narrower on one side: a server route through a side gate was
+## redrawn through the main gate, and the army was drawn tens of metres from where the server had it. Used
+## while the server lays city routes through the wall plan the client sends (server_gate_rule, set by the
+## field-march layer when the server says it has field marches); an older server keeps the test above.
+var server_gate_rule := false
+const GATE_SLACK := 0.1
+func at_gate(x: float, z: float) -> bool:
+	var f := sample_index(x, z)
+	for k in gates.size():
+		var d := absf(f - float(gates[k]))
+		d = minf(d, SAMPLES - d)
+		if d <= gate_half(k) + 0.5 + GATE_SLACK:
+			return true
+	return false
 
 # Whether the straight way between two points outside the yard stays outside and
 # on dry ground.

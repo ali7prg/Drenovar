@@ -819,8 +819,15 @@ func _tree_removed(tree: Dictionary, ctx: Dictionary) -> bool:
 	if OwnerTrees.thin_inner_meadows and YardRule.is_meadow(id):
 		return true
 	if OwnerTrees.hide_resource_inside_wall:
-		return YardRule.in_yard(ctx.city, ctx.plan, int(ctx.level), Vector2(float(tree.p[0]), float(tree.p[2])))
+		return YardRule.in_yard_drawn(tree, ctx)  # field march round 5 (R5.2): its drawn slot in the meadow band too
 	return false
+
+
+## Field march round 5 (R5.2): the meadow band round the town (from Town Hall III the server's yard line plus
+## YardRule.YARD_MARGIN) has no tree of any layer: the plan's own trees and the fallen trunks are not drawn there
+## (the server's solids.mjs leaves them out of the field's solids the same way).
+func _in_meadow(xz: Vector2, ctx: Dictionary) -> bool:
+	return OwnerTrees.hide_resource_inside_wall and YardRule.in_yard(ctx.city, ctx.plan, int(ctx.level), xz)
 
 
 func _yard_context(city: Dictionary) -> Dictionary:
@@ -1037,7 +1044,7 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false, kee
 	part = Time.get_ticks_usec()
 	for item in layout.get("trees", []):
 		var xz := Vector2(float(item[0]), float(item[1]))
-		if _city_blocked(xz, exclusions, 0.0) or _decor_blocked_by_wall(xz) or _on_bent_trail(xz):
+		if _city_blocked(xz, exclusions, 0.0) or _decor_blocked_by_wall(xz) or _on_bent_trail(xz) or _in_meadow(xz, yard_ctx):
 			continue
 		var look := layout_look(int(item[2]), float(item[5]))
 		var mesh := _tree_mesh(int(look[0]))
@@ -1063,6 +1070,9 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false, kee
 			if _city_blocked(xz, exclusions, 1.7 if inner else 0.0):
 				continue
 			if inner and town_check and stage.in_town(xz.x, xz.y):
+				continue
+			# field march round 5 (R5.2): no fallen trunk in the meadow band round the town (a log whole, by its spot)
+			if Rules.UNDERSTORY[clampi(int(item[2]), 0, Rules.UNDERSTORY.size() - 1)] == "trunk" and _in_meadow(xz, yard_ctx):
 				continue
 			var mesh := _under_mesh(int(item[2]), int(item[3]))
 			var y := height_at(xz.x, xz.y) + (float(item[6]) if item.size() > 6 else 0.0)

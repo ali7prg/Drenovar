@@ -178,7 +178,7 @@ static func yard_context(city: Dictionary, data: Dictionary) -> Dictionary:
 static func tree_gone(tree: Dictionary, ctx: Dictionary) -> bool:
 	if thin_inner_meadows and YardRule.is_meadow(String(tree.get("id", ""))):
 		return true
-	return hide_resource_inside_wall and YardRule.in_yard(ctx.city, ctx.plan, int(ctx.level), Vector2(float(tree.p[0]), float(tree.p[2])))
+	return hide_resource_inside_wall and YardRule.in_yard_drawn(tree, ctx)  # round 5: its drawn slot too
 
 
 ## Server CLEARINGS (data.clearings, woodland.js inClearing: |dx| < size/2 and |dz| < size/2): true when no

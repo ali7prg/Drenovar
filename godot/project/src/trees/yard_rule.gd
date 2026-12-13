@@ -15,7 +15,9 @@ extends RefCounted
 ## A removed tree is not drawn, not tappable, not offered to the workers and leaves no stump.
 
 const MEADOW_IDS := "res://data/trees/owner_meadow_ids.json"
-const YARD_MARGIN := 6.0          # M (measured, see qa_trees_1035 --yard)
+## Round 3 of the field march (R3.2): M is the meadow band round the town where armies stand and walk round
+## the wall (it was 6 m, measured by qa_trees_1035 --yard as the least that keeps trees off the drawn wall).
+const YARD_MARGIN := 18.0         # M (server forest-yard.mjs YARD_TREE_MARGIN)
 const DISTRICT_MARGIN := 16.0     # M2
 const FROM_HALL := 3
 
@@ -31,6 +33,23 @@ const VILLAGE_PLOTS := [[-5, -5], [-16, -5], [7, -4], [-5, 8], [-19, 10], [9, 11
 
 static var _meadow: Dictionary = {}
 static var _meadow_loaded := false
+## Round 5 of the field march (R5.2): the forest layer draws a tree at its owner-plan slot (the remap of
+## data/field_march/field_forest.json; the server's forest-yard.mjs drawnAt): a tree drawn in the meadow band is
+## gone too, wherever its own spot is, so the band clears every tree layer.
+const FOREST := "res://data/field_march/field_forest.json"
+static var _remap: Dictionary = {}
+static var _remap_loaded := false
+
+
+## Where the forest layer draws this tree (its remapped slot, else its own spot).
+static func drawn_spot(tree: Dictionary) -> Vector2:
+	if not _remap_loaded:
+		_remap_loaded = true
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(FOREST)) if FileAccess.file_exists(FOREST) else null
+		if parsed is Dictionary and parsed.get("remap") is Dictionary:
+			_remap = parsed.remap
+	var at: Variant = _remap.get(String(tree.get("id", "")))
+	return Vector2(float(at[0]), float(at[1])) if at is Array else Vector2(float(tree.p[0]), float(tree.p[2]))
 
 
 static func meadow_ids() -> Dictionary:
@@ -160,5 +179,12 @@ static func context(city: Dictionary, data: Dictionary, woods: Dictionary = {}) 
 static func removed(tree: Dictionary, ctx: Dictionary) -> bool:
 	if is_meadow(String(tree.get("id", ""))):
 		return true
-	var p := Vector2(float(tree.p[0]), float(tree.p[2]))
-	return in_yard(ctx.city, ctx.plan, int(ctx.level), p)
+	return in_yard_drawn(tree, ctx)
+
+
+## The yard part of the rule for a tree: its own spot or where it is drawn (round 5).
+static func in_yard_drawn(tree: Dictionary, ctx: Dictionary) -> bool:
+	var level := int(ctx.level)
+	if level < FROM_HALL:
+		return false
+	return in_yard(ctx.city, ctx.plan, level, Vector2(float(tree.p[0]), float(tree.p[2]))) or in_yard(ctx.city, ctx.plan, level, drawn_spot(tree))

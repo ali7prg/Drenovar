@@ -10,6 +10,7 @@ extends RefCounted
 
 const Lang = preload("res://src/i18n/loc.gd")
 const UiKit = preload("res://src/ui_kit.gd")
+const YardRule = preload("res://src/trees/yard_rule.gd")
 
 ## id: [title, hint, emblem]
 const TEXT := {
@@ -180,6 +181,9 @@ static func go(ui: Node, step: Dictionary) -> void:
 	match target:
 		"tree":
 			ui.close_modal()
+			# felling-1035: from Town Hall III no tree is felled (the server counts the goal as done): no pointer to a tree
+			if not YardRule.felling_open(ui.state.city, ui.data):
+				ui.message.text = Lang.t("С ратуши III деревья больше не рубят.")
 			return
 		"hunt":
 			ui.show_city_hunt()

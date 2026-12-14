@@ -444,7 +444,7 @@
  "Действует защита поселения": "Settlement protection is active",
  "Действует, когда на город нападают с мировой карты: защита гарнизона, лучники на стенах и меньше потерь.": "Applies when the town is attacked from the world map: garrison defence, archers on the walls and fewer losses.",
  "Дерево": "Wood",
- "Дерево недоступно": "Wood isn't available",
+ "Дерево недоступно": "This tree can't be felled",
  "Деревья": "Trees",
  "Деревья замолкают. Над старой костью поднимается голова, слишком большая для привычного леса. Пращур медленно разворачивается к отряду.": "The trees fall silent. Above the old bone rises a head too large for the forest as you know it. The Forebear slowly turns towards the squad.",
  "Деревянный частокол выше.": "A taller wooden palisade.",
@@ -2486,5 +2486,11 @@
  "Этот отряд уже возвращается": "This squad is already on its way back",
  "Выберите место на карте": "Choose a spot on the map",
  "Неизвестная карта": "Unknown map",
- "Это место занято": "This spot is taken"
+ "Это место занято": "This spot is taken",
+ "С ратуши III деревья больше не рубят": "Trees can no longer be felled from Town Hall III",
+ "С ратуши III деревья больше не рубят.": "Trees can no longer be felled from Town Hall III.",
+ "Это дерево слишком далеко от поселения": "This tree is too far from the settlement",
+ "Это дерево слишком далеко от поселения.": "This tree is too far from the settlement.",
+ "Эта роща расчистится сама с ратуши III": "This grove clears on its own at Town Hall III",
+ " · расчистится сама с ратуши III": " · clears on its own at Town Hall III"
 }

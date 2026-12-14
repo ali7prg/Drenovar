@@ -1147,6 +1147,8 @@ func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, s
 				for node in replaced:
 					if is_instance_valid(node) and node.get_parent() != city_ground_detail:
 						node.free()
+				# [felling-1035 hook] task #14: the freed group's batches (the 1021 trees a world-layer swap replaced) leave the list too
+				render_batches = render_batches.filter(func(batch): return is_instance_valid(batch.node))
 				return
 		else:
 			forest_world.build_city_forest(city, exclusions, false)

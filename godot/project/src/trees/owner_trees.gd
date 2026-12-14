@@ -186,6 +186,19 @@ static func tree_gone(tree: Dictionary, ctx: Dictionary) -> bool:
 	return hide_resource_inside_wall and YardRule.in_yard_drawn(tree, ctx)  # round 5: its drawn slot too
 
 
+## Felling-1035: felling is open below Town Hall III only (yard_rule.gd felling_open; the server's fellingRefusal).
+static func felling_open(city: Dictionary, data: Dictionary) -> bool:
+	return YardRule.felling_open(city, data)
+
+
+static func felling_far(tree: Dictionary, city: Dictionary) -> bool:
+	return YardRule.felling_far(tree, city)
+
+
+static func grove_by_hall(grove: Dictionary, city: Dictionary) -> bool:
+	return YardRule.grove_by_hall(grove, city)
+
+
 ## Server CLEARINGS (data.clearings, woodland.js inClearing: |dx| < size/2 and |dz| < size/2): true when no
 ## tree the server would still fell there is left (not felled, not gone, and offered by this city view:
 ## `pickable` = ids of stage.selectable_trees, or {} to skip that test). The area job is then not offered.

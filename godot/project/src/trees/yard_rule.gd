@@ -188,3 +188,26 @@ static func in_yard_drawn(tree: Dictionary, ctx: Dictionary) -> bool:
 	if level < FROM_HALL:
 		return false
 	return in_yard(ctx.city, ctx.plan, level, Vector2(float(tree.p[0]), float(tree.p[2]))) or in_yard(ctx.city, ctx.plan, level, drawn_spot(tree))
+
+
+## Felling-1035 (task #9; the owner, 2026-12-12/13: no tree felling from Town Hall III). The server's
+## forest-yard.mjs fellingRefusal: felling is open below FELLING_UNTIL_HALL only (the town hall's level as
+## wall_level reads it, the level that also clears the yard and the meadow band). From it every tree is scenery:
+## no felling card, no grove clearing, no quest pointer to a tree. Below it, in a kingdom city (the player's level
+## is the town hall), a tree of level III (more than 53 m out) and the groves of level III and IV are never felled:
+## such a tree is too far (FELLING_FAR), such a grove clears on its own at hall III (CLEARING_BY_HALL).
+const FELLING_UNTIL_HALL := 3
+
+
+static func felling_open(city: Dictionary, data: Dictionary) -> bool:
+	return wall_level(city, bases_of(data)) < FELLING_UNTIL_HALL
+
+
+## A tree of level III in a kingdom city: never felled (server FELLING_FAR).
+static func felling_far(tree: Dictionary, city: Dictionary) -> bool:
+	return city.get("kingdom") is Dictionary and int(tree.get("level", 1)) >= FELLING_UNTIL_HALL
+
+
+## A grove of level III or IV in a kingdom city: cleared by the hall-III meadow band, not by work (CLEARING_BY_HALL).
+static func grove_by_hall(grove: Dictionary, city: Dictionary) -> bool:
+	return city.get("kingdom") is Dictionary and int(grove.get("level", 1)) >= FELLING_UNTIL_HALL

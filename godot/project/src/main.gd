@@ -1371,7 +1371,8 @@ func show_city_actions() -> void:
 		button(modal_body, Lang.t("Первые шаги"), show_starter_goals)
 	elif state.city.get("kingdom") is Dictionary and not state.city.kingdom.guide.get("skipped", false):
 		button(modal_body, Lang.t("Первые шаги"), show_city_guide)
-	button(modal_body, Lang.t("Расчистка рощ"), show_clearings)
+	if OwnerTrees.felling_open(state.city, data):  # [felling-1035 hook] no grove clearing from Town Hall III
+		button(modal_body, Lang.t("Расчистка рощ"), show_clearings)
 	button(modal_body, Lang.t("Гарнизон"), show_armies)
 
 func show_city_guide() -> void:
@@ -2155,6 +2156,8 @@ func inspect_construction_order(order: Dictionary) -> void:
 	button(modal_body, Lang.t("К поселению"), show_city_actions)
 
 func show_clearings() -> void:
+	if not OwnerTrees.felling_open(state.city, data):  # [felling-1035 hook] no grove clearing from Town Hall III
+		return
 	open_modal(Lang.t("Расчистка рощ"), "right")
 	var pickable := {}  # build 1035: a grove the forest-yard rule left without trees reads as cleared (no area job)
 	for tree in stage.selectable_trees if is_instance_valid(stage) and stage.map_name == "city" else []:
@@ -2162,6 +2165,9 @@ func show_clearings() -> void:
 	for grove in data.clearings:
 		if grove.id in state.city.progress.get("cleared", []) or OwnerTrees.clearing_empty(grove, state.city, data, pickable):
 			row(modal_body, grove.name + Lang.t(" · расчищена"))
+			continue
+		if OwnerTrees.grove_by_hall(grove, state.city):  # [felling-1035 hook] cleared by the hall-III meadow band, not by work
+			row(modal_body, Lang.t(grove.name) + Lang.t(" · расчистится сама с ратуши III"))
 			continue
 		button(modal_body, Lang.t("%s · уровень %d") % [grove.name, int(grove.level)], func():
 			var x := float(grove.x)
@@ -7851,6 +7857,8 @@ func inspect_plot(plot: Dictionary) -> void:
 	button(modal_body, Lang.t("К списку участков"), show_construction)
 
 func pick_tree(screen_position: Vector2) -> void:
+	if not OwnerTrees.felling_open(state.city, data):  # [felling-1035 hook] from Town Hall III a tree is scenery: the tap is a tap on the ground
+		return
 	var distance := 34.0
 	var selected := {}
 	var felled: Array = state.city.get("progress", {}).get("felled", [])
@@ -7878,6 +7886,8 @@ func pick_tree(screen_position: Vector2) -> void:
 	if selected.id in felled:
 		var order := {"kind":"resource","action":"site","id":selected.id}
 		button(modal_body,Lang.t("Подготовить участок"),command.bind(order),not player_id.is_empty() and builder_ready() and not worked)
+	elif OwnerTrees.felling_far(selected, state.city):  # [felling-1035 hook] a level-III tree is never felled (server FELLING_FAR)
+		row(modal_body, Lang.t("Это дерево слишком далеко от поселения."))
 	else:
 		var seconds := (tree_job_ms if tree_job_ms > 0.0 else float(selected.durationMs)) / 1000.0
 		row(modal_body, Lang.t("%d дерева · %.0f сек.") % [int(selected.wood), seconds])

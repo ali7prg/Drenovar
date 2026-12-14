@@ -15,6 +15,7 @@ const Actors = preload("res://src/forest_rescue/game/actor_director.gd")
 const RewardFx = preload("res://src/forest_rescue/game/reward_fx.gd")
 const Audio = preload("res://src/forest_rescue/game/adventure_audio.gd")
 const PathMotion = preload("res://src/forest_rescue/game/path_motion.gd")
+const YardRule = preload("res://src/trees/yard_rule.gd")  # felling-1035: trees are scenery from Town Hall III
 const SETTINGS_PATH := "user://forest_rescue_v1.cfg"
 const BASE_HALF := 56.0
 const BOSS_TARGET := "lf_boss_ancient_maw"
@@ -441,7 +442,8 @@ func existing_marker_near(screen_position: Vector2) -> bool:
 			continue
 		if stage.camera.unproject_position(marker.position).distance_to(screen_position) < 38.0:
 			return true
-	for tree in stage.selectable_trees:
+	# felling-1035: from Town Hall III a tree is scenery and does not take the tap (main.gd pick_tree)
+	for tree in stage.selectable_trees if YardRule.felling_open(main.state.city, main.data) else []:
 		var p: Vector3 = stage.array_point(tree.p) + Vector3.UP
 		if p.distance_squared_to(stage.camera_target) > 68.0 * 68.0 or stage.camera.is_position_behind(p):
 			continue

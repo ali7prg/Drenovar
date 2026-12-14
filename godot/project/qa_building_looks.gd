@@ -144,5 +144,28 @@ func run() -> void:
 				check(str(before.get(key)) == str(after.get(key)), "restart %s %s %s -> %s" % [id, key, str(before.get(key)), str(after.get(key))])
 			check(str(before.marker) == str(after.get("marker")), "restart %s marker %s -> %s" % [id, str(before.marker), str(after.get("marker"))])
 			print("RESTART %s L%d %s plot=%s marker=%s name=%s" % [id, after.level, str(after.scene).get_file(), after.plot, str(after.marker), after.title])
+	# The checks intentionally run before the account UI. Complete the first
+	# launch only after taking all snapshots, so cleanup cannot affect the oracle.
+	var deadline := Time.get_ticks_msec() + 60000
+	while not game.launch_done and Time.get_ticks_msec() < deadline:
+		await process_frame
+	if not game.launch_done:
+		failures += 1
+		push_error("Launch did not finish before the building test shut down")
+	# Let warm_panel_textures finish its deferred pass before freeing the game.
+	for i in 4:
+		await process_frame
+	game.queue_free()
+	for i in 4:
+		await process_frame
+	# Sound is an autoload. As in verify_playable_pack, let the audio server
+	# release the city's active Ogg streams before shutting down the dummy mixer.
+	var sound := root.get_node_or_null("Sound")
+	if sound != null:
+		sound.queue_free()
+	await create_timer(0.25).timeout
+	if is_instance_valid(game) or is_instance_valid(sound):
+		failures += 1
+		push_error("A building test owner was not freed")
 	print("QA_BUILDING_LOOKS %s checks=%d failures=%d" % ["restart" if restart else "upgrade", checks, failures])
 	quit(1 if failures > 0 else 0)

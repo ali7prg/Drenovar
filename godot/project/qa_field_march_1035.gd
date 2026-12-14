@@ -2308,8 +2308,33 @@ func no_way_marks() -> void:
 	await shot("r5_no_way_marker")
 	notes.no_way_spot = [snappedf(spot.x, 0.01), snappedf(spot.z, 0.01)]
 	fm.close_card()
-	# the pin of a dragged army
-	var sent := await send_from_card(Vector2(spot.x, spot.z), {"ENG-01": 30}, "no_way_drag", false, 110)
+	# This standing spot fits one soldier, but the only route skirts x = -112
+	# and would put his body beyond the last visible fog cell.
+	var edge := Vector2(-110, 0)
+	var single := {"ENG-01": 1}
+	var edge_quote := await preview_of(edge, single, game.march_wall())
+	check(fm.rules.check(edge) == "" and fm.verdict(edge, single) == NO_WAY and str(edge_quote.get("error", "")) == Lang.t(NO_WAY),
+		"R5.1: neither device nor server routes a soldier across the western edge")
+	var beyond := Vector2(-115, 0)
+	var beyond_quote := await preview_of(beyond, single, game.march_wall())
+	check(fm.verdict(beyond, single) == FieldRulesScript.BLOCKED and str(beyond_quote.get("error", "")) == Lang.t(FieldRulesScript.BLOCKED),
+		"R5.1: neither device nor server accepts a destination beyond the map")
+	# A blocked tap for one soldier need not have a nearby blocked drop for
+	# thirty. Start the drag test near an unreachable spot of its own size.
+	var party := {"ENG-01": 30}
+	var drag_near := Vector2.INF
+	for x in range(-110, 111, 2):
+		for z in range(-110, 111, 2):
+			var q := Vector2(x + 0.37, z + 0.29)
+			if fm.verdict(q, party) == NO_WAY:
+				drag_near = q
+				break
+		if drag_near != Vector2.INF:
+			break
+	if not check(drag_near != Vector2.INF, "R5.1: a standing spot unreachable by 30 soldiers"):
+		return
+	notes.no_way_party = [drag_near.x, drag_near.y]
+	var sent := await send_from_card(drag_near, party, "no_way_drag", false, 110)
 	var id: String = sent.get("id", "")
 	if id.is_empty():
 		return
@@ -2319,6 +2344,8 @@ func no_way_marks() -> void:
 	await frames(10)
 	var shape: Dictionary = fm.shapes.get(id, {})
 	if not check(not shape.is_empty(), "R5.1: the army stands for the drag (%s)" % row(id).get("status", "-")):
+		await fm.recall(id)
+		await wait_until(func(): return not fm.rows.has(id), 90.0)
 		return
 	var c := Vector2(shape.center.x, shape.center.z)
 	var radius: float = fm.radius_of(fm.rows.get(id, {}))
@@ -2334,7 +2361,9 @@ func no_way_marks() -> void:
 				target = stage().ground_point(Vector3(q.x, 0.0, q.y))
 	if not check(target != Vector3.INF, "R5.1: a spot within 45 m it may stand on but not walk to"):
 		await fm.recall(id)
+		await wait_until(func(): return not fm.rows.has(id), 90.0)
 		return
+	notes.no_way_drop = [target.x, target.z]
 	await look_at(Vector3((c.x + target.x) * 0.5, 0.0, (c.y + target.z) * 0.5), 48.0)
 	var moves_before := int(fm.stats.moves)
 	var from := screen(fm.shapes[id].center)

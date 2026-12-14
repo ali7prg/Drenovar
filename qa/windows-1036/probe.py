@@ -177,7 +177,8 @@ def measure(name, spec):
         (root / folder).mkdir(exist_ok=True, parents=True)
         env[key] = str(root / folder)
     env.update(DRENOVAR_PC_WINDOW='keep', DRENOVAR_LANGUAGE='en')
-    command = [str(exe), '--log-file', str(raw / 'game.log'), '--resolution', '1600x900',
+    # Hosted Windows Server has no WASAPI endpoint. Audio assets are tested separately.
+    command = [str(exe), '--audio-driver', 'Dummy', '--log-file', str(raw / 'game.log'), '--resolution', '1600x900',
                '--', '--server=http://127.0.0.1:1', '--hosted', '--autoplay-out=' + str(raw), '--autoplay-quit',
                '--autoplay=accounts', '--autoplay-step=first', '--autoplay-skip-at=20']
     print('Clean launch', name, spec['build'], flush=True)

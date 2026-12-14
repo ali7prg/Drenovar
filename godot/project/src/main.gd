@@ -7,6 +7,8 @@ const REPORT_ROW := "res://src/report_row.gd"
 var v6_panels = V6Panels.new(self)
 
 const Landscape = preload("res://src/landscape.gd")
+const OwnerTrees = preload("res://src/trees/owner_trees.gd")  # build 1035: forest-yard rule (clearings)
+const FieldMarch = preload("res://src/field_march/field_march.gd")  # [field-march-1035 hook] an army to any open spot
 const Minimap = preload("res://src/minimap.gd")
 const LaunchScreen = preload("res://src/launch_screen.gd")
 const TouchScroll = preload("res://src/touch_scroll.gd")
@@ -224,6 +226,7 @@ var modal_generation := 0
 var action_list_key := ""
 var next_training_update := 0.0
 var followed_army := ""
+var field_march: Node  # [field-march-1035 hook] src/field_march/field_march.gd
 var next_minimap_draw := 0
 var forest_game: Node # FOREST_RESCUE hook (null until the server offers the adventure)
 ## Story chapters for Town Hall I–V: quest flag, journal, the intro and the chapter II talk (build 1025).
@@ -560,6 +563,7 @@ func build_ui() -> void:
 	root.add_child(building_plates)
 	action_ring.clock = timer_now
 	root.add_child(action_ring)
+	field_march = FieldMarch.new(self); add_child(field_march); root.add_child(field_march.overlay)  # [field-march-1035 hook]
 	var outer := VBoxContainer.new()
 	hud_outer = outer
 	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1371,7 +1375,8 @@ func show_city_actions() -> void:
 		button(modal_body, Lang.t("Первые шаги"), show_starter_goals)
 	elif state.city.get("kingdom") is Dictionary and not state.city.kingdom.guide.get("skipped", false):
 		button(modal_body, Lang.t("Первые шаги"), show_city_guide)
-	button(modal_body, Lang.t("Расчистка рощ"), show_clearings)
+	if OwnerTrees.felling_open(state.city, data):  # [felling-1035 hook] no grove clearing from Town Hall III
+		button(modal_body, Lang.t("Расчистка рощ"), show_clearings)
 	button(modal_body, Lang.t("Гарнизон"), show_armies)
 
 func show_city_guide() -> void:
@@ -2155,10 +2160,18 @@ func inspect_construction_order(order: Dictionary) -> void:
 	button(modal_body, Lang.t("К поселению"), show_city_actions)
 
 func show_clearings() -> void:
+	if not OwnerTrees.felling_open(state.city, data):  # [felling-1035 hook] no grove clearing from Town Hall III
+		return
 	open_modal(Lang.t("Расчистка рощ"), "right")
+	var pickable := {}  # build 1035: a grove the forest-yard rule left without trees reads as cleared (no area job)
+	for tree in stage.selectable_trees if is_instance_valid(stage) and stage.map_name == "city" else []:
+		pickable[tree.id] = true
 	for grove in data.clearings:
-		if grove.id in state.city.progress.get("cleared", []):
+		if grove.id in state.city.progress.get("cleared", []) or OwnerTrees.clearing_empty(grove, state.city, data, pickable):
 			row(modal_body, grove.name + Lang.t(" · расчищена"))
+			continue
+		if OwnerTrees.grove_by_hall(grove, state.city):  # [felling-1035 hook] cleared by the hall-III meadow band, not by work
+			row(modal_body, Lang.t(grove.name) + Lang.t(" · расчистится сама с ратуши III"))
 			continue
 		button(modal_body, Lang.t("%s · уровень %d") % [grove.name, int(grove.level)], func():
 			var x := float(grove.x)
@@ -2808,6 +2821,10 @@ func focus_fight(army_id: String, position: Vector3) -> void:
 	# The world map's soldiers are half the city's size (build 1021): its fight is
 	# framed closer.
 	stage.zoom = minf(stage.zoom, 34.0 if map_name == "city" else 36.0)
+	if map_name == "world":  # [beasts-visible-1035 hook] round 11: the fight's picture keeps off the void past the map's edge
+		var framed: Dictionary = Landscape.WorldAim.framing(stage, position, stage.zoom)
+		stage.target += framed.offset
+		stage.zoom = framed.zoom
 
 func release_inactive_scene() -> void:
 	prewarm_paused_until = Time.get_ticks_msec() + 10 * 60 * 1000
@@ -4561,7 +4578,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 	if v6_panels.enabled() and kind == "pvp":
 		v6_panels.formation(id, title)
 		return
-	var city := kind == "city"
+	var city := kind == "city" or kind == "field"  # [field-march-1035 hook] the open field's window is a city march's
 	open_modal(Lang.t("Создать войско") if city else Lang.t("Сбор отряда"), "wide" if city else "right",
 		Lang.t("DRENOVAR · ПОХОД") if city else Lang.t("ДРЕНОВАР · ВОЕННЫЙ СОВЕТ"))
 	var layout := HBoxContainer.new()
@@ -4611,6 +4628,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 	roster.add_child(quote)
 	modal_footer.show()
 	var back := inspect_current_settlement.bind(id) if kind == "pvp" else inspect_current_encounter.bind(id)
+	if kind == "field": back = field_march.back_to_card  # [field-march-1035 hook]
 	button(modal_footer, Lang.t("Назад"), back)
 	if city:
 		modal_footer.add_child(summary)
@@ -4697,10 +4715,14 @@ func compose_march(kind: String, id: String, title: String) -> void:
 			timer.stop()
 			quote.text = Lang.t("Выберите воинов")
 			return
+		var why: String = field_march.party_reason(units, party_ui.get("field", Callable())) if kind == "field" else ""  # [field-march-1035 hook] round 5: the party's spot and way first
+		if not why.is_empty():  # [field-march-1035 hook]
+			send.disabled = true; timer.stop(); quote.text = Lang.t(why); return
 		quote.text = Lang.t("Прокладываем путь…") if city else Lang.t("Рассчитываем маршрут…")
 		if city and show_local_march(id, route_map):
 			quote.text = Lang.t("Путь через главные ворота · уточняем время…")
 		timer.start()
+	party_ui["field"] = update  # [field-march-1035 hook] round 5: asked again once the party's way is known
 	var set_party := func(all_available: bool):
 		selection_batch.active = true
 		fill_party(selected, all_available)
@@ -4838,6 +4860,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 			order.worldKind = kind
 		elif not march_wall().is_empty():
 			order.wall = march_wall()
+		if kind == "field": order = field_march.order(preview.units)  # [field-march-1035 hook]
 		retry.hide()
 		var predicted := route_wait_ms(id) if forecast.on else 0.0
 		if forecast.on and forecast.asked and not submit.sending:
@@ -4967,7 +4990,11 @@ func compose_march(kind: String, id: String, title: String) -> void:
 				direct.worldKind = kind
 			elif not march_wall().is_empty():
 				direct.wall = march_wall()
+			if kind == "field": direct = field_march.order(preview.units)  # [field-march-1035 hook]
 			submit.order = direct
+		if kind == "field":  # [field-march-1035 hook] the window closes at once, the army is shown on its way
+			field_march.send(submit.order)
+			return
 		submit.sending = true
 		lock_party.call(true)
 		retry.hide()
@@ -5018,6 +5045,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 # The route of a city march drawn by the client at once, from the troop base to the
 # creature through the main gate, before (or without) the server's preview.
 func show_local_march(id: String, route_map) -> bool:
+	if field_march.owns(id): return field_march.show_local(route_map)  # [field-march-1035 hook]
 	if map_name != "city" or not is_instance_valid(stage) or stage.parade_center == Vector3.ZERO:
 		return false
 	var target: Dictionary = {}
@@ -6379,7 +6407,7 @@ func _command(order: Dictionary, after_success := Callable()) -> bool:
 		capped_requests += 1
 		message.text = SOON_LINE
 		return false
-	if is_v6_server() and order.get("kind", "") not in ["v6", "v6quote", "v6catalog", "deploy", "worldMarch", "recall", "retreat", "editNames", "relocateCity", "resource", "speedup", "starter71", "v6collect", "story72"]:
+	if is_v6_server() and order.get("kind", "") not in ["v6", "v6quote", "v6catalog", "deploy", "worldMarch", "recall", "retreat", "editNames", "relocateCity", "resource", "speedup", "starter71", "v6collect", "story72", "fieldMarch", "fieldMove"]:  # [field-march-1035 hook] field kinds
 		if not await ensure_v6_ready():
 			return false
 		if order.get("kind", "") == "trade":
@@ -7360,7 +7388,9 @@ func _process(delta: float) -> void:
 	var now := server_time()
 	var combat_started := Time.get_ticks_usec()
 	var combat_frame: Dictionary = stage.combat_view.frame(state, now, map_name)
+	field_march.adjust_frame(combat_frame)  # [field-march-1035 hook] field armies on the live clock
 	stage.present_armies(combat_frame.state, combat_frame.time)
+	field_march.after_armies(combat_frame)  # [field-march-1035 hook] unseen inside the wall
 	var combat_usec := Time.get_ticks_usec() - combat_started
 	probe_add("armies", combat_started)
 	if not followed_army.is_empty():
@@ -7448,6 +7478,7 @@ func poll_interval() -> float:
 	armies.append_array(state.get("armies", []).filter(func(army): return army.get("status", "") != "returned"))
 	var base := 4.0
 	for army: Dictionary in armies:
+		if army.get("status", "") == "stationed": continue  # [field-march-1035 hook] an army standing in the field is quiet
 		base = minf(base, 2.0)
 		var arrive := float(army.get("arrivesAt", army.get("battleAt", 0.0)))
 		var ends := float(army.get("battleEndsAt", army.get("returnStartsAt", arrive)))
@@ -7489,6 +7520,9 @@ func _input(event: InputEvent) -> void:
 		dragging = false
 		return
 	if not is_instance_valid(stage) or modal.visible or scene_loading:
+		return
+	if field_march.input(event):  # [field-march-1035 hook] an army held: its finger, no camera
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenDrag and event.index == placement_finger and not placing.is_empty():
 		fingers[event.index] = event.position
@@ -7586,6 +7620,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	# where that interface lets the event pass (a panel background, a label row): no building ring or
 	# forest site opens behind a panel, and the wheel over a list does not zoom the map.
 	if pc_profile != null and event is InputEventMouseButton and event.pressed and pointer_over_ui(event.position):
+		return
+	if field_march.press(event):  # [field-march-1035 hook] a press on an own field army holds it
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed and v6_panels.build.blocks_touch(event.position):
@@ -7702,6 +7739,8 @@ func pick_marker(screen_position: Vector2) -> void:
 		return
 	if forest_game != null and forest_game.pick(screen_position): # FOREST_RESCUE hook: forest POIs / locked card
 		return
+	if field_march.tap(screen_position):  # [field-march-1035 hook] an own field army; other taps close its card
+		return
 	for marker in stage.place_markers + stage.army_markers + stage.creature_markers:
 		if stage.camera.is_position_behind(marker.position):
 			continue
@@ -7737,6 +7776,7 @@ func pick_marker(screen_position: Vector2) -> void:
 			inspect_world_plot(best.item)
 		elif map_name == "city":
 			pick_tree(screen_position)
+			if not modal.visible: field_march.tap_ground(screen_position)  # [field-march-1035 hook] «Открытое поле»
 		else:
 			pick_world_feature(screen_position)
 
@@ -7839,6 +7879,8 @@ func inspect_plot(plot: Dictionary) -> void:
 	button(modal_body, Lang.t("К списку участков"), show_construction)
 
 func pick_tree(screen_position: Vector2) -> void:
+	if not OwnerTrees.felling_open(state.city, data):  # [felling-1035 hook] from Town Hall III a tree is scenery: the tap is a tap on the ground
+		return
 	var distance := 34.0
 	var selected := {}
 	var felled: Array = state.city.get("progress", {}).get("felled", [])
@@ -7866,6 +7908,8 @@ func pick_tree(screen_position: Vector2) -> void:
 	if selected.id in felled:
 		var order := {"kind":"resource","action":"site","id":selected.id}
 		button(modal_body,Lang.t("Подготовить участок"),command.bind(order),not player_id.is_empty() and builder_ready() and not worked)
+	elif OwnerTrees.felling_far(selected, state.city):  # [felling-1035 hook] a level-III tree is never felled (server FELLING_FAR)
+		row(modal_body, Lang.t("Это дерево слишком далеко от поселения."))
 	else:
 		var seconds := (tree_job_ms if tree_job_ms > 0.0 else float(selected.durationMs)) / 1000.0
 		row(modal_body, Lang.t("%d дерева · %.0f сек.") % [int(selected.wood), seconds])

@@ -122,6 +122,27 @@ LOD), `fog_culled` (instances removed because they stand deeper than 3 m inside 
   - Gameplay layer (forest_game.gd): while the squad or an escort is under way the client reads `/api/state`
     every 1.2 s of server time, so each committed checkpoint reveal dissolves on its own (~2 s per cell)
     instead of all at once on arrival.
+* build 1035 (2026-12-12, fog like Viking Rise — visual only, API_VERSION unchanged; the owner's reference
+  replaces the v3.2 fog look): the fog is a bright cloud deck with one scale hierarchy — a few big soft masses
+  (~30–80 m) carrying most of the light and shade, broad soft blue-grey troughs between them, ~16 m puffs
+  clumped on their sunlit tops, ~8 m detail only close up (it fades out with the camera's zoom), slow drift +
+  churn — that thins over ~12 m at the explored edge (`ForestFog.EDGE_OUT / EDGE_SCALE / WISP_REACH`; an
+  explored cell centre next to fog shows at most faint wisps ≤ 0.25, an unexplored one is ≥ 0.37 covered, 12 m
+  in ≥ 0.93), wisps spill ≤ 5.5 m over explored ground and cast faint cloud shadows there; on a cliff or a gorge
+  wall the coverage is read where the view ray lands on the ground blurred over ~8 m (height map B), so the bank
+  spills softly over the edge instead of hanging down the wall. The deck height follows coverage
+  (`ForestFog.deck_height`: 0.3–2.2 m mist at the thin edge, `DECK_MAX` 13.5 m above the ground where the cloud
+  is opaque, so canopy disappears under it); per-cell tops are baked on the CPU with a camera-near cap and a
+  view-slope limit (`VIEW_DROP`) so the shell never folds (one fog fragment per pixel). Canopy instances are
+  kept to `FOG_BAND` 11 m inside unexplored ground (was 3 m) by `ForestFog.tree_kept()` (dropped where the cloud
+  is ≥ 0.6 opaque unless the deck there is capped below `TREE_TALL`); receivers rebuild the shell surface and
+  veil only the parts of a crown above it, grading into the fog colour. The reveal parts the clouds from the
+  middle of the opened cells: coverage in an opening never drops below its final value, the deck keeps its
+  height until the cloud has thinned, no cloud shadow falls on an opening. Landmarks / props / actors / POIs
+  keep their rules. New: `ForestFog.coverage_range(x, z)` (CPU mirror of the shader's coverage),
+  `set_target_sdf()` and private shells (`src/fog/edge_clouds.gd`: clouds at the edge of a city drawn without
+  the forest layer), the height map's G (true ground) and B (blurred ground) channels, shader `debug_view` (QA:
+  `qa_fog_1035.gd`). The painted mist texture `lf_fog_painted.png` is no longer used.
 * v3.7 (2026-11-21, winch material path + close-zoom foliage — no gameplay API change, API_VERSION unchanged):
   - Winch (lf_mechanism_winch_sequence, props v2 iter 24) rebuilt on the props v2 material path
     (`forest_rescue/blender/assets/props/v2/pv2mat.py`, `mattex.py`; a module opts in with `MATERIAL_MODE`):

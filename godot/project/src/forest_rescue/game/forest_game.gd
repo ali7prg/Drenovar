@@ -15,6 +15,7 @@ const Actors = preload("res://src/forest_rescue/game/actor_director.gd")
 const RewardFx = preload("res://src/forest_rescue/game/reward_fx.gd")
 const Audio = preload("res://src/forest_rescue/game/adventure_audio.gd")
 const PathMotion = preload("res://src/forest_rescue/game/path_motion.gd")
+const YardRule = preload("res://src/trees/yard_rule.gd")  # felling-1035: trees are scenery from Town Hall III
 const SETTINGS_PATH := "user://forest_rescue_v1.cfg"
 const BASE_HALF := 56.0
 const BOSS_TARGET := "lf_boss_ancient_maw"
@@ -333,6 +334,9 @@ func server_xz(target_id: String) -> Vector3:
 func target_position(target_id: String) -> Vector3:
 	if target_id.is_empty():
 		return Vector3.INF
+	if (target_id == HOME_TARGET or target_id == HORSE_TARGET) and actors != null:
+		# 1035: off the city wall once it has grown over the spot (WallGuard.anchor; label, beacon, poses, taps).
+		return actors.wall_guard.anchor(target_id, server_anchor_point(target_id))
 	var xz := server_xz(target_id)
 	if xz != Vector3.INF:
 		return ground(xz.x, xz.z)
@@ -362,6 +366,17 @@ func target_position(target_id: String) -> Vector3:
 		var center: Array = site.get("layoutCenterXZReference", [0, 0])
 		return ground(float(center[0]), float(center[1]))
 	return Vector3.INF
+
+## Build 1035: the server's own spot of the home reception / horse origin (before WallGuard moves it).
+func server_anchor_point(target_id: String) -> Vector3:
+	var xz := server_xz(target_id)
+	if xz != Vector3.INF:
+		return ground(xz.x, xz.z)
+	var value: Variant = world_call("poi_position", [target_id])
+	if value is Vector3 and value != Vector3.ZERO and value != Vector3.INF:
+		return value
+	var flat: Vector2 = Vector2(-8, -55) if target_id == HORSE_TARGET else Vector2(-8, -52)
+	return ground(flat.x, flat.y)
 
 ## Site anchors from the world layer; authored atlas offsets as a fallback.
 ## Yaw (deg) that shows the city camera the painted side of a prop: 45° (camera azimuth) minus the
@@ -427,7 +442,8 @@ func existing_marker_near(screen_position: Vector2) -> bool:
 			continue
 		if stage.camera.unproject_position(marker.position).distance_to(screen_position) < 38.0:
 			return true
-	for tree in stage.selectable_trees:
+	# felling-1035: from Town Hall III a tree is scenery and does not take the tap (main.gd pick_tree)
+	for tree in stage.selectable_trees if YardRule.felling_open(main.state.city, main.data) else []:
 		var p: Vector3 = stage.array_point(tree.p) + Vector3.UP
 		if p.distance_squared_to(stage.camera_target) > 68.0 * 68.0 or stage.camera.is_position_behind(p):
 			continue

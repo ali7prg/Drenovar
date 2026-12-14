@@ -468,6 +468,14 @@ func populate() -> void:
 		if placement.kind == "camp":
 			holder.add_child(_fire_glow())
 		if placement.kind == "bridge":
+			# build 1035: a long timber bridge (src/river/river_bridge.gd) instead of the kit's stone towers;
+			# the kit keeps only its ground pieces (abutments)
+			for lod_node: Variant in lods:
+				if lod_node is Node3D:
+					for part: MeshInstance3D in (lod_node as Node3D).find_children("*", "MeshInstance3D", true, false):
+						if not String(part.name).contains("_base"):
+							part.visible = false
+			holder.add_child(load("res://src/river/river_bridge.gd").build(placement.position, _material("wood")))
 			holder.add_child(_bridge_dressing())
 		tris_by_lod[placement.id] = tris
 		items.append({"node": holder, "lods": lods, "players": players, "center": Vector2(placement.position.x, placement.position.z),
@@ -691,18 +699,14 @@ const BRIDGE_BANNER_SCALE := 0.8
 func _bridge_dressing() -> Node3D:
 	var root := Node3D.new()
 	root.name = "BridgeDressing"
-	var roof := _roof_mesh(1.0, BRIDGE_ROOF)
 	var banner_path := ARENA_DIR + "lf_arena_banner.glb"
 	var banner_scene: Variant = load(banner_path) if ResourceLoader.exists(banner_path) else null
-	for t: Vector2 in BRIDGE_TOWERS:
-		var cap := MeshInstance3D.new()
-		cap.mesh = roof
-		cap.position = Vector3(t.x, BRIDGE_TOWER_TOP, t.y)
-		root.add_child(cap)
+	# build 1035: the banners fly from the timber bridge's gate posts (src/river/river_bridge.gd); no tower roofs
+	for t: Vector2 in load("res://src/river/river_bridge.gd").GATE_POSTS:
 		if banner_scene is PackedScene:
 			var banner: Node3D = (banner_scene as PackedScene).instantiate()
 			ForestKit.paint_scene(banner, LIGHT_MIX)
-			banner.position = Vector3(t.x, BRIDGE_TOWER_TOP + BRIDGE_ROOF * 0.55, t.y)
+			banner.position = Vector3(t.x, load("res://src/river/river_bridge.gd").GATE_TOP + 0.55, t.y)
 			banner.rotation.y = deg_to_rad(45.0)          # cloth faces the city camera (+X +Z)
 			banner.scale = Vector3.ONE * BRIDGE_BANNER_SCALE
 			root.add_child(banner)

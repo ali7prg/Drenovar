@@ -36,6 +36,27 @@ class StraightStage extends TestStage:
 		return [Vector3(10.0 + side, 0, travel - rear), 0.0]
 
 
+class RedirectStage extends TestStage:
+	func route_heading(cache: Dictionary, _at: float, _fallback: float, _span: float) -> float:
+		var d: Vector3 = cache.points[1] - cache.points[0]
+		return atan2(d.x, d.z)
+
+	func column_point(cache: Dictionary, travel: float, side: float, rear: float, _heading: float, _start: bool) -> Array:
+		var h := route_heading(cache, 0, 0, 0)
+		return [cache.points[0] + Vector3(side, 0, travel - rear).rotated(Vector3.UP, h), h]
+
+	func leg(cache: Dictionary, start: Vector3, end: Vector3) -> void:
+		cache.source = [start, end]
+		cache.points = PackedVector3Array([start, end])
+		cache.distances = PackedFloat32Array([0.0, start.distance_to(end)])
+
+	func draw_rows(cache: Dictionary, travel: float, ms: float) -> PackedVector3Array:
+		var result := PackedVector3Array()
+		for slot: Dictionary in cache.slots:
+			result.append(FieldBlock.row(self, cache, {"field": true}, slot, travel, 0.0, ms)[0])
+		return result
+
+
 func run() -> void:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/game.json"))
 	for party in [{"ENG-01": 40, "ENG-06": 20}, {"ENG-06": 40}]:
@@ -78,6 +99,8 @@ func run() -> void:
 			fog_tail(data.englishRoster, rules.fog_bits, riders)
 			for mirrored in [false, true]:
 				mounted_lane(data.englishRoster, riders, mirrored)
+				for elapsed in [100, 200, 300, 500, 5000]:
+					redirect(data.englishRoster, riders, mirrored, elapsed)
 	print("FIELD_TURN_QA ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
 
@@ -175,6 +198,33 @@ func mounted_lane(roster: Array, riders: int, mirrored: bool) -> void:
 	FieldBlock.setup(cache, army, 1.0)
 	check(not cache.field_block.has("long_fold") and not cache.field_block.has("row_poses") and not cache.field_block.has("lane"),
 		"mixed party discards the previous %d-rider layout" % riders)
+	stage.free()
+
+
+## Reverse after a short leg or while still turning through a right angle.
+## The first frame of the pivot must start at the previous drawn position.
+func redirect(roster: Array, riders: int, recall: bool, elapsed: int) -> void:
+	var stage := RedirectStage.new()
+	var cache := {"slots": FieldBlock.Formations.field_slots({"ENG-06": riders}, roster)}
+	FieldBlock.setup(cache, {"field": true}, 1.0)
+	var origin := Vector3(-35, 0, 20)
+	stage.leg(cache, origin - Vector3(0, 0, 70), origin)
+	stage.draw_rows(cache, 70, 10000)
+	var short_leg := elapsed == 5000
+	var along := Vector3.BACK if short_leg else Vector3.RIGHT
+	stage.leg(cache, origin, origin + along * (20.0 if short_leg else 70.0))
+	stage.draw_rows(cache, 0, 10100)
+	var distance := 20.0 if short_leg else elapsed * 0.00875
+	var previous := stage.draw_rows(cache, distance, 10100 + elapsed)
+	stage.leg(cache, origin + along * distance, origin - along * 50.0)
+	if recall:
+		FieldBlock.setup(cache, {"field": true}, 1.0)
+	var now := stage.draw_rows(cache, 0, 10133 + elapsed)
+	var worst := 0.0
+	for i in now.size():
+		worst = maxf(worst, now[i].distance_to(previous[i]))
+	check(now.size() == riders and worst < 0.001,
+		"reverse %d riders at %d ms, recall %s, first-frame shift %.5f m" % [riders, elapsed, recall, worst])
 	stage.free()
 
 

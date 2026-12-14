@@ -277,6 +277,7 @@ static func setup(cache: Dictionary, army: Dictionary, scale: float) -> void:
 	shape.scale = scale
 	shape.riders = riders
 	shape.mounted = mounted
+	shape.track_rows = mounted.size() >= 22 and not mounted.has(0)
 	cache.field_block = shape
 
 
@@ -317,21 +318,23 @@ static func row(stage: Node3D, cache: Dictionary, army: Dictionary, slot: Dictio
 			place[0] = (previous[0] as Vector3).lerp(place[0], u)
 			place[1] = lerp_angle(float(previous[1]) + PI, float(place[1]), u)
 		place[1] = float(place[1]) + PI * (1.0 - u)
-	if fb.get("long_fold", false):
+	var turn: Dictionary = fb.get("turn", {})
+	if not turn.is_empty():
+		# Turning to the new route: the block as one, from its old middle and heading to the new ones.
+		var u := clampf((server_ms - float(turn.at)) / float(turn.ms), 0.0, 1.0)
+		u = u * u * (3.0 - 2.0 * u)
+		var angle := lerp_angle(float(turn.heading), float(fb.now_heading), u)
+		var middle: Vector3 = (turn.centre as Vector3).lerp(fb.now_centre, u)
+		var ahead := float(fb.middle_rear) - local.y
+		var rigid := middle + Vector3(sin(angle), 0.0, cos(angle)) * ahead + Vector3(cos(angle), 0.0, -sin(angle)) * local.x
+		place = [rigid.lerp(place[0], u * u), lerp_angle(angle, float(place[1]), u * u)]
+	# A reversal starts from the last drawn pose, including an unfinished turn.
+	# Keep recording on short connecting legs between two long marches.
+	if fb.get("track_rows", false):
 		if not fb.has("row_poses"):
 			fb.row_poses = {}
 		fb.row_poses[slot.fi] = place
-	var turn: Dictionary = fb.get("turn", {})
-	if turn.is_empty():
-		return place
-	# Turning to the new route: the block as one, from its old middle and heading to the new ones.
-	var u := clampf((server_ms - float(turn.at)) / float(turn.ms), 0.0, 1.0)
-	u = u * u * (3.0 - 2.0 * u)
-	var angle := lerp_angle(float(turn.heading), float(fb.now_heading), u)
-	var middle: Vector3 = (turn.centre as Vector3).lerp(fb.now_centre, u)
-	var ahead := float(fb.middle_rear) - local.y
-	var rigid := middle + Vector3(sin(angle), 0.0, cos(angle)) * ahead + Vector3(cos(angle), 0.0, -sin(angle)) * local.x
-	return [rigid.lerp(place[0], u * u), lerp_angle(angle, float(place[1]), u * u)]
+	return place
 
 
 ## Round 5 (R5.2): a soldier's place in the block narrowed by k (0 the whole block, 1 the narrow one).
@@ -659,6 +662,8 @@ static func _update(stage: Node3D, cache: Dictionary, fb: Dictionary, army: Dict
 				if fb.has("row_poses"):
 					fb.about.start = fb.row_poses
 					fb.erase("row_poses")
+	if fb.has("row_poses"):
+		fb.row_poses.clear()  # never reuse a slot that was not drawn this frame
 	if fb.has("about") and server_ms - float(fb.about.at) >= ABOUT_HOLD_MS + ABOUT_CATCH_MS:
 		fb.erase("about")
 	travel = _held(fb, travel, server_ms)
@@ -674,7 +679,7 @@ static func _update(stage: Node3D, cache: Dictionary, fb: Dictionary, army: Dict
 		# other party layouts and standing positions keep their rules.
 		var growth := float(fb.column[-1].y) - float(fb.block[-1].y)
 		fb.fold_m = growth
-		fb.long_fold = fb.mounted.size() >= 22 and not fb.mounted.has(0) \
+		fb.long_fold = fb.track_rows \
 			and growth > 3.0 * RIGID_M and total >= (2.0 - float(fb.get("entry_k", 0.0))) * fb.fold_m
 	if fb.long_fold:
 		var k := narrow_k(stage, cache, fb, travel, server_ms)

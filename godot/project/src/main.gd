@@ -75,6 +75,7 @@ var state: Dictionary
 var stage: Landscape
 var scene_cache: Dictionary = {}
 var retired_nodes: Array[Node] = []
+var retiring_forest: Array[Landscape] = []
 var saved_views: Dictionary = {}
 var scene_loading := false
 var scene_switch_msec := 0
@@ -2683,6 +2684,11 @@ func show_scene(scene_name: String) -> void:
 		message.text = Lang.t("Открываем карту…") if scene_name == "world" else Lang.t("Открываем город…")
 		if single_scene:
 			release_inactive_scene()
+			# The lazy forest still owns asynchronous terrain and fog work.
+			# Keep the old scene alive, and keep the next one out of memory,
+			# until its pending setup no longer needs those nodes.
+			while is_instance_valid(stage) and stage.forest_attach_state == "attaching":
+				await get_tree().process_frame
 			free_current_scene()
 		await get_tree().process_frame
 		next = Landscape.new()
@@ -2844,11 +2850,26 @@ func release_inactive_scene() -> void:
 		cached.set_active(false)
 		if get_viewport().size_changed.is_connected(cached.update_visible_batches):
 			get_viewport().size_changed.disconnect(cached.update_visible_batches)
-		# Free leaves before parents in small batches, avoiding a whole-scene teardown spike.
-		retired_nodes.append(cached)
-		retired_nodes.append_array(cached.find_children("*", "", true, false))
+		if cached.forest_attach_state == "attaching":
+			# A running forest build can still add children and resume after
+			# process_frame. Keep the whole subtree until it has finished.
+			retiring_forest.append(cached)
+		else:
+			queue_retired_scene(cached)
+
+func queue_retired_scene(cached: Landscape) -> void:
+	# Free leaves before parents in small batches, avoiding a whole-scene teardown spike.
+	retired_nodes.append(cached)
+	retired_nodes.append_array(cached.find_children("*", "", true, false))
 
 func drain_retired_scenes(urgent := false) -> void:
+	for i in range(retiring_forest.size() - 1, -1, -1):
+		var cached := retiring_forest[i]
+		if is_instance_valid(cached):
+			if cached.forest_attach_state == "attaching":
+				continue
+			queue_retired_scene(cached)
+		retiring_forest.remove_at(i)
 	var deadline := Time.get_ticks_usec() + 1000
 	var freed := 0
 	while not retired_nodes.is_empty() and (urgent or (freed < 48 and Time.get_ticks_usec() < deadline)):

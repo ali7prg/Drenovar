@@ -76,11 +76,17 @@ func transfer_frames() -> void:
 	var biggest := 0.0
 	for ms in [400, 550, 750, 850, 930, 1000, 2000, 3000, 3200, 3400, 3550, 3600]:
 		body.position.x = -10.0 + 0.005 * ms
+		if ms in [1000, 2000, 3000]:
+			# The hidden route can run through a building and force a large
+			# correction which would otherwise persist at the other gate.
+			actor.set_meta(&"fb_carry", {str(body.name): Vector2(-2.0, 5.0)})
+			actor.set_meta(&"fb_hold", 3)
 		fade.apply([leg], ms)
 		var alpha := float(body.get_meta(Fade.ALPHA, 1.0))
 		biggest = maxf(biggest, absf(alpha - previous))
 		previous = alpha
 		if ms >= 1000 and ms <= 3000:
+			check(not actor.has_meta(&"fb_carry") and not actor.has_meta(&"fb_hold"), "no hidden offset at %d ms" % ms)
 			check(not body.visible, "the hidden span includes both endpoints at %d ms" % ms)
 	check(biggest <= 0.35 and previous == 1.0, "gate fades remain smooth across 200 ms frames")
 	body.position.x = 0.0

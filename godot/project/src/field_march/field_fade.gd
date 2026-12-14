@@ -11,6 +11,7 @@ extends RefCounted
 ## Runs once a frame right after present_armies, on the soldiers it has just placed; also drops the
 ## dust puffs of hidden feet and keeps the march arrows outside the wall. With less motion: a cut at the line.
 
+const FieldBlock = preload("res://src/field_march/field_block.gd")
 const FADE_SECONDS := 0.6
 const RAMP_MIN := 1.2
 const RAMP_MAX := 5.5
@@ -82,12 +83,16 @@ func apply(rows: Array, server_ms: float) -> void:
 	for army: Dictionary in rows:
 		if army.get("field", false) and army.get("status") in ["outbound", "returning"]:
 			blocks[str(army.id)] = _block_alpha(army, server_ms, float(speeds.get(str(army.id), 5.0)))
-			if not reduced_motion and army.get("hidden") is Array:
+			if army.get("hidden") is Array:
 				transfers[str(army.id)] = true
 	for actor: Node in stage.actors.get_children():
 		if not (actor is Node3D) or not (actor as Node3D).visible:
 			continue
 		var id := String(actor.name)
+		if transfers.has(id) and float(blocks[id]) == 0.0:
+			# The hidden leg can cross buildings. Discard those collision
+			# corrections before the formation emerges at the other gate.
+			FieldBlock.clear_carry(actor)
 		# Only a column on its way fades (a fight or an army standing in the field keeps the plain rule).
 		var walking := speeds.has(id) and not reduced_motion
 		var ramp := clampf(float(speeds.get(id, 5.0)) * FADE_SECONDS, RAMP_MIN, RAMP_MAX)
@@ -106,7 +111,7 @@ func apply(rows: Array, server_ms: float) -> void:
 			if blocks.has(id):
 				alpha = float(blocks[id]) if d > 0.0 else 0.0
 				# Never delay a cut at the hidden segment or the wall itself.
-				if transfers.has(id) and alpha > 0.0 and d > EDGE_M:
+				if not reduced_motion and transfers.has(id) and alpha > 0.0 and d > EDGE_M:
 					alpha = move_toward(float(body.get_meta(ALPHA, alpha)), alpha, TRANSFER_STEP)
 				body.remove_meta(OUT_AT)
 				body.set_meta(WAS_IN, d <= 0.0)

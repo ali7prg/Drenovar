@@ -601,6 +601,11 @@ static func _near_pairs(pos: PackedVector2Array, reach: PackedFloat32Array, marg
 				pb.append(j)
 
 
+static func clear_carry(actor: Node) -> void:
+	actor.remove_meta(&"fb_carry")
+	actor.remove_meta(&"fb_hold")
+
+
 static func relax(actor: Node3D, scale: float, riders: Dictionary, turning := false, budget_usec := RELAX_USEC) -> int:
 	var units: Array[Node3D] = []
 	for unit: Node in actor.get_children():
@@ -608,8 +613,7 @@ static func relax(actor: Node3D, scale: float, riders: Dictionary, turning := fa
 			units.append(unit as Node3D)
 	var n := units.size()
 	if n < 2:
-		actor.remove_meta(&"fb_carry")
-		actor.remove_meta(&"fb_hold")
+		clear_carry(actor)
 		return 0
 	var t0 := Time.get_ticks_usec()
 	var pos := PackedVector2Array()
@@ -859,8 +863,7 @@ static func relax(actor: Node3D, scale: float, riders: Dictionary, turning := fa
 		else:
 			hold = 0
 	if hold <= 0 and (not carry.is_empty() or actor.has_meta(&"fb_hold")):
-		actor.remove_meta(&"fb_carry")
-		actor.remove_meta(&"fb_hold")
+		clear_carry(actor)
 	relax_usec = Time.get_ticks_usec() - t0
 	var moved := 0
 	for i in n:

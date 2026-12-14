@@ -113,6 +113,9 @@ func prepare(owner_stage: Node3D, at: Vector3, face: Vector3, body: Vector2) -> 
 		if not is_instance_valid(batch.node): continue
 		var layer: Dictionary=batch.layer
 		if layer.get("silhouette",false) or layer.get("detail",false) or layer.get("resource",false): continue
+		# beasts-visible-1035 round 10: the meadow's grass and flowers (landscape.gd build_meadow, "soft") are no wall
+		# either: up to round 10 a tuft under a footprint pushed soldiers out of the ring round a beast
+		if layer.get("soft",false): continue
 		if int(layer.get("tree_lod",0))>int(layer.get("tree_best",0)): continue
 		var mesh: Mesh=batch.node.multimesh.mesh
 		if mesh is QuadMesh: continue

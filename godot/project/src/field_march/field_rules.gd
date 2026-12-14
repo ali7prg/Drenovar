@@ -10,7 +10,8 @@ extends RefCounted
 ##  · |x|, |z| ≤ FIELD_BOUND and open, dry, gentle ground (river_shape.plantable, the server's plantable());
 ##    not on a building's plot (5 m square, validCityPoint) — BLOCKED;
 ##  · round 4 (R4.2): the whole body (r + 1) on land the player has seen — the adventure's fog cells the
-##    server sends (state.adventure.fog.visibleBase64; without them the city map's own square) — FOG;
+##    server sends (state.adventure.fog.visibleBase64; without them the city map's own square), and the cells round
+##    the city beasts' lairs (beasts-visible-1035 round 10: BeastGlades.fog_bits_of, set_lairs) — FOG;
 ##  · outside the wall line the client draws (the plan it sends, march_wall: centre, radii rounded to 0.1 m),
 ##    or the server's yard plan when no wall is drawn (Town Hall I: yardPlan) — INSIDE; and r + PALISADE
 ##    beyond it (half the thickest wall footing, 1.13 m, and 1.5 m of free ground) — NEAR_WALL;
@@ -29,6 +30,7 @@ extends RefCounted
 
 const RiverShape = preload("res://src/river/river_shape.gd")
 const YardRule = preload("res://src/trees/yard_rule.gd")
+const BeastGlades = preload("res://src/beasts/beast_glades.gd")  # beasts-visible-1035: the glades round the beasts' lairs
 
 ## Round 4 (R4.2): the field is the known land round the town; a block's body stays 10 m inside the fog
 ## clouds' clear half (124 m, src/fog/edge_clouds.gd CLEAR_HALF); the server's solids.mjs FIELD_BOUND.
@@ -192,12 +194,17 @@ func set_trees(points: PackedVector2Array, ctx: Dictionary = {}, points64: Packe
 			else:
 				discs64.append_array(PackedFloat64Array([q.x, q.y, TRUNK_R]))
 	var data := forest_data()
-	for section: Array in [[data.trees, TREES, true], [data.rocks, BLOCKED, false], [data.get("trunks", []), BLOCKED, true], [data.marks, BLOCKED, false]]:
+	var glades: Array = ctx.get("glades", [])
+	for section: Array in [[data.trees, TREES, true, true], [data.rocks, BLOCKED, false, true], [data.get("trunks", []), BLOCKED, true, true], [data.marks, BLOCKED, false, false]]:
 		for d: Array in section[0]:
 			var q := Vector2(float(d[0]), float(d[1]))
 			if maxf(absf(q.x), absf(q.y)) > bound:
 				continue
 			if section[2] and in_meadow(ctx, Vector2(float(d[3]), float(d[4])) if d.size() > 4 else q):
+				continue
+			# beasts-visible-1035: no tree, rock or fallen trunk (by its own spot) in a beast's glade (BeastGlades,
+			# the server's solids.mjs); the landmarks stay
+			if section[3] and BeastGlades.covers(Vector2(float(d[3]), float(d[4])) if d.size() > 4 else q, 0.0, glades):
 				continue
 			trees.append(q)
 			tree_r.append(float(d[2]))
@@ -267,6 +274,11 @@ func set_lairs(encounters: Array) -> void:
 				line.append(Vector2(float(q.x), float(q.z)))
 		if not line.is_empty():
 			lairs.append(line)
+	# [beasts-visible-1035 hook] round 10: the ground round a beast's lair is seen land (the server's field.mjs
+	# fieldSeenBytes ORs the same cells, lair-room.mjs lairFogCells)
+	if fog_bits.is_empty():
+		set_fog("")
+	BeastGlades.add_fog(fog_bits, BeastGlades.fog_bits_of(encounters))
 
 
 static func lair_gap(q: Vector2, line: PackedVector2Array) -> float:

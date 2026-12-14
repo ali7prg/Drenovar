@@ -28,6 +28,8 @@ const River = preload("res://src/river/river.gd")  # build 1035: the wide river 
 const FieldBlock = preload("res://src/field_march/field_block.gd")  # [field-march-1035 hook] a field army's block
 const FieldBeasts = preload("res://src/field_march/field_beasts.gd")  # [field-march-1035 hook] round 5: beasts round field armies
 const FieldSpots = preload("res://src/field_march/field_rules.gd")  # [solids-1035 hook] the 1021 forest's trees where the server has them
+const BeastGlades = preload("res://src/beasts/beast_glades.gd")  # [beasts-visible-1035 hook] open ground round the beasts' lairs
+const WorldAim = preload("res://src/beasts/world_aim.gd")  # [beasts-visible-1035 hook] the world camera aims at the land
 const SCENERY_SHADER = preload("res://src/scenery.gdshader")
 const WORLD_ROAD_SHADER = preload("res://src/world_road.gdshader")
 const CityWorks = preload("res://src/city_works.gd")
@@ -1218,6 +1220,8 @@ func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, s
 	for prop in data.cityUnderstory:
 		if inside_exclusions(prop.x, prop.z, exclusions) or walls.blocks(prop.x, prop.z) or in_town(prop.x, prop.z):
 			continue
+		if BeastGlades.covers(Vector2(prop.x, prop.z)):
+			continue  # [beasts-visible-1035 hook] no understory in a beast's glade
 		if not understory.has(prop.id):
 			understory[prop.id] = []
 		understory[prop.id].append(model_transform(prop.x, static_height(prop.x, prop.z), prop.z, prop.angle, prop.scale))
@@ -1236,6 +1240,8 @@ func build_meadow(exclusions: Array) -> void:
 				continue
 			if town_plan.covered(item.x, item.z) or (kind == "rocks" and in_town(item.x, item.z)):
 				continue
+			if kind == "rocks" and map_name == "city" and BeastGlades.covers(Vector2(item.x, item.z)):
+				continue  # [beasts-visible-1035 hook] no rock in a beast's glade
 			var y := static_height(item.x, item.z)
 			var scale := float(item.size)
 			var angle := float(item.get("angle", item.x * 0.7 + item.z * 0.3))
@@ -1246,7 +1252,8 @@ func build_meadow(exclusions: Array) -> void:
 				transforms.append(model_transform(item.x, y + 0.025, item.z, angle, scale if kind == "grass" else scale / 0.23))
 		var material: Material = meadow_stone if kind == "rocks" else meadow_material
 		batch_model(city_ground_detail, data.meadow[kind], transforms, material,
-			{"city":true,"far":kind != "rocks","detail":false,"resource":false})
+			{"city":true,"far":kind != "rocks","detail":false,"resource":false,
+				"soft":kind != "rocks"})  # [beasts-visible-1035 hook] grass and flowers stop nobody (combat_slots.gd)
 
 func static_height(x: float, z: float) -> float:
 	# sample_city() depends only on immutable game data, so heights of fixed
@@ -1321,6 +1328,8 @@ func build_world_scenery() -> void:
 		counted += 1
 		if counted % 256 == 0:
 			slice_started = await setup_slice(slice_started)
+		if BeastGlades.world_covers(item, data.environmentModels.get(item.id, {}), MarchLanes.world_table()):
+			continue  # [beasts-visible-1035 hook] open ground round a world creature's site (the shared table's glades)
 		if owner_on and OwnerTrees.WORLD_TREES.has(item.id):
 			owner_trees.append(item)
 			continue
@@ -1844,9 +1853,10 @@ func present_city(state: Dictionary, staged := false) -> void:
 		town.build(town_plan, static_height, pads_signature)
 		city_road_mesh = town.ground
 		town_rebuilds += 1
+	BeastGlades.take(state)  # [beasts-visible-1035 hook] the glades follow the lairs: a new one rebuilds the forest
 	var ground_key := JSON.stringify([exclusions.map(func(r: Rect2): return [r.position.x, r.position.y, r.size.x, r.size.y]),
 		kingdom is Dictionary, city_streets.map(func(road): return [road[0].x, road[0].y, road[1].x, road[1].y]),
-		walls.signature if walls.visible else ""])
+		walls.signature if walls.visible else "", BeastGlades.key])  # [beasts-visible-1035 hook]
 	var vegetation_key := JSON.stringify([ground_key, progress.get("felled", [])])
 	if vegetation_key != geometries.get("vegetation_signature", ""):
 		var rebuild_ground: bool = ground_key != geometries.get("ground_signature", "")
@@ -3266,6 +3276,8 @@ func battle_events(army: Dictionary, slots: Array = [], plan: Dictionary = {}, m
 
 func present_armies(state: Dictionary, server_ms: float) -> void:
 	refresh_view_planes()
+	if map_name == "world":
+		WorldAim.take(self, state, server_ms)  # [beasts-visible-1035 hook] round 10: the camera aims at a fight's land
 	solid_ready = lanes.signature != "" and lanes.signature == lanes.current_key(self) and not lanes.cells.is_empty()
 	battle_fx.begin()
 	if fx_warm_frames > 0:
@@ -4775,7 +4787,8 @@ static func troop_zoom_limit() -> float:
 	return 132.0 * (1.0 + (PcGraphics.detail_reach - 1.0) * 0.6)
 
 func update_camera(delta: float, snap := false) -> void:
-	if not snap and camera_target == target and camera_zoom == zoom and camera_yaw == world_yaw:
+	if not snap and camera_target == target and camera_zoom == zoom and camera_yaw == world_yaw \
+			and not (map_name == "world" and WorldAim.easing()):  # [beasts-visible-1035 hook] round 10: a fight's lift eases
 		if camera_dirty:
 			refresh_camera_visibility()
 		return
@@ -4805,7 +4818,7 @@ func apply_camera_pose() -> void:
 		camera.position = camera_target + Vector3(75, 83, 75)
 		camera.look_at(camera_target, Vector3.UP)
 	else:
-		var world_target := Vector3(camera_target.x, 1, camera_target.z)
+		var world_target := Vector3(camera_target.x, WorldAim.height(self, camera_target), camera_target.z)  # [beasts-visible-1035 hook] was y 1
 		var direction := Vector3(0, sin(WORLD_CAMERA_TILT), cos(WORLD_CAMERA_TILT)).rotated(Vector3.UP, camera_yaw)
 		camera.position = world_target + direction * camera_zoom
 		camera.look_at(world_target, Vector3.UP)
@@ -4827,14 +4840,17 @@ func commit_direct_manipulation() -> void:
 func ground_at(screen_position: Vector2) -> Vector3:
 	var origin := camera.project_ray_origin(screen_position)
 	var ray := camera.project_ray_normal(screen_position)
-	var height := camera_target.y if map_name == "city" else 1.0
+	var height := camera_target.y if map_name == "city" else WorldAim.height(self, camera_target)  # [beasts-visible-1035 hook] was 1.0
 	if absf(ray.y) < 0.001:
 		return camera_target
 	return origin + ray * ((height - origin.y) / ray.y)
 
 func drag_between(previous: Vector2, current: Vector2) -> void:
 	# Projection-aware: works with perspective, orthographic view, rotation and aspect ratio.
-	shift_camera_target(ground_at(previous) - ground_at(current))
+	if map_name == "world":
+		shift_camera_target(WorldAim.drag_shift(self, previous, current))  # [beasts-visible-1035 hook] round 10: the land under the finger
+	else:
+		shift_camera_target(ground_at(previous) - ground_at(current))
 	commit_direct_manipulation()
 
 func pinch_between(previous: Vector2, current: Vector2, ratio: float) -> void:
@@ -4896,6 +4912,7 @@ func attach_forest_world(gate := Callable()) -> void:
 	world.city_state = forest_last_state.get("city", {}) if forest_last_state.get("city") is Dictionary else {}
 	var adventure: Variant = forest_last_state.get("adventure")
 	world.initial_adventure = adventure if adventure is Dictionary else {}
+	world.lair_fog = BeastGlades.fog_bits_of(forest_last_state.get("encounters", []))  # [beasts-visible-1035 hook] round 10
 	add_child(world)
 	await world.setup(self, city_ground_meshes)
 	if not is_instance_valid(world) or not is_inside_tree():

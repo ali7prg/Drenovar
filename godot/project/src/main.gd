@@ -2811,6 +2811,10 @@ func focus_fight(army_id: String, position: Vector3) -> void:
 	# The world map's soldiers are half the city's size (build 1021): its fight is
 	# framed closer.
 	stage.zoom = minf(stage.zoom, 34.0 if map_name == "city" else 36.0)
+	if map_name == "world":  # [beasts-visible-1035 hook] round 11: the fight's picture keeps off the void past the map's edge
+		var framed: Dictionary = Landscape.WorldAim.framing(stage, position, stage.zoom)
+		stage.target += framed.offset
+		stage.zoom = framed.zoom
 
 func release_inactive_scene() -> void:
 	prewarm_paused_until = Time.get_ticks_msec() + 10 * 60 * 1000

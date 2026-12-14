@@ -33,6 +33,7 @@ static var hide_resource_inside_wall := true
 static var thin_inner_meadows := true
 const SHADER := preload("res://src/trees/owner_tree.gdshader")
 const YardRule := preload("res://src/trees/yard_rule.gd")
+const BeastGlades := preload("res://src/beasts/beast_glades.gd")  # [beasts-visible-1035 hook] the glades round the beasts' lairs
 const CARD_SHADER := preload("res://src/trees/owner_tree_card.gdshader")
 ## World map: the 0.5.9 scenery trees (heights of their own models at scale 1, m) -> owner species.
 const WORLD_TREES := {
@@ -172,11 +173,15 @@ static func yard_context(city: Dictionary, data: Dictionary) -> Dictionary:
 	var ctx := YardRule.context(city, data, woods)
 	if (city.get("buildings", []) as Array).is_empty():
 		ctx.level = 1
+	ctx.glades = BeastGlades.lines  # [beasts-visible-1035 hook] the lairs of the state the city draws
 	return ctx
 
 
 static func tree_gone(tree: Dictionary, ctx: Dictionary) -> bool:
 	if thin_inner_meadows and YardRule.is_meadow(String(tree.get("id", ""))):
+		return true
+	# [beasts-visible-1035 hook] a tree whose drawn spot is in a beast's glade is not drawn, offered or solid
+	if BeastGlades.covers(YardRule.drawn_spot(tree), 0.0, ctx.get("glades", [])):
 		return true
 	return hide_resource_inside_wall and YardRule.in_yard_drawn(tree, ctx)  # round 5: its drawn slot too
 

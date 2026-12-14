@@ -30,6 +30,25 @@ const SOLID = new Set(['mossy_rocks', 'stone_pile', 'broken_rock', 'cluster_boul
   'fallen_log', 'exposed_roots', 'wooden_fence', 'rock_massif', 'rock_spire', 'jagged_spires', 'rock_ridge', 'snow_peak', 'cliff_edge',
   'rock_cave', 'stone_ruins', 'ancient_columns', 'broken_wagon', 'abandoned_lookout', 'abandoned_cottage', 'timber_forest',
   'small_timber_patch', 'iron_deposit', 'stone_quarry', 'gold_deposit', 'dead_tree_large']);
+// Build 1035, beasts visible in fights (task #13): a glade round every creature site of the world map (world62.mjs
+// worldCreatureSites: its spot and both ends of its patrol), WORLD_GLADE_R metres round the patrol line: no tree, solid
+// thing (the SOLID set) or bush there — the device leaves the same items out of the scenery it draws (landscape.gd
+// build_world_scenery hook, src/beasts/beast_glades.gd world_covers), so the fight is in the open and no patrol leg
+// walks through a trunk or a rock.
+const {worldCreatureSites} = await import(pathToFileURL(`${server}/DRENOVAR-Server-v92/gameplay37/server/world62.mjs`).href);
+const WORLD_GLADE_R = 8;
+const GLADE_KINDS = [...SOLID, 'round_bush', 'berry_bush', 'dry_shrub'];
+const glades = worldCreatureSites.map(s => {
+  const [a, b] = Array.isArray(s.patrol) && s.patrol.length >= 2 ? s.patrol : [s.position, s.position];
+  return [Math.round(a.x * 100) / 100, Math.round(a.z * 100) / 100, Math.round(b.x * 100) / 100, Math.round(b.z * 100) / 100, WORLD_GLADE_R];
+});
+const segGap = (x, z, g) => {
+  const dx = g[2] - g[0], dz = g[3] - g[1], l = dx * dx + dz * dz, t = l > 0 ? Math.max(0, Math.min(1, ((x - g[0]) * dx + (z - g[1]) * dz) / l)) : 0;
+  return Math.hypot(x - g[0] - dx * t, z - g[1] - dz * t);
+};
+const inGlade = (x, z) => glades.some(g => segGap(x, z, g) < g[4]);
+const gladeKind = (id, spec) => !!spec.tree || GLADE_KINDS.includes(id);
+let gladed = 0;
 const r2 = v => Math.round(v * 100) / 100;
 const discs = [], boxes = [];
 const box = (x, z, rotation, scale, f, k = 1) => {
@@ -40,6 +59,7 @@ const box = (x, z, rotation, scale, f, k = 1) => {
 };
 for (const item of game.environment) {
   const id = String(item.id), spec = game.environmentModels[id] ?? {}, scale = Number(item.scale);
+  if (gladeKind(id, spec) && inGlade(Number(item.x), Number(item.z))) { gladed++; continue; }
   if (spec.tree) { discs.push([r2(item.x), r2(item.z), r2(TRUNK * scale)]); continue; }
   if (!SOLID.has(id) || !footprints[id]) continue;
   box(Number(item.x), Number(item.z), Number(item.rotation), scale, footprints[id]);
@@ -81,7 +101,8 @@ const heights = Buffer.alloc(HX * HZ * 2);
 for (let iz = 0; iz < HZ; iz++) for (let ix = 0; ix < HX; ix++) heights.writeInt16LE(Math.round(field.height(X0 + ix * HEIGHT_GRID, Z0 + iz * HEIGHT_GRID) * 10), (iz * HX + ix) * 2);
 const note = 'godot/tools/world-solids-1035.mjs (build 1035 solids): the world map\'s solids, shared by the device and the server';
 const table = JSON.stringify({version: 1, source: note, x0: X0, z0: Z0, nx: NX, nz: NZ, cliff_grid: GRID, discs, boxes, ...kinds,
+  glades, glade_kinds: GLADE_KINDS,
   height_grid: HEIGHT_GRID, hx: HX, hz: HZ, heights: heights.toString('base64')});
 fs.writeFileSync(`${repo}godot/project/data/world_march/world_solids.json`, table);
 fs.writeFileSync(`${server}/v6/world-solids.json`, table);
-console.log(JSON.stringify({discs: discs.length, boxes: boxes.length, cliff_runs: kinds.cliffs.length, cliff_cells: cliffCells, sea_runs: kinds.sea.length, water_runs: kinds.water.length}));
+console.log(JSON.stringify({glades: glades.length, gladed, discs: discs.length, boxes: boxes.length, cliff_runs: kinds.cliffs.length, cliff_cells: cliffCells, sea_runs: kinds.sea.length, water_runs: kinds.water.length}));

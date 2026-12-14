@@ -217,6 +217,7 @@ func prepare(owner) -> void:
 #    in front of the wall over its ground slab, which is walked over).
 const FieldRules = preload("res://src/field_march/field_rules.gd")
 const OwnerTrees = preload("res://src/trees/owner_trees.gd")
+const BeastGlades = preload("res://src/beasts/beast_glades.gd")
 const WALL_PARTS := ["footing", "tower_footing", "tower_base_stone", "gate_doors"]
 ## The gate scene is read in cells of GATE_CELL of its own units, between GATE_LOW and GATE_HIGH of them above
 ## its origin (a soldier's body; its ground slab lies below).
@@ -239,7 +240,11 @@ func add_wall() -> void:
 		for d: Array in forest.get(section, []):
 			if maxf(absf(float(d[0])), absf(float(d[1]))) > FieldRules.FIELD_BOUND + 10.0:
 				continue
-			if section in ["trees", "trunks"] and FieldRules.in_meadow(ctx, Vector2(float(d[3]), float(d[4])) if d.size() > 4 else Vector2(float(d[0]), float(d[1]))):
+			var own := Vector2(float(d[3]), float(d[4])) if d.size() > 4 else Vector2(float(d[0]), float(d[1]))
+			if section in ["trees", "trunks"] and FieldRules.in_meadow(ctx, own):
+				continue
+			# [beasts-visible-1035] no tree, rock or fallen trunk in a beast's glade (BeastGlades; the landmarks stay)
+			if section != "marks" and BeastGlades.covers(own, 0.0, ctx.get("glades", [])):
 				continue
 			add_disc(Vector2(float(d[0]), float(d[1])), float(d[2]))
 	var walls = stage.walls

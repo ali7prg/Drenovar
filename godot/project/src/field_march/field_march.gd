@@ -236,8 +236,8 @@ func _refresh_rules() -> void:
 	var adventure: Variant = ui.state.get("adventure")
 	var fog: Variant = adventure.get("fog") if adventure is Dictionary else null
 	rules.set_fog(str(fog.get("visibleBase64", "")) if fog is Dictionary and fog.get("visibleBase64") != null else "")
+	rules.set_lairs(ui.state.get("encounters", []))  # (round 10 of task #13: also the seen land round the lairs)
 	fog_hash = hash(rules.fog_bits)  # round 5: a reach map per state of the land seen
-	rules.set_lairs(ui.state.get("encounters", []))
 	for army: Dictionary in ui.state.get("armies", []):
 		if army.get("field", false) and own(army) and str(army.get("map", "city")) == "city" \
 				and army.get("status") in ["outbound", "stationed"] and army.get("fieldPoint") is Dictionary:
@@ -257,7 +257,9 @@ var trees_key := ""
 func _refresh_trees() -> void:
 	var city: Dictionary = ui.state.get("city", {})
 	var felled: Array = city.get("progress", {}).get("felled", [])
-	var key := "%d|%s|%d|%s" % [felled.size(), str(felled.back()) if not felled.is_empty() else "", (city.get("buildings", []) as Array).size(), rules_key]
+	# beasts-visible-1035: the beasts' glades too (a lair moved: its trees come back, the new glade's go)
+	var key := "%d|%s|%d|%s|%s" % [felled.size(), str(felled.back()) if not felled.is_empty() else "", (city.get("buildings", []) as Array).size(), rules_key,
+		OwnerTrees.BeastGlades.key]
 	if key == trees_key:
 		return
 	trees_key = key

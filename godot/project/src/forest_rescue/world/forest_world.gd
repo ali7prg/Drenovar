@@ -22,6 +22,8 @@ const ForestWater = preload("res://src/forest_rescue/world/forest_water.gd")
 const ForestQuarry = preload("res://src/forest_rescue/world/forest_quarry.gd")
 const OwnerTrees = preload("res://src/trees/owner_trees.gd")
 const YardRule = preload("res://src/trees/yard_rule.gd")
+const BeastGlades = preload("res://src/beasts/beast_glades.gd")  # [beasts-visible-1035 hook] the glades round the beasts' lairs
+const BeastFightFade = preload("res://src/beasts/beast_fight_fade.gd")  # [beasts-visible-1035 hook] trees in front of a fight fade
 ## Build 1035: the tree plan over the base layout (groves like Viking Rise, the owner's three trees):
 ## src/trees/tools/build_owner_groves.gd.
 const OWNER_PLAN := "res://data/trees/owner_forest_plan.json"
@@ -93,6 +95,9 @@ var setup_ms := {}
 ## before the kit forest replaces the 1021 trees.
 var deferred_commit := false
 var initial_adventure: Dictionary = {}   # deferred setup: state.adventure as the city was presented
+## [beasts-visible-1035 hook] round 10: the fog cells clear round the city beasts' lairs (BeastGlades.fog_bits_of
+## of the state's encounters; empty: none), ORed into the projection (apply_adventure).
+var lair_fog := PackedByteArray()
 var _pending_tiles: Array = []
 var _pending_river := false
 var setup_stage := ""                    # entry probe: the setup step running in the current frame
@@ -682,6 +687,8 @@ func apply_state_hint(state: Dictionary) -> void:
 		return
 	var adv: Variant = state.get("adventure", {})
 	var key := JSON.stringify(adv) if adv is Dictionary else "{}"
+	lair_fog = BeastGlades.fog_bits_of(state.get("encounters", []))  # [beasts-visible-1035 hook] (round 10)
+	key += Marshalls.raw_to_base64(lair_fog)  # [beasts-visible-1035 hook] the lairs moved: the fog follows them
 	if key == _last_hint:
 		return
 	_last_hint = key
@@ -838,6 +845,7 @@ func _yard_context(city: Dictionary) -> Dictionary:
 	# the server applies the yard part only to a city with buildings
 	if (city.get("buildings", []) as Array).is_empty():
 		ctx.level = 1
+	ctx.glades = BeastGlades.lines  # [beasts-visible-1035 hook] the glades round the beasts' lairs
 	return ctx
 
 
@@ -1006,6 +1014,8 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false, kee
 			xz = _fallback_spot(tree.id, original, exclusions)
 		if _tree_removed(tree, yard_ctx):
 			continue
+		if BeastGlades.covers(YardRule.drawn_spot(tree), 0.0, yard_ctx.glades):
+			continue  # [beasts-visible-1035 hook] its drawn spot in a beast's glade: not drawn, offered, solid, no stump
 		# from hall III a kept tree never stands inside the drawn wall (or within 1 m of it): its planned
 		# spot may, its server spot does not (YardRule's margin is measured for that)
 		if xz != original and _decor_blocked_by_wall(xz):
@@ -1044,7 +1054,8 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false, kee
 	part = Time.get_ticks_usec()
 	for item in layout.get("trees", []):
 		var xz := Vector2(float(item[0]), float(item[1]))
-		if _city_blocked(xz, exclusions, 0.0) or _decor_blocked_by_wall(xz) or _on_bent_trail(xz) or _in_meadow(xz, yard_ctx):
+		if _city_blocked(xz, exclusions, 0.0) or _decor_blocked_by_wall(xz) or _on_bent_trail(xz) or _in_meadow(xz, yard_ctx) \
+				or BeastGlades.covers(xz, 0.0, yard_ctx.glades):  # [beasts-visible-1035 hook] none in a beast's glade
 			continue
 		var look := layout_look(int(item[2]), float(item[5]))
 		var mesh := _tree_mesh(int(look[0]))
@@ -1071,6 +1082,8 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false, kee
 				continue
 			if inner and town_check and stage.in_town(xz.x, xz.y):
 				continue
+			if BeastGlades.covers(xz, 0.0, yard_ctx.glades):
+				continue  # [beasts-visible-1035 hook] open ground round a beast's lair: no understory, rock or log
 			# field march round 5 (R5.2): no fallen trunk in the meadow band round the town (a log whole, by its spot)
 			if Rules.UNDERSTORY[clampi(int(item[2]), 0, Rules.UNDERSTORY.size() - 1)] == "trunk" and _in_meadow(xz, yard_ctx):
 				continue
@@ -1099,7 +1112,7 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false, kee
 	part = Time.get_ticks_usec()
 	# art/01 S-G: the old tree at its mark (build 1035: the owner's oak, every tree is one of the three)
 	# with pale limestone stones round it (the bones module stands beside it, ForestLandmarks DEAD_TREE_SET).
-	if landmarks != null and landmarks.dead_tree_spot != Vector2.INF:
+	if landmarks != null and landmarks.dead_tree_spot != Vector2.INF and not BeastGlades.covers(landmarks.dead_tree_spot, 3.0, yard_ctx.glades):  # [beasts-visible-1035 hook]
 		var dead := _tree_mesh(Rules.OWNER_OAK)
 		if not dead.is_empty():
 			var spot: Vector2 = landmarks.dead_tree_spot
@@ -1407,6 +1420,7 @@ func _update_occluders(delta: float) -> void:
 		var reach := zoom * 1.1
 		_gather_targets(_actors, 2.0, focus, reach)
 		_gather_targets(_props, 2.6, focus, reach)
+	BeastFightFade.gather(stage, _occluder_targets)  # [beasts-visible-1035 hook] a fight's beast and soldiers, at any zoom
 	occluders.update_targets(_occluder_targets, delta)
 
 
@@ -1448,6 +1462,7 @@ func apply_adventure(adv: Dictionary) -> void:
 	if adventure.is_empty() or (locked and text.is_empty()):
 		for i in ForestFog.BYTES:
 			bits[i] = bits[i] | anchor_bits[i]
+	BeastGlades.add_fog(bits, lair_fog)  # [beasts-visible-1035 hook] the ground round a beast's lair is known land
 	projection_bits = bits
 	fog_revision = int(fog_state.get("revision", fog_revision))
 	# Hold the entrance corridor closed until the hall-III intro plays it (or the intro is done).

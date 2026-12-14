@@ -205,16 +205,32 @@ func retry_pending() -> Dictionary:
 func has_pending_retry() -> bool:
 	return not pending.is_empty() and not in_flight
 
+## The previous command may still be awaiting a response or a retry timer.
+## Replace the dictionary to invalidate only that coroutine, not the next player's order.
+func reset_profile() -> void:
+	pending = {}
+	in_flight = false
+	adv = {}
+	primed = false
+	last_result = {}
+	seen.clear()
+	seen_queue.clear()
+
 func _deliver() -> Dictionary:
+	var delivery := pending
 	in_flight = true
 	network_status.emit("pending", content.text("network.pending"))
 	if not pending.has("first_sent"):
 		pending.first_sent = Time.get_ticks_msec()
 	while true:
+		if not is_same(pending, delivery):
+			return {"ok": false, "cancelled": true, "error": "STALE_PROFILE"}
 		# 1022: requests no longer wait for one another (main.send_request never refuses).
 		pending.attempts = int(pending.attempts) + 1
 		sent_log.append({"key":pending.key, "body":pending.body.duplicate(true), "attempt":pending.attempts})
 		var response: Dictionary = await host.request("command", pending.body, pending.key)
+		if not is_same(pending, delivery):
+			return {"ok": false, "cancelled": true, "error": "STALE_PROFILE"}
 		var verdict := classify(response)
 		if verdict == "ok":
 			var body: Dictionary = pending.body

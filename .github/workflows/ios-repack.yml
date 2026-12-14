@@ -18,6 +18,7 @@ on:
 
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -77,7 +78,25 @@ jobs:
           templates="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           python3 godot/tools/ios-template.py "$templates/ios.zip"
           echo "${GODOT_VERSION}.stable" > "$templates/version.txt"
+      - name: Reuse verified RC9 art for the accounts-only revision
+        if: github.ref == 'refs/heads/codex/ios-accounts-1036-1' && steps.meta.outputs.build == '1036.1'
+        id: art
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The source tree of the generator is identical to fd75fac4. Its successful two-pass
+          # reproducibility run 49396719313 produced this artifact. Expired cache = rebuild.
+          test "$(git rev-parse HEAD:godot/art/buildings-v6)" = adf26c752c4caa82b892692f1559466802aa4578 || exit 0
+          archive="$RUNNER_TEMP/verified-art.zip"
+          if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16811764306/zip" > "$archive"; then
+            echo "de9bfb9de86006990980599165319b2aab3b6e42583b5743ae468cbefc0612cb  $archive" | sha256sum -c -
+            unzip -p "$archive" '*native-assets.zip' > "$RUNNER_TEMP/native-assets.zip"
+            unzip -oq "$RUNNER_TEMP/native-assets.zip" -d godot/project/assets/city/architecture-v6
+            echo 'reused=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Generate and verify V6 native buildings and siege model
+        if: steps.art.outputs.reused != 'true'
         run: DRENOVAR_GODOT_BIN="$GODOT_BIN" python3 godot/art/buildings-v6/build_all.py --native-only --package-dir "$RUNNER_TEMP/v6-art"
       - name: Export the game pack from this commit
         run: |
@@ -88,7 +107,8 @@ jobs:
           python3 godot/tools/check-ios-pack.py "$RUNNER_TEMP/export/DRENOVAR.pck"
       - name: Verify interactive entry, account screen, both maps and unchanged model coverage
         run: |
-          XDG_DATA_HOME="$RUNNER_TEMP/empty-game-profile" timeout 300 "$GODOT_BIN" --headless --main-pack "$RUNNER_TEMP/export/DRENOVAR.pck" -s "$GITHUB_WORKSPACE/godot/tools/verify_playable_pack.gd" 2>&1 | tee "$RUNNER_TEMP/verify.log"
+          XDG_DATA_HOME="$RUNNER_TEMP/empty-game-profile" timeout 300 "$GODOT_BIN" --headless --main-pack "$RUNNER_TEMP/export/DRENOVAR.pck" -s "$GITHUB_WORKSPACE/godot/tools/verify_playable_pack.gd" -- --verify-mobile-accounts 2>&1 | tee "$RUNNER_TEMP/verify.log"
+          test "${PIPESTATUS[0]}" -eq 0
           if grep -q 'SCRIPT ERROR\|ERROR:' "$RUNNER_TEMP/verify.log"; then exit 1; fi
           grep -q '"failures":\[\]' "$RUNNER_TEMP/verify.log"
           cp "$RUNNER_TEMP/export/DRENOVAR.pck" "$RUNNER_TEMP/DRENOVAR-game-${{ steps.meta.outputs.build }}.pck"
@@ -119,6 +139,20 @@ jobs:
             ${{ runner.temp }}/DRENOVAR-game-${{ steps.meta.outputs.build }}.pck
             ${{ runner.temp }}/DRENOVAR-game-evidence-${{ steps.meta.outputs.build }}.zip
           retention-days: 3
+      - name: Attach the isolated 1036.1 build to a new owner draft
+        if: github.ref == 'refs/heads/codex/ios-accounts-1036-1' && steps.meta.outputs.bundle == 'com.drenovar.game.v6test.rc1036' && steps.meta.outputs.build == '1036.1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=ios-sidestore-v0.6.0-b1036-1
+          ipa=DRENOVAR-game-1036.1.ipa
+          (cd "$RUNNER_TEMP" && sha256sum "$ipa" > "$ipa.sha256")
+          # No clobber, publishing or reuse of the previous candidate's assets.
+          gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
+            --title "DRENOVAR 1036.1 · iPhone для SideStore · вход по почте" \
+            --notes-file godot/runtime-audit-1036.1/RELEASE-RU.md \
+            "$RUNNER_TEMP/$ipa" "$RUNNER_TEMP/$ipa.sha256"
       - name: Publish as a test pre-release (direct download link)
         if: steps.meta.outputs.bundle != 'com.drenovar.game.v6test.rc1036'
         env:

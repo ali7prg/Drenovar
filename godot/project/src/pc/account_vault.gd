@@ -1,5 +1,5 @@
 extends RefCounted
-## Profiles saved on this computer (accounts-v1, PC builds from 1033).
+## Profiles saved on this device (accounts-v1, PC 1033+ and iOS 1036.1+).
 ##
 ## Every profile is a device key of the shared server ("device.<64 hex>": the server knows only its
 ## hash) and what the account window shows about it (game ID, nickname, settlement, world, hall, linked
@@ -228,10 +228,17 @@ func _write(plain: String) -> bool:
 	_mutex.lock()
 	protection = "dpapi" if kind == MAGIC_DPAPI else "file-key"
 	_mutex.unlock()
-	# The 1032 store kept the key in a file next to its own key; once the sealed record holds it,
-	# the old copy goes (the cached city stays, it holds no key).
-	if FileAccess.file_exists(SessionStore.SESSION_PATH):
-		DirAccess.remove_absolute(SessionStore.SESSION_PATH)
+	# Retire only an imported device key after reading it back from the committed file.
+	# A legacy token or unreadable login may still be needed by the older installation.
+	if migrated_from_1032 and FileAccess.file_exists(SessionStore.SESSION_PATH):
+		var old := SessionStore.read_session()
+		if SessionStore.is_device(old):
+			var persisted: Variant = read_record(PATH)
+			if persisted is Dictionary and persisted.get("profiles") is Array:
+				for entry in persisted.profiles:
+					if entry is Dictionary and entry.get("session", "") == old:
+						DirAccess.remove_absolute(ProjectSettings.globalize_path(SessionStore.SESSION_PATH))
+						break
 	return true
 
 # ------------------------------------------------------------------ DPAPI (Windows)
@@ -310,6 +317,8 @@ static func file_key(create: bool) -> PackedByteArray:
 		var stored := FileAccess.get_file_as_bytes(KEY_PATH)
 		if stored.size() == 32:
 			return stored
+		# A truncated or temporarily unavailable key must never be overwritten.
+		return PackedByteArray()
 	if not create:
 		return PackedByteArray()
 	var secret := Crypto.new().generate_random_bytes(32)

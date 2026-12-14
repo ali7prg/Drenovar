@@ -27,20 +27,25 @@ func run() -> void:
 	if Lang.language != "en": failures.append("a fresh install must start in English")
 	if Lang.table.size() < 2000 or Lang.ru_table.is_empty() or Lang.patterns.is_empty(): failures.append("language tables missing from the pack")
 	var accounts = game.get("account_flow")
+	var mobile_accounts := OS.has_feature("mobile_accounts") or OS.get_environment("DRENOVAR_MOBILE_ACCOUNTS") == "1"
+	if "--verify-mobile-accounts" in OS.get_cmdline_user_args() and not OS.has_feature("mobile_accounts"):
+		failures.append("iOS export lost the native account feature")
+	if mobile_accounts and (accounts == null or game.get("pc_profile") != null):
+		failures.append("mobile export must have profiles without desktop controls")
 	if accounts != null:
-		# Build 1033 (PC packs): a fresh install plays the intro first (its loading, then the story) with
+		# Native account builds: a fresh install plays the intro first (its loading, then the story) with
 		# «Skip intro» and «Played before? Sign in»; the save window follows it. No device key exists and
 		# nothing reaches the server before a choice.
 		var first_deadline := Time.get_ticks_msec() + 60000
 		while not game.launch_done and Time.get_ticks_msec() < first_deadline:
 			await process_frame
 		await process_frame
-		if not accounts.first_launch: failures.append("a fresh PC install must start as a first launch")
+		if not accounts.first_launch: failures.append("a fresh native install must start as a first launch")
 		if not str(game.session).is_empty(): failures.append("a device key exists before the account choice")
-		if root.find_child("FirstLaunchIntro", true, false) == null and game.story_flow.intro == null: failures.append("the intro must open a fresh PC install")
+		if root.find_child("FirstLaunchIntro", true, false) == null and game.story_flow.intro == null: failures.append("the intro must open a fresh native install")
 		if game.api.requests_total != 0: failures.append("the first launch must send nothing before the choice")
 		if root.find_child("AlreadyPlayed", true, false) == null: failures.append("«Played before? Sign in» must be on the first screen")
-		if root.find_child("SignInGoogle", true, false) != null or root.find_child("LinkGoogle", true, false) != null: failures.append("no Google sign-in in the PC build")
+		if root.find_child("SignInGoogle", true, false) != null or root.find_child("LinkGoogle", true, false) != null: failures.append("no Google sign-in in the native build")
 	elif not game.modal.visible or game.modal_title.text != Lang.t("Аккаунт"): failures.append("account entry missing")
 	if not is_instance_valid(game.stage.combat_view): failures.append("combat presentation missing from main game")
 	# Build 1021: data read at run time by the march lanes and the town plan.
@@ -96,11 +101,11 @@ func run() -> void:
 	if models != 11 or architecture != 162: failures.append("model coverage changed")
 	for kept in ["ENG-01", "ENG-02", "ENG-03", "ENG-04", "ENG-06"]:
 		if not game.data.unitModels.has(kept): failures.append("missing unit model " + kept)
-	# Only the desktop account flow starts on a local town with an
-	# adventure. Fresh mobile installs wait at the login panel.
+	# Native account builds run the intro on a local town before signing in.
 	if accounts != null:
 		await verify_forest(game, failures)
 		print("Packed forest state=", game.stage.forest_attach_state, " requests=", game.api.requests_total)
+		await verify_native_entry(game, failures)
 	if game.api.requests_total != 0: failures.append("first launch sent a request before account choice")
 	game.queue_free()
 	for i in 35:
@@ -141,3 +146,38 @@ func verify_forest(game, failures: Array[String]) -> void:
 			if fog.target_pending():
 				failures.append("forest fog did not finish")
 	await create_timer(0.75).timeout
+
+
+# Exercise the actual buttons with the production endpoint configured. No code is sent.
+func verify_native_entry(game, failures: Array[String]) -> void:
+	var played := root.find_child("AlreadyPlayed", true, false) as Button
+	if played == null:
+		failures.append("returning-player action vanished during startup")
+		return
+	played.pressed.emit()
+	await process_frame
+	await process_frame
+	var body: Control = game.modal_body
+	if not body.find_child("EmailField", true, false) is LineEdit or not body.find_child("SendCode", true, false) is Button:
+		failures.append("returning players must reach email sign-in")
+	for node in body.find_children("*", "", true, false):
+		if (node is Button or node is Label) and "chatgpt" in str(node.text).to_lower():
+			failures.append("legacy provider in native sign-in")
+	var pair := body.find_child("EnterPair", true, false) as Button
+	if pair == null:
+		failures.append("missing previous-installation transfer")
+		return
+	pair.pressed.emit()
+	await process_frame
+	await process_frame
+	var field := body.find_child("PairInput", true, false) as LineEdit
+	var accept := body.find_child("PairAccept", true, false) as Button
+	if field == null or accept == null:
+		failures.append("connection code controls missing")
+		return
+	field.text = "123456"
+	accept.pressed.emit()
+	await process_frame
+	if game.api.requests_total != 0 or str(game.session) != "":
+		failures.append("invalid device code must not send a request or create a profile")
+	print("Native sign-in checked, email and transfer, desktop controls=", game.pc_profile != null)

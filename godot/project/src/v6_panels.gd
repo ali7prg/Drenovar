@@ -788,8 +788,7 @@ func archive() -> void:
 ## One press, one code (QA 1032-pc3): an answer slower than 3.5 s used to bring in the network
 ## pool's second try of the same request; the server made a second code for it and dropped the
 ## first, which was the one shown (HTTP 409 on the other device). A timeout above the pool's 15 s
-## limit for second tries sends it once; the server's answer to a repeated Idempotency-Key is the
-## same code (pairing-replay-v1). A press while the code is on its way does not ask again.
+## limit for second tries sends it once. Each new creation invalidates the previous code.
 var pairing_in_flight := false
 
 func pairing_code() -> void:
@@ -803,6 +802,12 @@ func pairing_code() -> void:
 		ui.message.text = ""
 	if response.has("error"):
 		ui.show_error(response)
+		return
+	if response.get("cancelled", false):
+		return
+	var code := str(response.get("code", ""))
+	if code.length() != 16 or not code.is_valid_hex_number(false):
+		ui.message.text = Lang.t("Не удалось получить код подключения. Повторите попытку.")
 		return
 	menu_view.pairing(response)
 

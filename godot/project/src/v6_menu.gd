@@ -457,8 +457,8 @@ func city_actions() -> void:
 # ------------------------------------------------------------------ account
 
 func account() -> void:
-	if ui.get("account_flow") != null and ui.login_proof.is_empty():
-		pc_account()
+	if ui.get("account_flow") != null:
+		native_account()
 		return
 	var started := Time.get_ticks_usec()
 	var primary := primary_server()
@@ -541,11 +541,9 @@ func account() -> void:
 	version_line()
 	last_open_usec = Time.get_ticks_usec() - started
 
-## PC builds (1033): the active profile of this computer — the address it is saved with (or «Save
-## settlement»), «Switch account», «Sign out», its names, the archive and another device by code. No
-## ChatGPT sign-in is needed (it stays only as the restore of a 1032 base in the email sign-in window).
+## Native accounts use email, local profile selection and a one-time device transfer.
 ## Without an active profile the start window of the first launch opens.
-func pc_account() -> void:
+func native_account() -> void:
 	var started := Time.get_ticks_usec()
 	if not ui.connected():
 		ui.account_flow.show_choice()
@@ -579,7 +577,10 @@ func pc_account() -> void:
 	last_open_usec = Time.get_ticks_usec() - started
 
 func version_line() -> void:
-	var line: Label = UiKit.label(ui.modal_body, Lang.t("Версия %s · сборка %s") % [ProjectSettings.get_setting("application/config/version"), ProjectSettings.get_setting("application/config/build_number", "")], 14, UiKit.INK_MUTED)
+	var build := str(ProjectSettings.get_setting("application/config/build_number", ""))
+	if OS.has_feature("ios") or OS.has_feature("mobile_accounts"):
+		build = str(ProjectSettings.get_setting("application/config/ios_revision", build))
+	var line: Label = UiKit.label(ui.modal_body, Lang.t("Версия %s · сборка %s") % [ProjectSettings.get_setting("application/config/version"), build], 14, UiKit.INK_MUTED)
 	line.name = "VersionLine"
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 

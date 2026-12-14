@@ -308,7 +308,7 @@ func grid_height(ix: int, iz: int) -> float:
 ## its coarser grid rises above it (concave spots such as the edge of a flattened plot).
 func ground_y(x: float, z: float) -> float:
 	var y := NAN
-	if not green_yards.is_empty() and in_green_yard(Vector2(x, z)) and mask_cover(x, z) < 0.5:
+	if not green_yards.is_empty() and in_green_yard(Vector2(x, z), true) and mask_cover(x, z) < 0.5:
 		# The grass round a market's own square: the town ground is not drawn there.
 		y = terrain_y(x, z)
 	else:
@@ -320,9 +320,14 @@ func ground_y(x: float, z: float) -> float:
 	return y
 
 ## Inside the lot of a market that draws its own square (its fence and counters are solid).
-func in_green_yard(p: Vector2) -> bool:
+func in_green_yard(p: Vector2, include_verge := false) -> bool:
 	for rect: Rect2 in green_yards:
 		if rect.has_point(p):
+			return true
+		# A street can skirt the green yard with a hairline gap. The yard inset
+		# and the frayed paving edge leave up to two cells of grass between them.
+		# Include only the verge next to a street, never for footprint exemptions.
+		if include_verge and rect.grow(2.0 * TownPlan.CELL).has_point(p) and on_street_band(p, -TownPlan.CELL):
 			return true
 	return false
 
@@ -547,7 +552,7 @@ func painted(x: float, z: float) -> bool:
 		return false
 	if not floors.is_empty() and not is_nan(floor_at(Vector2(x, z))):
 		return true
-	if in_green_yard(Vector2(x, z)):
+	if in_green_yard(Vector2(x, z), true):
 		return true
 	return mask_painted(x, z)
 
@@ -884,6 +889,10 @@ const MEMO_SIZE := 512
 var memo := PackedByteArray()
 
 func walkable(p: Vector2) -> bool:
+	# A clear cell centre can still leave its edge inside the parade, troop ground or a site.
+	for rect: Rect2 in blocked_rects:
+		if rect.has_point(p):
+			return false
 	var i := floori((p.x + 64.0) / MEMO_CELL)
 	var j := floori((p.y + 64.0) / MEMO_CELL)
 	if i < 0 or j < 0 or i >= MEMO_SIZE or j >= MEMO_SIZE or memo.is_empty():
@@ -1091,6 +1100,11 @@ func build_graph(serial := -1) -> bool:
 	for s in segs:
 		add_node(s[0])
 		add_node(s[1])
+	# A yard exit already on a street can have no lane of its own (TownPlan omits
+	# segments under 5 cm). Split that street at the exit as at other junctions.
+	for lot: Dictionary in plan.lots:
+		if lot.has("exit"):
+			add_node(lot.exit)
 	for i in segs.size():
 		for j in range(i + 1, segs.size()):
 			var hit: Variant = Geometry2D.segment_intersects_segment(segs[i][0], segs[i][1], segs[j][0], segs[j][1])
@@ -1099,14 +1113,16 @@ func build_graph(serial := -1) -> bool:
 	for s in segs:
 		var a: Vector2 = s[0]
 		var d: Vector2 = s[1] - a
-		var box := Rect2(a, Vector2.ZERO).expand(s[1]).grow(0.1)
+		# Junctions less than a walk cell apart are effectively on the same
+		# street. Otherwise a short parallel stub can force walkers to double back.
+		var box := Rect2(a, Vector2.ZERO).expand(s[1]).grow(MEMO_CELL)
 		var along: Array = []
 		for n in g_nodes.size():
 			var q := g_nodes[n]
 			if not box.has_point(q):
 				continue
 			var t := clampf((q - a).dot(d) / d.length_squared(), 0.0, 1.0)
-			if (a + d * t).distance_squared_to(q) < 0.0064:
+			if (a + d * t).distance_squared_to(q) < MEMO_CELL * MEMO_CELL:
 				along.append([t, n])
 		along.sort_custom(func(x, y): return x[0] < y[0])
 		for k in range(1, along.size()):
@@ -1599,7 +1615,10 @@ func fine_clear(a: Vector2, b: Vector2, in_corridor := false) -> bool:
 ## Shortest walk on the 25 cm walkability grid from a to b, within the corridor and at most
 ## `limit` m long ([] when there is none), straightened (string pulling).
 func grid_path(a: Vector2, b: Vector2, limit: float, anywhere := false) -> PackedVector2Array:
-	var box := Rect2(a, Vector2.ZERO).expand(b).grow(5.0)
+	# A door island can need a route round a whole building. Allow room for
+	# an outward and return leg within the same path budget, only for islands.
+	var margin := maxf(5.0, (limit - a.distance_to(b)) * 0.5) if anywhere else 5.0
+	var box := Rect2(a, Vector2.ZERO).expand(b).grow(margin)
 	var x0 := floori((box.position.x + 64.0) / MEMO_CELL)
 	var z0 := floori((box.position.y + 64.0) / MEMO_CELL)
 	var w := ceili(box.size.x / MEMO_CELL) + 1

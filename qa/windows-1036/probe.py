@@ -245,6 +245,12 @@ def measure(name, spec):
         report = {}
     shots = capture(raw, dest)
     result = dict(build=spec['build'], sha256=spec['sha256'], process=process, screenshots=shots, **summarize(report))
+    result['files'] = {}
+    for payload in sorted(exe.parent.iterdir()):
+        if payload.is_file() and payload.name in ('DRENOVAR.exe', 'DRENOVAR.pck', 'README.txt'):
+            with payload.open('rb') as stream:
+                result['files'][payload.name] = {'sha256': hashlib.file_digest(stream, 'sha256').hexdigest(),
+                                                 'bytes': payload.stat().st_size}
     log = raw / 'game.log'
     text = log.read_text(encoding='utf-8', errors='replace') if log.exists() else ''
     result['script_errors'] = text.count('SCRIPT ERROR:')

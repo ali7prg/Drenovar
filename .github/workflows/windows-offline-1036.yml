@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [tour720, intro1440]
+        scenario: [paired, tour720, intro1440]
     env:
       TEST_CASE: ${{ matrix.scenario }}
     runs-on: windows-2022

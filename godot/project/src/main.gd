@@ -3658,12 +3658,13 @@ func warm_panel_textures() -> void:
 ## The dioramas of the construction strip and the turf of its live 3D view, decoded on worker
 ## threads once the server is known to be V6 (the legacy build sheet never shows them), four
 ## at a time, so the decoding does not slow whatever the player opens first.
-func warm_dioramas() -> void:
-	var deadline := Time.get_ticks_msec() + 60000
-	while not is_v6_server():
-		if Time.get_ticks_msec() > deadline or not is_inside_tree():
-			return
-		await get_tree().create_timer(0.5).timeout
+func warm_dioramas(deadline := Time.get_ticks_msec() + 60000) -> void:
+	if not is_v6_server():
+		# A scene may be closed while waiting for V6. A bound callback
+		# disconnects on free without retaining an unfinished timer await.
+		if Time.get_ticks_msec() <= deadline and is_inside_tree():
+			get_tree().create_timer(0.5).timeout.connect(warm_dioramas.bind(deadline), CONNECT_ONE_SHOT)
+		return
 	var types: Array = V6_CARD_KEYS.keys() + ["B04", "B26", "B27"]
 	for start in range(0, types.size(), 4):
 		var batch: Array = types.slice(start, start + 4)

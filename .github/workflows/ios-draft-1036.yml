@@ -1,0 +1,77 @@
+name: Attach verified iPhone 1036 to the owner's GitHub draft
+on:
+  push:
+    branches: [codex/ios-download-1036]
+    paths: [.github/workflows/ios-draft-1036.yml]
+
+# No publication, tag creation, changes to the live game or replacement of assets.
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: ios-draft-1036
+  cancel-in-progress: false
+
+jobs:
+  attach:
+    if: github.repository == 'ali7prg/Drenovar'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_REPO: ali7prg/Drenovar
+      BUILD_RUN: '49406875852'
+      SOURCE: 35e55fc7c95ea764b35e99ae4181c785c9b50b10
+      DRAFT: '482375676'
+      TAG: ios-sidestore-v0.6.0-b1036-rc9
+      IPA: DRENOVAR-game-1036.ipa
+    steps:
+      - name: Download only the successful iOS workflow's artifact for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" |
+            jq -e '.head_sha == env.SOURCE and .path == ".github/workflows/ios-repack.yml" and
+                .head_branch == "codex/ios-sidestore-1036" and .conclusion == "success"' >/dev/null
+          gh run download "$BUILD_RUN" --repo "$GH_REPO" --name "$IPA" --dir "$RUNNER_TEMP/out"
+      - name: Verify the archive, game pack, engine and isolated app identity
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/out"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, plistlib, zipfile
+          def sha(stream):
+              with stream:
+                  return hashlib.file_digest(stream, 'sha256').hexdigest()
+          ipa = pathlib.Path(os.environ['IPA'])
+          lines = pathlib.Path('SHA256.txt').read_text().splitlines()
+          checksum = sha(ipa.open('rb'))
+          assert lines[:2] == [f'{checksum}  {ipa.name}', 'commit ' + os.environ['SOURCE']]
+          audit, _ = json.JSONDecoder().raw_decode('\n'.join(lines[2:]))
+          assert checksum == audit['sha256'] and not audit['signed']
+          prefix = 'Payload/DRENOVAR.app/'
+          with zipfile.ZipFile(ipa) as package:
+              assert not package.testzip()
+              assert len(package.namelist()) == len(set(package.namelist()))
+              info = plistlib.loads(package.read(prefix + 'Info.plist'))
+              assert info['CFBundleVersion'] == '1036'
+              assert info['CFBundleShortVersionString'] == '0.6.0'
+              assert info['CFBundleIdentifier'] == 'com.drenovar.game.v6test.rc1036'
+              assert sha(package.open(prefix + info['CFBundleExecutable'])) == 'd9816f67f540bbebccfdb2a5ecf9460feda71c05247e4e80601caf44973bfaae'
+              assert sha(package.open(prefix + 'DRENOVAR.pck')) == audit['pck_sha256'] == sha(ipa.with_suffix('.pck').open('rb'))
+          ipa.with_suffix('.sha256').write_text(lines[0] + '\n')
+          print(lines[0])
+          PY
+      - name: Add files only to the matching empty draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/out"
+          release="repos/$GH_REPO/releases/$DRAFT"
+          gh api "$release" | jq -e '.draft and .prerelease and .tag_name == env.TAG and
+            .target_commitish == env.SOURCE and (.assets | length) == 0' >/dev/null
+          gh release upload "$TAG" "$IPA" "${IPA%.ipa}.sha256" --repo "$GH_REPO"
+          export DIGEST="sha256:$(sha256sum "$IPA" | cut -d" " -f1)"
+          gh api "$release" | jq -e '.draft and .target_commitish == env.SOURCE and
+            any(.assets[]; .name == env.IPA and .state == "uploaded" and .digest == env.DIGEST)' >/dev/null

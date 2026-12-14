@@ -154,6 +154,13 @@ func run() -> void:
 	print("QA_NET_1023 checks=%d failures=%d" % [checks, failures.size()])
 	for failure in failures:
 		print("  FAIL ", failure)
+	# Resuming can start a background map build. Let it finish and retire
+	# its nodes before freeing the game that owns the build coroutine.
+	game.release_inactive_scene()
+	if not game.prewarm_name.is_empty():
+		game.prewarm_stage.background_gate = Callable()
+		await game.prewarm_finished
+	game.drain_retired_scenes(true)
 	game.queue_free()
 	await frames(2)
 	quit(0 if failures.is_empty() else 1)

@@ -69,7 +69,11 @@ func run() -> void:
 				checks += 1
 				if nodes > baseline_nodes + 8 or mb > baseline_memory + 24.0:
 					failed += 1
-			print("SAMPLE ", JSON.stringify({"ms": elapsed, "cycles":count+1, "nodes":nodes, "MiB":mb, "orphans":Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), "failures": failed}))
+			print("SAMPLE ", JSON.stringify({"ms": elapsed, "cycles":count+1, "nodes":nodes, "MiB":mb,
+				"objects": Performance.get_monitor(Performance.OBJECT_COUNT),
+				"resources": Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT),
+				"requests": game.api.requests_total, "active": game.polls_in_flight,
+				"orphans":Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), "failures": failed}))
 		count += 1
 		await create_timer(8.0).timeout
 	print("QA_SOAK ms=", Time.get_ticks_msec()-started, " cycles=",count," checks=",checks," failures=",failed)

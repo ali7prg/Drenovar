@@ -96,7 +96,48 @@ func run() -> void:
 	if models != 11 or architecture != 162: failures.append("model coverage changed")
 	for kept in ["ENG-01", "ENG-02", "ENG-03", "ENG-04", "ENG-06"]:
 		if not game.data.unitModels.has(kept): failures.append("missing unit model " + kept)
-	print(JSON.stringify({"entry":entry,"build":ProjectSettings.get_setting("application/config/build_number"),"models_loaded":models,"architecture":architecture,"failures":failures,"scope":"Linux exported game pack; no physical iPhone acceptance"}))
+	# Only the desktop account flow starts on a local town with an
+	# adventure. Fresh mobile installs wait at the login panel.
+	if accounts != null:
+		await verify_forest(game, failures)
+		print("Packed forest state=", game.stage.forest_attach_state, " requests=", game.api.requests_total)
+	if game.api.requests_total != 0: failures.append("first launch sent a request before account choice")
 	game.queue_free()
-	await process_frame
+	for i in 35:
+		await process_frame
+	# The autoload outlives the game. Stop it before shutting down
+	# the dummy mixer so that it releases the active Ogg streams.
+	var sound := root.get_node_or_null("Sound")
+	if sound != null:
+		sound.queue_free()
+	await create_timer(0.25).timeout
+	if is_instance_valid(game): failures.append("game scene was not freed")
+	print(JSON.stringify({"entry":entry,"build":ProjectSettings.get_setting("application/config/build_number"),"models_loaded":models,"architecture":architecture,"failures":failures,"scope":"Linux host, exported pack, no device acceptance"}))
 	quit(0 if failures.is_empty() else 1)
+
+
+func verify_forest(game, failures: Array[String]) -> void:
+	# The forest scripts compile off-thread. At a fresh account prompt we
+	# can reach this point before even the HUD has finished compiling.
+	# Exercise the packed fonts and controls before tearing the game down.
+	var forest_deadline := Time.get_ticks_msec() + 90000
+	while not is_instance_valid(game.forest_game) and Time.get_ticks_msec() < forest_deadline:
+		await process_frame
+	if not is_instance_valid(game.forest_game):
+		failures.append("forest startup timed out")
+	else:
+		var hud: Node = game.forest_game.hud
+		if not is_instance_valid(hud) or not hud.is_inside_tree() or not hud.has_method("build_toasts") \
+				or not hud.find_child("LockedCta", true, false) is Button \
+				or not hud.find_child("TargetArrow", true, false) is Control:
+			failures.append("forest HUD absent from exported game")
+		if not await game.forest_game.ensure_world(120000) or game.stage.forest_attach_state != "attached":
+			failures.append("packed forest world failed to attach")
+		else:
+			var fog = game.stage.forest_world.fog
+			var limit := Time.get_ticks_msec() + 45000
+			while fog.target_pending() and Time.get_ticks_msec() < limit:
+				await process_frame
+			if fog.target_pending():
+				failures.append("forest fog did not finish")
+	await create_timer(0.75).timeout

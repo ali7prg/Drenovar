@@ -123,11 +123,17 @@ jobs:
           echo "OUT=$out" >> "$GITHUB_ENV"
       - name: Verify the pack (interactive entry, account screen, both maps, models)
         run: |
+          set -eo pipefail
           pack="$OUT/linux/DRENOVAR.pck"
           [ -s "$pack" ] || pack="$OUT/windows/DRENOVAR.pck"
           python3 godot/tools/check-ios-pack.py "$pack"
           XDG_DATA_HOME="$RUNNER_TEMP/empty-game-profile" timeout 600 "$GODOT_BIN" --headless --main-pack "$pack" -s "$GITHUB_WORKSPACE/godot/tools/verify_playable_pack.gd" 2>&1 | tee "$RUNNER_TEMP/verify.log"
-          ! grep -q 'SCRIPT ERROR\|ERROR:' "$RUNNER_TEMP/verify.log"
+          # A negated pipeline by itself is exempt from Bash errexit.
+          # Godot also logs late errors after the verification JSON.
+          if grep -E 'SCRIPT ERROR|ERROR:' "$RUNNER_TEMP/verify.log"; then
+            echo "::error::Godot reported an error while loading or closing the pack"
+            exit 1
+          fi
           grep -q '"failures":\[\]' "$RUNNER_TEMP/verify.log"
       - uses: actions/upload-artifact@v4
         with:

@@ -28,6 +28,14 @@ class TestStage extends Node3D:
 		add_child(march_lines)
 
 
+class StraightStage extends TestStage:
+	func route_heading(_cache: Dictionary, _travel: float, _fallback: float, _window: float) -> float:
+		return 0.0
+
+	func column_point(_cache: Dictionary, travel: float, side: float, rear: float, _angle: float, _from_start: bool) -> Array:
+		return [Vector3(10.0 + side, 0, travel - rear), 0.0]
+
+
 func run() -> void:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/game.json"))
 	for party in [{"ENG-01": 40, "ENG-06": 20}, {"ENG-06": 40}]:
@@ -68,6 +76,8 @@ func run() -> void:
 		fog_lane(rules.fog_bits)
 		for riders in [22, 23, 24]:
 			fog_tail(data.englishRoster, rules.fog_bits, riders)
+			for mirrored in [false, true]:
+				mounted_lane(data.englishRoster, riders, mirrored)
 	print("FIELD_TURN_QA ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
 
@@ -125,6 +135,47 @@ func fog_tail(roster: Array, fog: PackedByteArray, riders: int) -> void:
 				back -= segment.length()
 	check(unseen == 0, "the tail of %d riders opens only after clearing the fog edge (%d hits)" % [riders, unseen])
 	check(overlaps == 0, "all %d riders keep their places while opening and closing ranks" % riders)
+
+
+## Walk both ways through two narrow stretches with a long open field
+## in between. Every slot must move forward during the changes of depth.
+func mounted_lane(roster: Array, riders: int, mirrored: bool) -> void:
+	var slots: Array = FieldBlock.Formations.field_slots({"ENG-06": riders}, roster)
+	var stage := StraightStage.new()
+	var cache := {"slots": slots, "source": [], "points": PackedVector3Array([Vector3(10, 0, 0), Vector3(10, 0, 250)]),
+		"distances": PackedFloat32Array([0, 250])}
+	var army := {"field": true}
+	FieldBlock.setup(cache, army, 1.0)
+	var fb: Dictionary = cache.field_block
+	fb.mirror = mirrored
+	fb.points = cache.points
+	fb.start_out = true
+	fb.end_out = true
+	var lane := PackedByteArray()
+	for i in 501:
+		lane.append(2 if (i >= 40 and i <= 92) or (i >= 360 and i <= 422) else 1)
+	fb.lane = lane
+	var previous := {}
+	var slowest := INF
+	var shape_ok := true
+	for i in 501:
+		var travel := i * 0.5
+		for slot in slots:
+			var row := FieldBlock.row(stage, cache, army, slot, travel, 0, travel / 8.75 * 1000.0)
+			if i > 0:
+				slowest = minf(slowest, row[0].z - previous[slot.fi])
+			previous[slot.fi] = row[0].z
+		if i in [0, 250, 500]:
+			shape_ok = shape_ok and fb.k == 0.0
+		if i in [55, 390]:
+			shape_ok = shape_ok and fb.k == 1.0
+	check(slowest > 0.0, "%d riders all advance while changing ranks, reversed %s (least step %.3f m)" % [riders, mirrored, slowest])
+	check(shape_ok, "%d riders open in clear ground between lanes and at both ends, reversed %s" % [riders, mirrored])
+	cache.slots = FieldBlock.Formations.field_slots({"ENG-01": 6, "ENG-06": 2}, roster)
+	FieldBlock.setup(cache, army, 1.0)
+	check(not cache.field_block.has("long_fold") and not cache.field_block.has("row_poses") and not cache.field_block.has("lane"),
+		"mixed party discards the previous %d-rider layout" % riders)
+	stage.free()
 
 
 ## Deliberately miss some intermediate frames during both gate ramps.

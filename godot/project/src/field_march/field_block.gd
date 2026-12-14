@@ -74,6 +74,9 @@ const RELAX_USEC := 1300
 ## A column up to four ranks deep needs four passes, rising to twenty
 ## at the maximum of twelve ranks of two riders.
 const TURN_PASSES := 16
+## Twelve mounted pairs turning on a bend can take 30 passes to settle.
+## Exit earlier whenever the last pair separates.
+const LONG_TURN_PASSES := 32
 const RIDER_PASSES := 4
 const MAX_RIDER_PASSES := 20
 const NEAR_MARGIN := 0.6
@@ -262,8 +265,13 @@ static func setup(cache: Dictionary, army: Dictionary, scale: float) -> void:
 		slots[i].side = b.x
 		slots[i].rear = b.y
 	var old: Dictionary = cache.get("field_block", {})
+	# Route clearance and cached poses belong to this layout. A regenerated
+	# army must not inherit the depth or slot indices of a deeper column.
+	if old.has("mounted") and (old.mounted != mounted or old.scale != scale):
+		old = {}
 	shape.ms = float(old.get("ms", -1.0))
-	for key: String in ["source", "now_centre", "now_heading", "turn", "mirror", "about", "s0", "points", "start_out", "end_out", "shift", "lane", "k", "k_ms"]:
+	for key: String in ["source", "now_centre", "now_heading", "turn", "mirror", "about", "s0", "points", "start_out", "end_out", "shift", "lane", "k", "k_ms",
+			"long_fold", "fold_m", "closing", "fold_shift", "entry_k", "row_poses"]:
 		if old.has(key):
 			shape[key] = old[key]
 	shape.scale = scale
@@ -303,7 +311,16 @@ static func row(stage: Node3D, cache: Dictionary, army: Dictionary, slot: Dictio
 	if not about.is_empty():
 		# Turned about: he faces the old way and turns round where he stands (always the same hand).
 		var u := clampf((server_ms - float(about.at)) / ABOUT_HOLD_MS, 0.0, 1.0)
-		place[1] = float(place[1]) + PI * (1.0 - u * u * (3.0 - 2.0 * u))
+		u = u * u * (3.0 - 2.0 * u)
+		if about.has("start") and about.start.has(slot.fi):
+			var previous: Array = about.start[slot.fi]
+			place[0] = (previous[0] as Vector3).lerp(place[0], u)
+			place[1] = lerp_angle(float(previous[1]) + PI, float(place[1]), u)
+		place[1] = float(place[1]) + PI * (1.0 - u)
+	if fb.get("long_fold", false):
+		if not fb.has("row_poses"):
+			fb.row_poses = {}
+		fb.row_poses[slot.fi] = place
 	var turn: Dictionary = fb.get("turn", {})
 	if turn.is_empty():
 		return place
@@ -343,11 +360,14 @@ static func place(slot: Dictionary, k: float, fb: Dictionary = {}) -> Vector2:
 const FOLD_STEPS := 16
 const FOLD_PASSES := 40
 static func _fold(fb: Dictionary, s: int) -> PackedVector2Array:
-	var folds: Array = fb.get("folds", [])
+	var bank := "folds"
+	if fb.get("long_fold", false):
+		bank = "fold_in" if fb.closing else "fold_out"
+	var folds: Array = fb.get(bank, [])
 	if folds.size() != FOLD_STEPS + 1:
 		folds = []
 		folds.resize(FOLD_STEPS + 1)
-		fb.folds = folds
+		fb[bank] = folds
 	if folds[s] != null:
 		return folds[s]
 	var block: Array = fb.block
@@ -369,7 +389,7 @@ static func _fold(fb: Dictionary, s: int) -> PackedVector2Array:
 		half[i] = (RIDER_RECT if mounted[i] == 1 else FOOT_RECT) * float(fb.scale)
 	if s > 0 and s < FOLD_STEPS:
 		if n > 0 and not mounted.has(0) and column[-1].y - block[-1].y > 3.0 * RIGID_M:
-			_spread_ranks(pos, block, column, s)
+			_spread_ranks(pos, block, column, s, fb.get("long_fold", false), fb.get("closing", false))
 		for _pass in FOLD_PASSES:
 			var any := false
 			for i in n:
@@ -399,7 +419,7 @@ static func _fold(fb: Dictionary, s: int) -> PackedVector2Array:
 ## edge. Open the front rank first, then let its files draw level. Each
 ## following rank advances by the same distance, opening in its own turn.
 ## Reversing the sequence folds the block back into the narrow lane.
-static func _spread_ranks(pos: PackedVector2Array, block: Array, column: Array, s: int) -> void:
+static func _spread_ranks(pos: PackedVector2Array, block: Array, column: Array, s: int, long_fold: bool, closing: bool) -> void:
 	var starts := [0]
 	for i in range(1, block.size()):
 		if block[i].y != block[i - 1].y:
@@ -415,6 +435,17 @@ static func _spread_ranks(pos: PackedVector2Array, block: Array, column: Array, 
 		var t := float(FOLD_STEPS - s - rank * delay)
 		var across := smoothstep(0.0, span, t)
 		var along := smoothstep(span, 2.0 * span, t)
+		if long_fold:
+			# Over 16 samples, four ranks each spend three steps drawing
+			# level and four moving across. Each starts three steps after
+			# its predecessor. The lead rank changes first both ways.
+			var phase := float(s if closing else FOLD_STEPS - s) - rank * 3.0
+			if closing:
+				along = 1.0 - clampf(phase / 3.0, 0.0, 1.0)
+				across = 1.0 - smoothstep(3.0, 7.0, phase)
+			else:
+				along = clampf((phase - 4.0) / 3.0, 0.0, 1.0)
+				across = smoothstep(0.0, 4.0, phase)
 		var first: int = starts[rank]
 		var gained := 0.0
 		for i in range(first, starts[rank + 1]):
@@ -438,6 +469,12 @@ static func narrow_k(stage: Node3D, cache: Dictionary, fb: Dictionary, travel: f
 		lane = PackedByteArray()
 		lane.resize(count)
 		lane.fill(0)
+	if fb.get("long_fold", false):
+		var k := _mounted_narrowing(stage, cache, fb, lane, travel, total)
+		fb.lane = lane
+		fb.k = k
+		fb.k_ms = server_ms
+		return k
 	var depth := float(fb.depth_c)
 	# Build 1035 solids, round 7 (R7.4): turned about (mirror: a drag back the way it came) the ranks stand ahead
 	# of the anchor, not behind it — the block covers [travel, travel + depth] and narrows for a tight place there;
@@ -468,6 +505,43 @@ static func narrow_k(stage: Node3D, cache: Dictionary, fb: Dictionary, travel: f
 	k *= 1.0 - rigid
 	fb.k = k
 	fb.k_ms = server_ms
+	return k
+
+
+## The anchor stays in the middle of deep mounted ranks, so read equally
+## far ahead and behind it. Join gaps too short to open and close again.
+## A half-fold never switches to the other rank sequence in mid-transition.
+static func _mounted_narrowing(stage: Node3D, cache: Dictionary, fb: Dictionary, lane: PackedByteArray, travel: float, total: float) -> float:
+	var ramp := float(fb.fold_m)
+	var half := float(fb.depth_c) * 0.5
+	var reach := half + 2.0 * ramp
+	var lo := maxi(0, floori((travel - reach) / NARROW_STEP))
+	var hi := mini(lane.size() - 1, ceili((travel + reach) / NARROW_STEP))
+	var ahead := INF
+	var behind := INF
+	for i in range(lo, hi + 1):
+		var offset := i * NARROW_STEP - travel
+		if lane[i] == 0:
+			lane[i] = _lane(stage, cache, fb, i * NARROW_STEP, total)
+		if lane[i] != 2:
+			continue
+		if offset < 0.0:
+			behind = -offset
+		else:
+			ahead = offset
+			break
+	var k := clampf((half + ramp - minf(ahead, behind)) / ramp, 0.0, 1.0)
+	if ahead + behind <= 2.0 * (half + ramp):
+		k = 1.0
+	var closing := ahead <= behind
+	var entry := float(fb.get("entry_k", 0.0))
+	if entry + travel / ramp < k:
+		k = entry + travel / ramp
+		closing = true
+	if k > (total - travel) / ramp:
+		k = (total - travel) / ramp
+		closing = false
+	fb.closing = closing != fb.get("mirror", false)
 	return k
 
 
@@ -564,10 +638,12 @@ static func _update(stage: Node3D, cache: Dictionary, fb: Dictionary, army: Dict
 	var dt := (server_ms - last) / 1000.0
 	var fresh := fb.has("source") and not is_same(fb.source, cache.source)
 	if fb.get("points", PackedVector3Array()) != points:
+		fb.entry_k = float(fb.get("k", 0.0)) if fresh and fb.get("long_fold", false) and dt >= 0.0 and dt <= 1.5 else 0.0
 		fb.points = points
 		fb.start_out = wall_offset(stage, points[0]) > 0.0
 		fb.end_out = wall_offset(stage, points[points.size() - 1]) > 0.0
 		fb.erase("s0")
+		fb.erase("long_fold")
 		fb.erase("lane")  # round 5: the new route's lane is read afresh
 	if fresh and fb.has("now_heading") and dt >= 0.0 and dt <= 1.5:
 		# Back the way it came (the call home, a drag behind it): every soldier turns about where he stands.
@@ -577,9 +653,12 @@ static func _update(stage: Node3D, cache: Dictionary, fb: Dictionary, army: Dict
 			fb.erase("turn")
 			fresh = false
 			# R3.6: every soldier stays where he stood (the centring shift goes on from its last value)
-			fb.s0 = float(fb.get("shift", 0.0))
+			fb.s0 = float(fb.get("shift", 0.0)) - float(fb.get("fold_shift", 0.0))
 			if not reduced_motion:
 				fb.about = {"at": server_ms, "travel": travel}
+				if fb.has("row_poses"):
+					fb.about.start = fb.row_poses
+					fb.erase("row_poses")
 	if fb.has("about") and server_ms - float(fb.about.at) >= ABOUT_HOLD_MS + ABOUT_CATCH_MS:
 		fb.erase("about")
 	travel = _held(fb, travel, server_ms)
@@ -588,11 +667,28 @@ static func _update(stage: Node3D, cache: Dictionary, fb: Dictionary, army: Dict
 	var s0: float = fb.get("s0", centre if fb.start_out else 0.0)
 	var s1 := centre if fb.end_out else (s0 if fb.get("mirror", false) else 0.0)
 	fb.shift = lerpf(s0, s1, fraction)
+	if not fb.has("long_fold"):
+		# Four ranks of up to six horses grow by as much as 20.8 m
+		# in a two-file lane. Spend that distance changing formation
+		# and share the change between front and rear. Short routes,
+		# other party layouts and standing positions keep their rules.
+		var growth := float(fb.column[-1].y) - float(fb.block[-1].y)
+		fb.fold_m = growth
+		fb.long_fold = fb.mounted.size() >= 22 and not fb.mounted.has(0) \
+			and growth > 3.0 * RIGID_M and total >= (2.0 - float(fb.get("entry_k", 0.0))) * fb.fold_m
+	if fb.long_fold:
+		var k := narrow_k(stage, cache, fb, travel, server_ms)
+		var tail := place(cache.slots[-1], k, fb)
+		fb.fold_shift = (tail.y - float(fb.block[-1].y)) * 0.5
+		fb.shift += fb.fold_shift
+	else:
+		fb.fold_shift = 0.0
 	fb.ms = server_ms
 	# The block's middle and heading now; a new route (not a turn about) starts a turn from the last ones.
+	centre += fb.fold_shift
 	fb.middle_rear = _local(fb, 0.0, centre).y
 	# the front edge of the block (the route's arrows start there)
-	var half_depth := float(fb.depth_b) * 0.5
+	var half_depth := float(fb.depth_b) * 0.5 + float(fb.fold_shift)
 	fb.front_rear = minf(_local(fb, 0.0, centre - half_depth).y, _local(fb, 0.0, centre + half_depth).y)
 	var middle := _point(stage, cache, travel, 0.0, float(fb.middle_rear), float(fb.get("now_heading", 0.0)), float(fb.depth_b))
 	if fresh and fb.has("now_centre") and dt >= 0.0 and dt <= 1.5:
@@ -727,7 +823,7 @@ static func relax(actor: Node3D, scale: float, riders: Dictionary, turning := fa
 		var ranks := ceili(float(riders.size()) / COLUMN_RIDERS)
 		minimum = clampi(2 * ranks - 4, RIDER_PASSES, MAX_RIDER_PASSES)
 		if turning:
-			minimum = maxi(minimum, TURN_PASSES)
+			minimum = maxi(minimum, LONG_TURN_PASSES if riders.size() == n and n >= 22 else TURN_PASSES)
 	for _pass in RELAX_PASSES:
 		var timed := _pass >= minimum
 		if timed and Time.get_ticks_usec() - t_pass > budget_usec:

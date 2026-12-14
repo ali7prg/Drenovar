@@ -454,8 +454,29 @@ func run() -> void:
 	notes.perf = world.perf_snapshot()
 	notes.legacy_batches = legacy_batches
 	notes.kit = world.kit_status()
+	var kit = load("res://src/forest_rescue/world/forest_kit.gd")
+	var creatures = load("res://src/creature_visuals.gd")
+	var retained := [kit._cache.size(), kit._painted.size(), kit.materials.size(), kit.fog_receivers.size(),
+		creatures._materials.size()]
 	stage.free()
 	await process_frame
+	# A GLB loaded on a later city visit may have different material IDs, even with unchanged inputs.
+	var revisit := await build_city(data, true)
+	var after := [kit._cache.size(), kit._painted.size(), kit.materials.size(), kit.fog_receivers.size(),
+		creatures._materials.size()]
+	check(after == retained, "city rebuild must reuse cached assets/materials: %s -> %s" % [retained, after])
+	revisit.free()
+	await process_frame
+	var base := StandardMaterial3D.new()
+	base.resource_name = "lf_rock_test"
+	var painted = kit.painted_material(base, true, 0.5)
+	check(kit.painted_material(base.duplicate(), true, 0.5) == painted, "equivalent material is shared")
+	base.albedo_color = Color.RED
+	check(kit.painted_material(base, true, 0.5) != painted, "different albedo keeps its own material")
+	var first = kit.shaded_copy(painted, {"limestone_base_y": 1.0})
+	var second = kit.shaded_copy(painted, {"limestone_base_y": 2.0})
+	check(first != second and first.get_shader_parameter("limestone_base_y") == 1.0,
+		"quarry overrides must not modify another elevation")
 	finish()
 
 

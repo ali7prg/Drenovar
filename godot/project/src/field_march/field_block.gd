@@ -55,7 +55,28 @@ const BLOCK_RADIUS := 6.9
 ## little more); overlapping footprints are pushed apart along the axis of least overlap.
 const FOOT_RECT := Vector2(0.54, 0.36)
 const RIDER_RECT := Vector2(0.65, 1.3)
-const RELAX_PASSES := 30
+## Task #15 (round 14): relax() is made cheap rather than given more passes (60 passes cost up to 8 ms on a hard
+## frame: a hitch on a phone). Its first LIST_FROM passes look at every pair, the later ones only at the pairs that can
+## touch (a neighbour list with NEAR_MARGIN to spare; a long push turns the rest of that pass and the next back to
+## every pair), and from the second pass on only at the pairs one of whom moved since they were last looked at (a pair
+## that stood apart and did not move still stands apart): the same pushes in the same order as before, for a fraction
+## of the work; free_place is not asked for a soldier no solid can reach (FOOT_REACH, RIDER_REACH). RELAX_PASSES and
+## RELAX_USEC (looked at between passes and within them; the first pass is whole) are what a frame may take. A frame
+## that has not settled by then leaves where it got to for the next ones (CARRY: they start from it, fading over
+## CARRY_HOLD frames), so a jam is worked on over a few frames and no frame of it costs more than its budget.
+const RELAX_PASSES := 60
+const RELAX_USEC := 1300
+const NEAR_MARGIN := 0.6
+const LIST_FROM := 2
+const NO_CARRY := {}
+const CARRY_HOLD := 8
+const CARRY_KEEP := 0.85
+const CARRY_EPS := 0.01
+## How near a solid may come before free_place can move a soldier (field_solids.gd: his footprint's discs, radius
+## FOOT_R or RIDER_R plus 0.02, a horse's ±RIDER_AHEAD; push_out takes a box grown by that radius with square corners,
+## so up to √2 of it from a corner): on foot 0.38 × √2, a rider 0.8 + 0.52 × √2, a little over.
+const FOOT_REACH := 0.56
+const RIDER_REACH := 1.56
 const LATERAL_COST := 1.5
 ## The ranks standing on the last heading take it over this many metres of the route before its end.
 const END_WINDOW_M := 3.0
@@ -79,6 +100,14 @@ const NARROW_WALL := 2.63
 ## The solids of the city (field_solids.gd), set by field_march.gd; null or empty: no solid rule.
 static var solids: RefCounted = null
 static var reduced_motion := false
+## QA (task #15): the passes the last relax() took, and whether it ended with every pair apart.
+static var relax_passes := 0
+static var relax_settled := true
+static var relax_usec := 0
+## QA: frames that started from a carried jam (relax() CARRY)
+static var carry_frames := 0
+## QA: microseconds of the last relax() before its first pass (reading the soldiers, their room to the solids)
+static var relax_setup_usec := 0
 
 
 ## The block radius of an army of these units at soldier scale `scale` (the server's field-block.mjs
@@ -539,6 +568,34 @@ static func _solid_ready() -> bool:
 ## each soldier's heading; an overlapping pair is pushed apart along the axis of least overlap, half each,
 ## up to RELAX_PASSES times (a turn of the route brings the inner files of a column together); then no
 ## footprint is left in a solid (field_solids.gd free_place).
+## Every pair i < j of n soldiers (relax()'s first passes; made once per n).
+static var _pairs_by_n := {}
+static func _all_pairs(n: int) -> Array:
+	var known: Variant = _pairs_by_n.get(n)
+	if known != null:
+		return known
+	var a := PackedInt32Array()
+	var b := PackedInt32Array()
+	for i in n:
+		for j in range(i + 1, n):
+			a.append(i)
+			b.append(j)
+	_pairs_by_n[n] = [a, b]
+	return _pairs_by_n[n]
+
+
+## The pairs that can touch (relax(), round 14): within their reach plus `margin`, in the order i < j.
+static func _near_pairs(pos: PackedVector2Array, reach: PackedFloat32Array, margin: float, pa: PackedInt32Array, pb: PackedInt32Array) -> void:
+	pa.clear()
+	pb.clear()
+	var n := pos.size()
+	for i in n:
+		for j in range(i + 1, n):
+			if pos[j].distance_to(pos[i]) < reach[i] + reach[j] + margin:
+				pa.append(i)
+				pb.append(j)
+
+
 static func relax(actor: Node3D, scale: float, riders: Dictionary) -> int:
 	var units: Array[Node3D] = []
 	for unit: Node in actor.get_children():
@@ -546,73 +603,258 @@ static func relax(actor: Node3D, scale: float, riders: Dictionary) -> int:
 			units.append(unit as Node3D)
 	var n := units.size()
 	if n < 2:
+		actor.remove_meta(&"fb_carry")
+		actor.remove_meta(&"fb_hold")
 		return 0
+	var t0 := Time.get_ticks_usec()
 	var pos := PackedVector2Array()
 	var fwd := PackedVector2Array()
+	var side := PackedVector2Array()
 	var half := PackedVector2Array()
 	var reach := PackedFloat32Array()
+	var names := PackedStringArray()
 	for u: Node3D in units:
 		pos.append(Vector2(u.position.x, u.position.z))
 		var z := u.basis.z
 		var f := Vector2(z.x, z.z)
-		fwd.append(f.normalized() if f.length_squared() > 0.000001 else Vector2(0, 1))
-		var h: Vector2 = (RIDER_RECT if riders.has(String(u.name)) else FOOT_RECT) * scale
+		f = f.normalized() if f.length_squared() > 0.000001 else Vector2(0, 1)
+		fwd.append(f)
+		side.append(f.orthogonal())
+		names.append(String(u.name))
+		var h: Vector2 = (RIDER_RECT if riders.has(names[-1]) else FOOT_RECT) * scale
 		half.append(h)
 		reach.append(h.length())
 	var start := pos.duplicate()
+	# round 14: the rest of the last frame's unsettled relax (CARRY): its soldiers start where they had been pushed to
+	var carry: Dictionary = actor.get_meta(&"fb_carry") if actor.has_meta(&"fb_carry") else NO_CARRY
+	if not carry.is_empty():
+		carry_frames += 1
+		for i in n:
+			var off: Variant = carry.get(names[i])
+			if off is Vector2:
+				pos[i] += off
 	# R3.7: the soldiers near a solid are also kept out of it on every fifth pass (and last of all), so the
 	# push of a neighbour and the push of a trunk or a post settle together.
 	var near_solid := PackedByteArray()
 	near_solid.resize(n)
+	var solid_ok := PackedByteArray()   # round 14: free_place left him where he was and he has not moved since
+	solid_ok.resize(n)
 	var origin := Vector2(actor.global_position.x, actor.global_position.z)
 	var rider := PackedByteArray()
 	rider.resize(n)
+	var ready := _solid_ready()
+	# round 14: how far each stands from the nearest solid now (capped at SOLID_NEAR): while he has moved less than that
+	# less his footprint's reach, no solid can touch him and free_place would leave him where he is (not asked)
+	var room0 := PackedFloat32Array()
+	room0.resize(n)
+	var reach_s := PackedFloat32Array()
+	reach_s.resize(n)
+	var p0 := pos.duplicate()
 	for i in n:
-		rider[i] = 1 if riders.has(String(units[i].name)) else 0
-		if _solid_ready():
-			near_solid[i] = 1 if solids.clearance(origin + pos[i], SOLID_NEAR * scale) < SOLID_NEAR * scale else 0
+		rider[i] = 1 if riders.has(names[i]) else 0
+		reach_s[i] = (RIDER_REACH if rider[i] == 1 else FOOT_REACH) * scale
+		if ready:
+			room0[i] = solids.clearance(origin + pos[i], SOLID_NEAR * scale)
+			near_solid[i] = 1 if room0[i] < SOLID_NEAR * scale else 0
+	# the pairs that can touch: within their reach plus NEAR_MARGIN (made again when anyone has moved half of it)
+	var margin := NEAR_MARGIN * scale
+	var pa := PackedInt32Array()
+	var pb := PackedInt32Array()
+	var built := PackedVector2Array()
+	var moved_prev := PackedByteArray()
+	moved_prev.resize(n)
+	var moved_now := PackedByteArray()
+	moved_now.resize(n)
+	var drift := margin * margin * 0.25
+	var every_next := false
+	relax_passes = RELAX_PASSES
+	relax_settled = false
+	# the budget is the passes' (reading the soldiers and their room to the solids above is the same as before)
+	var t_pass := Time.get_ticks_usec()
+	relax_setup_usec = t_pass - t0
 	for _pass in RELAX_PASSES:
-		if _solid_ready() and _pass % 5 == 4:
-			for i in n:
-				if near_solid[i] == 1:
-					pos[i] = solids.free_place(origin + pos[i], fwd[i], rider[i] == 1, scale) - origin
-		var any := false
-		for i in n:
-			for j in range(i + 1, n):
-				var d := pos[j] - pos[i]
-				if d.length() >= reach[i] + reach[j]:
-					continue
-				# Separating axes of two oriented rectangles: the least overlap and its axis.
-				var least := INF
-				var need := 0.0
-				var axis := Vector2.ZERO
-				for a: Vector2 in [fwd[i], fwd[i].orthogonal(), fwd[j], fwd[j].orthogonal()]:
-					var ri := absf(fwd[i].dot(a)) * half[i].y + absf(fwd[i].orthogonal().dot(a)) * half[i].x
-					var rj := absf(fwd[j].dot(a)) * half[j].y + absf(fwd[j].orthogonal().dot(a)) * half[j].x
-					var gap := ri + rj - absf(d.dot(a))
-					if gap <= 0.0:
-						least = -1.0
-						break
-					# a push across the way is dearer: the files of a column stay on their lines at a corner
-					var cost := gap * (1.0 + LATERAL_COST * absf(a.dot(fwd[i].orthogonal())))
-					if cost < least:
-						least = cost
-						need = gap
-						axis = a if d.dot(a) >= 0.0 else -a
-				if least <= 0.0:
-					continue
-				var push := axis * (need * 0.6 + 0.01)
-				pos[i] -= push
-				pos[j] += push
-				any = true
-		if not any:
+		if _pass > 0 and Time.get_ticks_usec() - t_pass > RELAX_USEC:
+			relax_passes = _pass
 			break
+		moved_now.fill(0)
+		if ready and _pass % 5 == 4:
+			# only those a solid can touch (round 14), and within the budget
+			var late := false
+			for i in n:
+				if Time.get_ticks_usec() - t_pass > RELAX_USEC:
+					late = true
+					break
+				if near_solid[i] == 1 and solid_ok[i] == 0:
+					if room0[i] - pos[i].distance_to(p0[i]) > reach_s[i]:
+						continue
+					var q: Vector2 = solids.free_place(origin + pos[i], fwd[i], rider[i] == 1, scale) - origin
+					if q != pos[i]:
+						pos[i] = q
+						moved_now[i] = 1
+					else:
+						solid_ok[i] = 1
+			if late:
+				relax_passes = _pass
+				break
+		# The first passes look at every pair (most frames settle in a few); from LIST_FROM on, only the pairs that
+		# can touch (the list), made again when anyone has moved half of NEAR_MARGIN since it was made.
+		var use_list := _pass >= LIST_FROM and not every_next
+		var every := _pass == 0 or every_next
+		every_next = false
+		if use_list:
+			var stale := built.is_empty()
+			if not stale:
+				for i in n:
+					if pos[i].distance_squared_to(built[i]) > drift:
+						stale = true
+						break
+			if stale:
+				_near_pairs(pos, reach, margin, pa, pb)
+				built = pos.duplicate()
+				every = true   # a pair new to the list was never looked at
+		var la := pa
+		var lb := pb
+		var listed := use_list
+		if not use_list:
+			var every_pair: Array = _all_pairs(n)
+			la = every_pair[0]
+			lb = every_pair[1]
+		var any := false
+		var over := false
+		var k := 0
+		while k < la.size():
+			# the budget is looked at within a pass too: a pass over a hard jam (most pairs in each other) costs ~1 ms
+			if (k & 31) == 31 and _pass > 0 and Time.get_ticks_usec() - t_pass > RELAX_USEC:
+				over = true
+				break
+			var i := la[k]
+			var j := lb[k]
+			k += 1
+			if not every and moved_prev[i] == 0 and moved_prev[j] == 0 and moved_now[i] == 0 and moved_now[j] == 0:
+				continue
+			var d := pos[j] - pos[i]
+			if d.length() >= reach[i] + reach[j]:
+				continue
+			# Separating axes of two oriented rectangles: the least overlap and its axis.
+			var fi := fwd[i]
+			var si := side[i]
+			var fj := fwd[j]
+			var sj := side[j]
+			var hi := half[i]
+			var hj := half[j]
+			# (the four axes written out: fi, si, fj, sj; a push across the way is dearer: the files of a column stay
+			# on their lines at a corner — cost = gap × (1 + LATERAL_COST × |a·si|))
+			var gap := (absf(fi.dot(fi)) * hi.y + absf(si.dot(fi)) * hi.x) + (absf(fj.dot(fi)) * hj.y + absf(sj.dot(fi)) * hj.x) - absf(d.dot(fi))
+			if gap <= 0.0:
+				continue
+			var least := gap * (1.0 + LATERAL_COST * absf(fi.dot(si)))
+			var need := gap
+			var axis := fi if d.dot(fi) >= 0.0 else -fi
+			gap = (absf(fi.dot(si)) * hi.y + absf(si.dot(si)) * hi.x) + (absf(fj.dot(si)) * hj.y + absf(sj.dot(si)) * hj.x) - absf(d.dot(si))
+			if gap <= 0.0:
+				continue
+			var cost := gap * (1.0 + LATERAL_COST * absf(si.dot(si)))
+			if cost < least:
+				least = cost
+				need = gap
+				axis = si if d.dot(si) >= 0.0 else -si
+			gap = (absf(fi.dot(fj)) * hi.y + absf(si.dot(fj)) * hi.x) + (absf(fj.dot(fj)) * hj.y + absf(sj.dot(fj)) * hj.x) - absf(d.dot(fj))
+			if gap <= 0.0:
+				continue
+			cost = gap * (1.0 + LATERAL_COST * absf(fj.dot(si)))
+			if cost < least:
+				least = cost
+				need = gap
+				axis = fj if d.dot(fj) >= 0.0 else -fj
+			gap = (absf(fi.dot(sj)) * hi.y + absf(si.dot(sj)) * hi.x) + (absf(fj.dot(sj)) * hj.y + absf(sj.dot(sj)) * hj.x) - absf(d.dot(sj))
+			if gap <= 0.0:
+				continue
+			cost = gap * (1.0 + LATERAL_COST * absf(sj.dot(si)))
+			if cost < least:
+				least = cost
+				need = gap
+				axis = sj if d.dot(sj) >= 0.0 else -sj
+			var push := axis * (need * 0.6 + 0.01)
+			pos[i] -= push
+			pos[j] += push
+			moved_now[i] = 1
+			moved_now[j] = 1
+			solid_ok[i] = 0
+			solid_ok[j] = 0
+			any = true
+			if listed and (pos[i].distance_squared_to(built[i]) > drift or pos[j].distance_squared_to(built[j]) > drift):
+				# a long push: the rest of this pass and the next one go over every pair, from the one after this
+				# (the same pairs, in the same order, as a pass over all of them); the list is made again after
+				var every_pair: Array = _all_pairs(n)
+				la = every_pair[0]
+				lb = every_pair[1]
+				k = i * (2 * n - i - 1) / 2 + (j - i - 1) + 1
+				listed = false
+				every = true
+				every_next = true
+				built = PackedVector2Array()
+		if over:
+			relax_passes = _pass + 1
+			break
+		if not any:
+			# Task #15: the pairs are clear; a soldier near a solid still in it is moved out now, and when that moves
+			# anyone the pairs are looked at again. The solid step after the loop alone could put him into his
+			# neighbour: after a drag (the block turned about) two soldiers stood 0.62 m apart, a trunk 0.4 m from one.
+			var shifted := false
+			if ready:
+				for i in n:
+					if solid_ok[i] == 1 or room0[i] - pos[i].distance_to(p0[i]) > reach_s[i]:
+						continue
+					if near_solid[i] == 0 and solids.clearance(origin + pos[i], SOLID_NEAR * scale) >= SOLID_NEAR * scale:
+						continue
+					var q: Vector2 = solids.free_place(origin + pos[i], fwd[i], rider[i] == 1, scale) - origin
+					if q.distance_squared_to(pos[i]) > 0.000001:
+						pos[i] = q
+						moved_now[i] = 1
+						shifted = true
+					else:
+						solid_ok[i] = 1
+			if not shifted:
+				relax_passes = _pass + 1
+				relax_settled = true
+				break
+		var swap := moved_prev
+		moved_prev = moved_now
+		moved_now = swap
 	# R3.7: last of all, a footprint still in a trunk, a lot or the wall is moved out of it.
-	if _solid_ready():
+	if ready:
 		for i in n:
+			if solid_ok[i] == 1 or room0[i] - pos[i].distance_to(p0[i]) > reach_s[i]:
+				continue
 			if near_solid[i] == 0 and solids.clearance(origin + pos[i], SOLID_NEAR * scale) >= SOLID_NEAR * scale:
 				continue
 			pos[i] = solids.free_place(origin + pos[i], fwd[i], rider[i] == 1, scale) - origin
+	# round 14 (CARRY): a frame that did not settle within its budget leaves where it got to for the next one, which
+	# starts from there; the frames after it go on carrying, fading (CARRY_KEEP), for CARRY_HOLD frames after the last
+	# one that did not settle, so a jam is worked on over a few frames instead of in one long frame and does not come
+	# back cold every other frame. A march whose frames settle carries nothing: it is pushed as before.
+	var hold := int(actor.get_meta(&"fb_hold", 0))
+	if not relax_settled:
+		hold = CARRY_HOLD
+	elif hold > 0:
+		hold -= 1
+	if hold > 0:
+		var rest := {}
+		var keep := 1.0 if not relax_settled else CARRY_KEEP
+		var largest := 0.0
+		for i in n:
+			var off := (pos[i] - start[i]) * keep
+			rest[names[i]] = off
+			largest = maxf(largest, off.length())
+		if largest >= CARRY_EPS * scale:
+			actor.set_meta(&"fb_carry", rest)
+			actor.set_meta(&"fb_hold", hold)
+		else:
+			hold = 0
+	if hold <= 0 and (not carry.is_empty() or actor.has_meta(&"fb_hold")):
+		actor.remove_meta(&"fb_carry")
+		actor.remove_meta(&"fb_hold")
+	relax_usec = Time.get_ticks_usec() - t0
 	var moved := 0
 	for i in n:
 		if pos[i].distance_squared_to(start[i]) > 0.000001:

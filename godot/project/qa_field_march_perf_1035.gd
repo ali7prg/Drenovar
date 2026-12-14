@@ -204,13 +204,19 @@ func run() -> void:
 	if walking != 1:
 		print("PERF_FAIL the walker does not walk (goal %s, walker %s)" % [far, walker_id])
 	var times: Array = []
+	# task #15 round 14: the army frame alone too (main.gd probe «armies»: every army's frame, present_armies and
+	# after_armies with the field blocks' relax)
+	game.probing = true
+	var army_ms: Array = []
 	var last := Time.get_ticks_usec()
 	for i in count:
 		await process_frame
 		var now := Time.get_ticks_usec()
 		times.append((now - last) / 1000.0)
+		army_ms.append(float(game.probe_last_frame.get("armies", 0.0)))
 		last = now
 	times.sort()
+	army_ms.sort()
 	var median: float = times[times.size() / 2]
 	var p95: float = times[int(times.size() * 0.95)]
 	var mean := 0.0
@@ -220,7 +226,9 @@ func run() -> void:
 	var fm: Variant = game.get("field_march")
 	var result := {"frames": count, "median_ms": snappedf(median, 0.01), "p95_ms": snappedf(p95, 0.01), "mean_ms": snappedf(mean, 0.01),
 		"field_armies": armies.size(), "standing": standing - walking, "walking": walking, "field_layer": fm != null,
-		"field_frame_usec": int(fm.stats.frame_usec) if fm != null else 0, "field_armies_usec": int(fm.stats.armies_usec) if fm != null else 0}
+		"field_frame_usec": int(fm.stats.frame_usec) if fm != null else 0, "field_armies_usec": int(fm.stats.armies_usec) if fm != null else 0,
+		"army_median_ms": snappedf(army_ms[army_ms.size() / 2], 0.001), "army_p95_ms": snappedf(army_ms[int(army_ms.size() * 0.95)], 0.001),
+		"army_worst_ms": snappedf(army_ms[-1], 0.001)}
 	print("PERF ", JSON.stringify(result))
 	if not report_path.is_empty():
 		var file := FileAccess.open(report_path, FileAccess.WRITE)

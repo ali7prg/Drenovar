@@ -49,12 +49,33 @@ var notes := {}
 var shot_index := 0
 ## The controlled clock of the rendered sequences (-1: the real one).
 var virtual := -1.0
+## --drag-sweep=N (task #15): only N drags of walking armies at hall III (drag_sweep), then the summary.
+var sweep := 0
+var sweep_from := 0
+## --drag-sweep-case=K: every drag of the sweep is case K (a repro of one case)
+var sweep_case := -1
+## the first overlap's details in a sweep (why relax() left it)
+var sweep_probe := {}
+## round 14: every frame's army time (ms) and relax time (us) over the sweep, and the frames with an overlap
+var sweep_army_ms := PackedFloat32Array()
+var sweep_relax_us := PackedFloat32Array()
+var sweep_after_us := PackedFloat32Array()
+var sweep_setup_us := PackedFloat32Array()
+var sweep_pass_us := PackedFloat32Array()
+var sweep_worst := {}
+var sweep_overlap_frames := 0
 
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			out = arg.trim_prefix("--out=")
+		elif arg.begins_with("--drag-sweep="):
+			sweep = int(arg.trim_prefix("--drag-sweep="))
+		elif arg.begins_with("--drag-sweep-from="):
+			sweep_from = int(arg.trim_prefix("--drag-sweep-from="))
+		elif arg.begins_with("--drag-sweep-case="):
+			sweep_case = int(arg.trim_prefix("--drag-sweep-case="))
 	call_deferred("run")
 
 
@@ -470,11 +491,31 @@ func walk_marks_frame(id: String, result: Dictionary) -> void:
 
 ## Per frame of a field army: overlapping bodies; near the wall line, how far each soldier walks off the route.
 func block_metrics(id: String, result: Dictionary) -> void:
+	if sweep > 0:
+		result.relax_max = maxi(int(result.get("relax_max", 0)), FieldBlock.relax_passes)
+		result.relax_unsettled = int(result.get("relax_unsettled", 0)) + (0 if FieldBlock.relax_settled else 1)
+		result.armies_usec_max = maxi(int(result.get("armies_usec_max", 0)), int(fm.stats.armies_usec))
+		# round 14: the army frame (main.gd probe «armies»: the frame of every army, present_armies, after_armies with
+		# relax) and relax() alone, every frame of the sweep
+		sweep_army_ms.append(float(game.probe_last_frame.get("armies", 0.0)))
+		sweep_relax_us.append(float(FieldBlock.relax_usec))
+		sweep_after_us.append(float(fm.stats.armies_usec))
+		sweep_setup_us.append(float(FieldBlock.relax_setup_usec))
+		sweep_pass_us.append(float(FieldBlock.relax_usec - FieldBlock.relax_setup_usec))
+		if FieldBlock.relax_usec - FieldBlock.relax_setup_usec > int(sweep_worst.get("passes_us", -1)):
+			sweep_worst = {"passes_us": FieldBlock.relax_usec - FieldBlock.relax_setup_usec, "passes": FieldBlock.relax_passes,
+				"settled": FieldBlock.relax_settled, "relax_us": FieldBlock.relax_usec}
 	var feet := footprints(id)
+	var overlapped := false
 	for i in feet.size():
 		for j in range(i + 1, feet.size()):
 			if rects_overlap(feet[i], feet[j]):
 				result.overlaps += 1
+				if sweep > 0 and not overlapped:
+					overlapped = true
+					sweep_overlap_frames += 1
+				if sweep > 0 and sweep_probe.is_empty():
+					sweep_probe = overlap_probe(id, feet[i], feet[j])
 				if not result.has("overlap_note"):
 					var fbo: Dictionary = stage().army_routes.get(id, {}).get("field_block", {})
 					var qa: Vector2 = feet[i][0]
@@ -776,6 +817,15 @@ func run() -> void:
 	await refresh()
 	check(int(game.state.v6.get("field_march", 0)) >= 1, "the server says it has field marches (v6.field_march = %s)" % game.state.v6.get("field_march"))
 	check(fm.enabled(), "the field layer is on in the city")
+	if sweep > 0:
+		game.probing = true  # round 14: the per-frame army time (main.gd probe_add «armies»)
+		await test_post("/test/hall?level=3")
+		await refresh()
+		await frames(40)
+		await drag_sweep(sweep)
+		print("FIELD_QA ", JSON.stringify({"checks": checks, "failures": failures.size(), "notes": notes}))
+		quit(1 if not failures.is_empty() else 0)
+		return
 	block_sizes()
 	open_sides()
 	# Town Hall V (round 2, item 1): «Марш» → the first soldier at the gate, two marches by two gates, both
@@ -819,6 +869,7 @@ func run() -> void:
 	await latency()
 	round3_checks()
 	round5_summary()
+	notes.relax_carry_frames = FieldBlock.carry_frames  # round 14: frames a carried jam was worked on (0: never jammed)
 	var summary := {"checks": checks, "failures": failures.size(), "notes": notes, "stats": fm.stats}
 	print("FIELD_QA ", JSON.stringify(summary))
 	quit(1 if not failures.is_empty() else 0)
@@ -2459,3 +2510,120 @@ func latency() -> void:
 	game.reduced_motion = false
 	notes.field_frame_usec = int(fm.stats.frame_usec)
 	notes.field_armies_usec = int(fm.stats.armies_usec)
+
+
+## Task #15 (round 13): the overlap seen once in the run of 2026-12-14 (after a drag of a walking army: two soldiers
+## 0.52 m apart, the block turned about) looked for on purpose: N drags of a walking army at hall III, from five
+## starts (three sides of the town), four mixes (foot only, foot and riders, foot and crossbows), at five moments of
+## the walk (as soon as the whole block is out of the gate's fade — the moment of the failed run — and at 15, 30, 50
+## and 70 % of the walk) and in five directions from its way (both sides, back, back-left, back-right: the turn about
+## and the mirror), each sampled on every frame to the new spot.
+func drag_sweep(count: int) -> void:
+	var starts := [Vector2(6, 50), Vector2(50, 40), Vector2(-46, 54), Vector2(-52, 10), Vector2(30, 52)]
+	var mixes := [{"ENG-01": 40, "ENG-06": 20}, {"ENG-01": 24}, {"ENG-01": 30, "ENG-06": 10}, {"ENG-02": 20, "ENG-03": 10}]
+	var moments := [0.0, 0.15, 0.3, 0.5, 0.7]
+	var turns := [PI / 2.0, -PI / 2.0, PI, 0.75 * PI, -0.75 * PI]
+	var cases: Array = []
+	var hits := 0
+	for run in range(sweep_from, sweep_from + count):
+		var i: int = sweep_case if sweep_case >= 0 else run
+		var label := "sweep%d_%d" % [i, run]
+		sweep_probe = {}
+		var mix: Dictionary = mixes[(i / starts.size()) % mixes.size()]
+		var moment: float = moments[i % moments.size()]
+		var turn: float = turns[(i * 2 + i / moments.size()) % turns.size()]
+		var sent := await send_from_card(starts[i % starts.size()], mix, label, false)
+		var id: String = sent.get("id", "")
+		if id.is_empty():
+			continue
+		await wait_until(func(): return stage().army_routes.has(id), 10.0)
+		var ready := func() -> bool:
+			var r := row(id)
+			if r.get("status") != "outbound":
+				return true
+			if moment <= 0.0:
+				var actor := stage().actors.get_node_or_null(NodePath(id)) as Node3D
+				if actor == null:
+					return false
+				for unit: Node in actor.get_children():
+					if unit is Node3D and unit.name != &"Ferry" and (float(unit.get_meta("fm_alpha", 1.0)) < 1.0 or not (unit as Node3D).visible):
+						return false
+				return true
+			var span := float(r.arrivesAt) - float(r.startsAt)
+			return span > 0.0 and (game.server_time() - float(r.startsAt)) / span >= moment
+		var before := await sample(id, ready, 40.0, label + "_out")
+		var shape: Dictionary = fm.shapes.get(id, {})
+		var army := row(id)
+		if shape.is_empty() or army.get("status") != "outbound":
+			cases.append({"case": i, "skipped": "arrived before the drag"})
+			await home(id)
+			continue
+		var here := Vector2(shape.center.x, shape.center.z)
+		var dest := Vector2(float(army.fieldPoint.x), float(army.fieldPoint.z))
+		var way := (dest - here).normalized() if dest.distance_to(here) > 0.5 else Vector2(0, 1)
+		var to := find_spot(here + way.rotated(turn) * 12.0, 5.0, id, [here, dest])
+		if to == Vector3.INF or Vector2(to.x, to.z).distance_to(here) > 26.0:
+			cases.append({"case": i, "skipped": "no spot within 26 m"})
+			await home(id)
+			continue
+		await look_at(shape.center, 40.0)
+		await drag_army(id, to, label)
+		var arrived := func() -> bool: return fm.rows.get(id, {}).get("status") == "stationed"
+		var rest := await sample(id, arrived, 40.0, label + "_moved")
+		var fbo: Dictionary = stage().army_routes.get(id, {}).get("field_block", {})
+		var row_case := {"case": i, "mix": mix, "moment": moment, "turn_deg": roundi(rad_to_deg(turn)), "overlaps_before": before.overlaps,
+			"overlaps": rest.overlaps, "frames": rest.frames, "note": rest.get("overlap_note", ""), "mirror": fbo.get("mirror", false), "probe": sweep_probe,
+			"relax_max_passes": rest.get("relax_max", 0), "relax_unsettled_frames": rest.get("relax_unsettled", 0), "armies_usec_max": rest.get("armies_usec_max", 0)}
+		cases.append(row_case)
+		if before.overlaps + rest.overlaps > 0:
+			hits += 1
+		print("SWEEP ", JSON.stringify(row_case))
+		await home(id)
+	notes.drag_sweep = cases
+	var stat := func(v: PackedFloat32Array) -> Dictionary:
+		var a := Array(v)
+		a.sort()
+		if a.is_empty():
+			return {}
+		return {"n": a.size(), "median": snappedf(a[a.size() / 2], 0.001), "p95": snappedf(a[int(a.size() * 0.95)], 0.001),
+			"p99": snappedf(a[int(a.size() * 0.99)], 0.001), "worst": snappedf(a[-1], 0.001)}
+	notes.sweep_timing = {"army_ms": stat.call(sweep_army_ms), "after_armies_us": stat.call(sweep_after_us), "relax_us": stat.call(sweep_relax_us), "relax_setup_us": stat.call(sweep_setup_us), "relax_passes_us": stat.call(sweep_pass_us),
+		"overlap_frames": sweep_overlap_frames, "carry_frames": FieldBlock.carry_frames, "worst_passes_frame": sweep_worst}
+	print("SWEEP_TIMING ", JSON.stringify(notes.sweep_timing))
+	var done := cases.filter(func(c): return not c.has("skipped")).size()
+	check(done >= count / 2, "drag sweep: %d of %d drags made" % [done, count])
+	check(hits == 0, "drag sweep: no two soldiers overlap on any frame of %d drags (%d with an overlap)" % [done, hits])
+
+
+func home(id: String) -> void:
+	if not fm.rows.has(id):
+		return
+	if row(id).get("status") in ["outbound", "stationed"]:
+		await fm.recall(id)
+	await wait_until(func(): return not fm.rows.has(id), 60.0)
+	await frames(5)
+
+
+## Why a pair overlaps on this frame (task #15 sweep): their places, headings and distances to the nearest solid; whether
+## one more relax() separates them (it did not converge) and what is left after it.
+func overlap_probe(id: String, a: Array, b: Array) -> Dictionary:
+	var actor := stage().actors.get_node_or_null(NodePath(id)) as Node3D
+	var cache: Dictionary = stage().army_routes.get(id, {})
+	var fbo: Dictionary = cache.get("field_block", {})
+	var probe := {"a": a[3], "b": b[3], "pa": [snappedf(a[0].x, 0.01), snappedf(a[0].y, 0.01)], "pb": [snappedf(b[0].x, 0.01), snappedf(b[0].y, 0.01)],
+		"heading_a": snappedf(rad_to_deg(atan2(a[1].x, a[1].y)), 0.1), "heading_b": snappedf(rad_to_deg(atan2(b[1].x, b[1].y)), 0.1),
+		"about": fbo.has("about"), "turn": fbo.has("turn"), "mirror": fbo.get("mirror", false), "k": fbo.get("k", -1), "relaxed_this_frame": fm.stats.get("relaxed", -1)}
+	if FieldBlock.solids != null and not FieldBlock.solids.cells.is_empty():
+		probe.solid_a = snappedf(FieldBlock.solids.clearance(a[0], 3.0), 0.01)
+		probe.solid_b = snappedf(FieldBlock.solids.clearance(b[0], 3.0), 0.01)
+	if actor != null:
+		var moved: int = FieldBlock.relax(actor, float(stage().unit_scale), fbo.get("riders", {}))
+		var feet := footprints(id)
+		var left := 0
+		for i in feet.size():
+			for j in range(i + 1, feet.size()):
+				if rects_overlap(feet[i], feet[j]):
+					left += 1
+		probe.second_relax_moved = moved
+		probe.overlaps_after_second_relax = left
+	return probe

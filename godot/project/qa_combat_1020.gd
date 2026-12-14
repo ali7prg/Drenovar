@@ -358,7 +358,13 @@ func scene(game, stage) -> void:
 		check(str(feint.target).get_slice(":", 0) in ["ENG-01", "ENG-02"], "swipe at a soldier without a shield: " + str(feint.target))
 	check(blocks.size() >= 1, "a swiped soldier raises its shield: %s" % str(blocks.keys()))
 	check(beast_attacks.size() >= 2, "the creature strikes during the fight: %s" % str(beast_attacks.keys()))
+	# Synchronous planning keeps the test's private physics space for the obstacle checks above.
+	plan.erase("slot_solver")
 	stage.engage_sync = false
+	var lane_deadline := Time.get_ticks_msec() + 5000
+	while stage.lane_busy and Time.get_ticks_msec() < lane_deadline:
+		await process_frame
+	check(not stage.lane_busy, "March lane still planning at teardown")
 	notes.scene = {"melee_at_creature": melee, "fewest_swings": fewest, "mid_blow_share": snappedf(share, 0.01), "riders_far": riders_far,
 		"feints": feints.size(), "blocks": blocks.size(), "creature_attack_moments": beast_attacks.size(), "clear_m": snappedf(float(plan.get("clear", 0.0)), 0.1),
 		"shown_fight_ms": ends - start}

@@ -347,4 +347,10 @@ func run() -> void:
 	print("QA_FOREST_FLOW checks=", checks, " failures=", failures.size())
 	for failure in failures:
 		print("  FAIL ", failure)
+	# Last fixture changes can queue voice selection and renderer work for the next frame.
+	await frames(3)
+	forest.audio.on_background()
+	game.queue_free()
+	stub.queue_free()
+	await frames(3)
 	quit(0 if failures.is_empty() else 1)

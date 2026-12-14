@@ -264,4 +264,7 @@ LOD), `fog_culled` (instances removed because they stand deeper than 3 m inside 
 * The ground near a city patrol can be visible while the adventure is locked. `apply_adventure()`
   hides `actors_root()` and `props_root()` until access opens, even for children exempt from fog culling.
   Check `is_locked()` before offering adventure actions on clear terrain.
+* Both city forest layers draw resource trees and report their pick positions using the
+  `remap` table in `data/field_march/field_forest.json`. A blocked slot hides the tree
+  and removes it from the pick list, keeping the positions consistent with server routes.
 

@@ -357,6 +357,7 @@ func run() -> void:
 	check(cell == Vector2i(3, 2), "cellAt(x,z) = floor((x+112)/4)")
 	check(ForestFog.decode_base64(Marshalls.raw_to_base64(probe)) == probe, "decode round trip")
 	check(ForestFog.decode_base64("AAAA").is_empty() and ForestFog.decode_base64("not base64!").is_empty(), "invalid fog encodings rejected")
+	check(ForestFog.decode_base64("A".repeat(522) + "!=").is_empty(), "invalid symbol in a full-length fog grid rejected")
 	var corridor := ForestFog.corridor_bits(Vector2(-8, -55), Vector2(-12, -60), 3.0)
 	var outside := 0
 	for row in 56:
@@ -376,12 +377,18 @@ func run() -> void:
 	check(not world.actors_root().visible and not world.props_root().visible, "adventure hidden on clear ground")
 	# Removing the patrol restores the plain locked projection.
 	world.apply_state_hint({})
+	while world.fog.target_pending():
+		await process_frame
+	check(world.fog.target_bits == town, "no patrol: visible terrain returns to town cells")
 	for site in world.atlas.sites:
 		check(not world.fog_cleared_at(site.center.x, site.center.z), "locked: site visible " + site.id)
 	check(world.fog_cleared_at(0, 0) and world.fog_cleared_at(-50, 50), "town must stay clear while locked")
 	var locked_adv := {"access": {"unlocked": false, "hallLevel": 2}, "fog": {"visibleBase64": Marshalls.raw_to_base64(town), "revision": 3},
 		"intro": {"status": "pending"}, "pois": []}
 	world.apply_state_hint({"adventure": locked_adv, "encounters": data.demo.encounters})
+	while world.fog.target_pending():
+		await process_frame
+	check(world.fog.target_bits == world.displayed_bits, "rendered fog follows the restored patrol")
 	check(world.is_locked() and not world.fog_cleared_at(-20, -65), "hall 2 → locked")
 	check(world.fog_cleared_at(overlap.x, overlap.z), "hall 2 still sees the patrol")
 	check(not world.actors_root().visible and not world.props_root().visible, "hall 2 hides adventure at the patrol")
@@ -448,6 +455,7 @@ func run() -> void:
 	notes.legacy_batches = legacy_batches
 	notes.kit = world.kit_status()
 	stage.free()
+	await process_frame
 	finish()
 
 

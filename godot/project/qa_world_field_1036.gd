@@ -31,11 +31,22 @@ func run() -> void:
 	await skip_forest_intro()
 	await test_post("/test/army", {"units": PARTY})
 	await refresh()
+	await settle_city()
 	await game.show_scene("world")
 	if check(await wait_until(func(): return game.map_name == "world" and fm.enabled() and fm.solids != null and fm.solids.signature == "world", 30.0), "world field ready"):
 		await exercise()
 	print("WORLD_FIELD_QA ", JSON.stringify({"checks": checks, "failures": failures, "stats": fm.stats}))
+	game.queue_free()
+	await process_frame
 	quit(0 if failures.is_empty() else 1)
+
+
+## Finish the city's asynchronous forest setup before switching maps in the fixture.
+## An early exit can otherwise leave a suspended terrain or fog update behind.
+func settle_city() -> void:
+	if game.forest_game != null and await game.forest_game.ensure_world(60000):
+		var forest = game.stage.forest_world
+		await wait_until(func(): return not forest.fog.target_pending())
 
 
 func field_rows() -> Array:
@@ -55,6 +66,7 @@ func exercise() -> void:
 	check(not fm.enabled(), "older servers offer no world field orders")
 	game.state.v6.world_field_march = version
 	check(fm.world_rules.sites.size() == 64, "all town sites including empty plots")
+	check(fm.world_rules.patrols.size() == 27, "world patrols")
 	check(fm.card_verdict(Vector2(141, 0)) == FieldRulesScript.BLOCKED, "world boundary")
 	check(fm.card_verdict(Vector2(46, -40)) == FieldRulesScript.BLOCKED, "lake")
 	check(fm.card_verdict(fm.world_rules.sites[0]) == WorldRules.OCCUPIED, "settlement")
@@ -63,14 +75,17 @@ func exercise() -> void:
 	var solids := 0
 	for x in range(-141, 142, 5):
 		for z in range(-111, 112, 5):
-			var p := Vector2(x, z)
-			var reason: String = fm.verdict(p, PARTY)
-			var y := WorldRules.height(x, z, game.data.worldRivers)
-			samples.append([x, z, y, reason])
-			if reason.is_empty() and absf(x) < 82 and absf(z) < 62:
-				open.append(p)
-			elif reason == FieldRulesScript.BLOCKED and y > WorldRules.MIN_HEIGHT:
-				solids += 1
+			for delta in [Vector2.ZERO, Vector2(1.73, -2.49)]:
+				var p: Vector2 = Vector2(x, z) + delta
+				var reason: String = fm.verdict(p, PARTY)
+				var px := snappedf(p.x, 0.01)
+				var pz := snappedf(p.y, 0.01)
+				var y := WorldRules.height(px, pz, game.data.worldRivers)
+				samples.append([px, pz, y, reason])
+				if reason.is_empty() and absf(x) < 82 and absf(z) < 62:
+					open.append(p)
+				elif reason == FieldRulesScript.BLOCKED and y > WorldRules.MIN_HEIGHT and absf(px) <= 140 and absf(pz) <= 110:
+					solids += 1
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--report="):
 			var f := FileAccess.open(arg.trim_prefix("--report="), FileAccess.WRITE)
@@ -116,26 +131,36 @@ func exercise() -> void:
 	await game.show_scene("city")
 	await frames(5)
 	check(not fm.rows.has(id), "world army is absent in the city")
+	await settle_city()
 	await game.show_scene("world")
 	await look_at(point, 30.0)
 	if not check(await wait_until(func(): return fm.shapes.has(id) and fm.solids.signature == "world"), "world army survives map changes"):
 		return
+	check(fm._drop_reason(id, point) == FieldRulesScript.HERE, "a drag onto the current position cannot send")
 	var target := Vector3.INF
-	for q in open:
-		var d := Vector2(held.x, held.z).distance_to(q)
-		if d > 5.0 and d < 9.0 and fm.verdict(q, PARTY).is_empty():
-			target = stage().ground_point(Vector3(q.x, 0, q.y))
+	var preview := {}
+	for i in 48:
+		var q := Vector2(held.x, held.z) + Vector2.from_angle(i * TAU / 48) * 7.0
+		var spot: Vector3 = stage().ground_point(Vector3(q.x, 0, q.y))
+		var hit: Vector3 = fm.ground_at(screen(spot))
+		if not fm._drop_reason(id, hit).is_empty():
+			continue
+		preview = await game.request("march-preview", {"armyId": id, "point": {"x": snappedf(hit.x, 0.01), "z": snappedf(hit.z, 0.01)}})
+		if preview.get("path", []).size() > 1:
+			target = spot
 			break
 	if not check(target != Vector3.INF, "a nearby spot for a drag"):
 		return
 	var start := screen(fm.shapes[id].center)
 	mouse(start, true)
+	await step()
 	mouse_move(start, screen(target))
 	await frames(2)
 	check(fm.dragging() and fm.grab.get("reason", "") == "", "a world army can be dragged")
 	mouse(screen(target), false)
 	if not check(await wait_until(func(): return int(row(id).get("moves", 0)) > 0 and row(id).get("fieldPoint") != held), "fieldMove keeps the world army id"):
 		return
+	check(row(id).path == preview.path, "a stationed army receives its previewed route")
 	await fm.recall(id)
 	check(row(id).get("status") == "returning", "world army returning")
 	if row(id).get("returnsAt") != null:

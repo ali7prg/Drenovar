@@ -16,9 +16,10 @@ extends "res://src/forest_rescue/world/tools/build_forest_layout.gd"
 ##    every slot clear of the trails, glades, arena, bridge, landmarks, water, quarry and the hero oak
 ##    by the same rules as the base layout (blocked_exact / ground_ok, the crown of the tree that will
 ##    stand there), and no crown between the city camera and a glade / arena / horse-spot unit.
-## 3. Every server resource tree keeps its id and stays pickable: the outer ones (base ±56 outside) take
+## 3. Every server resource tree keeps its id. The outer ones (base ±56 outside) take
 ##    the nearest free slot of their species («Сосна» evergreen, «Дуб» oak or green leafy); the inner
 ##    ones keep their jittered spot (base layout) and get their owner species and height.
+##    Both forest layers hide any occupied slot to match the collision map.
 ## 4. Free grove slots take decor trees, so every grove is complete (most free slots lie beyond the forest
 ##    square, under the edge fog, where the groves stand closer).
 ## 5. Resource trees whose crown still hides a unit zone are listed for the runtime whole-tree fade.
@@ -91,7 +92,7 @@ func run() -> void:
 		"planId": PLAN_ID, "baseLayoutId": Rules.LAYOUT_ID, "atlasId": atlas.atlas_id, "seed": OWNER_SEED,
 		"generator": "res://src/trees/tools/build_owner_groves.gd", "species": OwnerTrees.NAMES,
 		"format": {"trees": "[x, z, speciesIndex (Rules: 6 evergreen, 7 oak, 8 leafy; 4 = hero oak, kit scale), variant 1, yawDeg, height m, zoneIndex]",
-			"resourceRemap": "{id: [x, z, reason 0, variant 1, height m, speciesIndex, (spare x, spare z)]} every outer resource tree; the spare slot (beyond the town's reach) is drawn when the town blocks the slot",
+			"resourceRemap": "{id: [x, z, reason 0, variant 1, height m, speciesIndex, (legacy spare x, spare z)]} every outer resource tree uses only the first x, z",
 			"innerRemap": "{id: [x, z, reason, variant 1, height m, speciesIndex, meadow 0/1]} every inner (±56) resource tree, ≤ 3.9 m from its server spot",
 			"groves": "[cx, cz, rx, rz, rotDeg, lead owner species 0 evergreen 1 oak 2 leafy]"},
 		"cameraOccluders": occluders, "groves": grove_rows, "stats": stats,
@@ -420,8 +421,8 @@ func _assign(outer: Array) -> Dictionary:
 			continue
 		var s: Array = slots[index]
 		s[6] = true
-		# a slot the grown town may claim (its wall band, gate roads or drill yard): a spare slot beyond it,
-		# where ForestWorld draws the tree when the slot is blocked
+		# Reserve the historical spare so rebuilding retains the deterministic slot
+		# sequence. The runtime uses the primary coordinates shared with navigation.
 		var spare := Vector2.INF
 		if _near_town(Vector2(float(s[0]), float(s[1]))):
 			var si := _nearest_slot(Vector2(float(s[0]), float(s[1])), int(s[2]) == OwnerTrees.EVERGREEN, true, true)

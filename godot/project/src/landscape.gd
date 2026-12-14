@@ -359,6 +359,7 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 		await yield_frame()
 		await build_towns()
 		build_world_water()
+		await preload("res://src/fog/world_edge.gd").build(self)
 		await yield_frame()
 		build_world_roads()
 	if not saved_view.is_empty():
@@ -817,6 +818,10 @@ func relit_normals(vertices: PackedVector3Array, normals: PackedVector3Array, in
 
 ## The hills and the river of the settlement, before the building pads.
 func raw_city_height(x: float, z: float) -> float:
+	return raw_height_for_lots(x, z, data.lots)
+
+# The settlement cloud bake can outlive its stage. Give it just the immutable lot snapshot.
+static func raw_height_for_lots(x: float, z: float, lots: Array) -> float:
 	var west := -x + 0.16*z + 2.6*sin(z*0.095)
 	var north := -z + 0.13*x + 2.8*sin(x*0.078)
 	var shelf := 3.8*smoothstep(25,31,west)+2.1*smoothstep(43,49,west)+4.5*smoothstep(25,33,north)+1.7*smoothstep(43,50,north)+2.6*smoothstep(35,43,z+sin(x*0.08)*3)
@@ -825,7 +830,7 @@ func raw_city_height(x: float, z: float) -> float:
 	land += 2.5*(1.0-smoothstep(5.5,15,Vector2(x+7,z+27).length()))
 	land += 1.1*(1.0-smoothstep(5.5,15,Vector2(x-28,z).length()))
 	var y: float = River.ground(x, z, land)  # build 1035: the wide river (river-1035-v1, src/river/)
-	for lot in data.lots:
+	for lot in lots:
 		var edge := maxf(absf(x-float(lot.x))-float(lot.rx),absf(z-float(lot.z))-float(lot.rz))
 		if edge < 1.4:
 			y = lerpf(float(lot.get("y",y)),y,smoothstep(0,1.4,edge))
@@ -1000,7 +1005,6 @@ func build_world_water() -> void:
 	mesh.material_override = material
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mesh)
-	preload("res://src/fog/world_edge.gd").build(self)
 
 func build_world_roads() -> void:
 	# The «path» surface cut out at 0.05, both faces (src/world_road.gdshader; 1023: was the
@@ -4128,11 +4132,12 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 						muster.append(lane_clear_from(cache, open_side, rear, heading, bool(slot.get("mounted", false))))
 					var hold: float = float(muster[3]) if muster.size() > 3 else 0.0
 					if travel < hold + blend_m:
-						var lane_side := open_side
-						if cache.has("lane"):
-							lane_side *= MarchLanes.squeeze(cache.lane, -rear, float(cache.lane_half), float(cache.lane_body))
-						var formed: Array = column_point(cache, 0.0, lane_side, rear, heading, false)
-						var off: Vector3 = (muster[0] as Vector3) - (formed[0] as Vector3)
+						# Blend the row's starting offset into its current one. Keeping the initial
+						# squeeze on a widening bend added the opening width twice and flung the
+						# outer rider beyond the formation at the Town Hall exit.
+						var formed: Array = column_point(cache, 0.0, 0.0, rear, heading, false)
+						var across := Vector3(cos(float(row[1])), 0.0, -sin(float(row[1]))) * side
+						var off: Vector3 = (muster[0] as Vector3) - (formed[0] as Vector3) - across
 						off.y = 0.0
 						var u := clampf((travel - hold) / blend_m, 0.0, 1.0)
 						place += off * (1.0 - u * u * (3.0 - 2.0 * u))
@@ -4562,6 +4567,11 @@ func refine_engage_plan(plan: Dictionary, solver, placement_slots: Array, cache:
 		if result.is_empty() or plan.get("locked", false):
 			break
 		plan.places[member]=result.position;plan.approaches[member]=result.path
+		# The solver can put reserves outside the planned arc. Fade the canopy over
+		# those final places as well, with the same crown allowance as on the march.
+		if map_name == "world":
+			var offset: Vector3 = result.position - plan.beast
+			plan.clear = maxf(plan.clear, Vector2(offset.x, offset.z).length() + MARCH_CLEAR_M * 0.5)
 		plan.supports[member]=result.basis;plan.reserves[member]=result.reserve
 		plan.reserve_rows[member]=int(result.get("reserve_row", 4 if result.reserve else 0))
 	plan.solving=false

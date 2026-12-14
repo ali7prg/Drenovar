@@ -452,15 +452,24 @@ func crossing() -> void:
 	check(not tree.is_empty(), "crossing: a tree to fell at hall II")
 	if tree.is_empty():
 		return
+	# Time spent drawing the city must not settle this five-second job ahead
+	# of the upgrade. Step the fixture to the two actual event boundaries.
+	var freeze := await test_post("/test/clock?hold=1")
+	check(freeze.get("held") == true, "crossing: controlled fixture clock")
 	var wood := stock("wood")
 	modal_button(Lang.t("Срубить")).pressed.emit()
 	await wait_until(func(): return not game.busy, 10.0)
 	await refresh()
 	check(job() is Dictionary and String(job().target) == String(tree.id), "crossing: the job runs on %s" % tree.id)
+	var due := int(job().endsAt) if job() is Dictionary else 0
+	check(due - int(freeze.now) == 5000, "crossing: exact five-second job")
+	await test_post("/test/clock?time=%d" % (due - 1))
 	await test_post("/test/hall?level=3")
 	await refresh()
 	check(game.hall_level() == 3 and job() is Dictionary, "crossing: hall III with the job still running")
-	await pass_time()
+	await test_post("/test/clock?time=%d" % due)
+	await refresh()
+	await test_post("/test/clock?hold=0")
 	check(job() == null and String(tree.id) in felled(), "crossing: the job finished at hall III, %s felled" % tree.id)
 	check(stock("wood") >= wood + int(tree.get("wood", 50)), "crossing: and paid (%d → %d)" % [wood, stock("wood")])
 	await set_hall(3)

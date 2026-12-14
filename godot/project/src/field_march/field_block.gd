@@ -61,11 +61,16 @@ const RIDER_RECT := Vector2(0.65, 1.3)
 ## every pair), and from the second pass on only at the pairs one of whom moved since they were last looked at (a pair
 ## that stood apart and did not move still stands apart): the same pushes in the same order as before, for a fraction
 ## of the work; free_place is not asked for a soldier no solid can reach (FOOT_REACH, RIDER_REACH). RELAX_PASSES and
-## RELAX_USEC (looked at between passes and within them; the first pass is whole) are what a frame may take. A frame
+## RELAX_USEC (looked at between passes and within them after the minimum work) bound the solver. A frame
 ## that has not settled by then leaves where it got to for the next ones (CARRY: they start from it, fading over
 ## CARRY_HOLD frames), so a jam is worked on over a few frames and no frame of it costs more than its budget.
 const RELAX_PASSES := 60
 const RELAX_USEC := 1300
+## A rider rotating in place temporarily needs more room than his file. A single
+## scheduler pause can exhaust the time budget on the first push and leave him
+## across the next rider. Guarantee enough passes for a turn, still exiting as
+## soon as every pair separates. Ordinary movement retains its one-pass minimum.
+const TURN_PASSES := 16
 const NEAR_MARGIN := 0.6
 const LIST_FROM := 2
 const NO_CARRY := {}
@@ -596,7 +601,7 @@ static func _near_pairs(pos: PackedVector2Array, reach: PackedFloat32Array, marg
 				pb.append(j)
 
 
-static func relax(actor: Node3D, scale: float, riders: Dictionary) -> int:
+static func relax(actor: Node3D, scale: float, riders: Dictionary, turning := false, budget_usec := RELAX_USEC) -> int:
 	var units: Array[Node3D] = []
 	for unit: Node in actor.get_children():
 		if unit is Node3D and unit.name != &"Ferry":
@@ -672,8 +677,10 @@ static func relax(actor: Node3D, scale: float, riders: Dictionary) -> int:
 	# the budget is the passes' (reading the soldiers and their room to the solids above is the same as before)
 	var t_pass := Time.get_ticks_usec()
 	relax_setup_usec = t_pass - t0
+	var minimum := TURN_PASSES if turning and not riders.is_empty() else 1
 	for _pass in RELAX_PASSES:
-		if _pass > 0 and Time.get_ticks_usec() - t_pass > RELAX_USEC:
+		var timed := _pass >= minimum
+		if timed and Time.get_ticks_usec() - t_pass > budget_usec:
 			relax_passes = _pass
 			break
 		moved_now.fill(0)
@@ -681,7 +688,7 @@ static func relax(actor: Node3D, scale: float, riders: Dictionary) -> int:
 			# only those a solid can touch (round 14), and within the budget
 			var late := false
 			for i in n:
-				if Time.get_ticks_usec() - t_pass > RELAX_USEC:
+				if timed and Time.get_ticks_usec() - t_pass > budget_usec:
 					late = true
 					break
 				if near_solid[i] == 1 and solid_ok[i] == 0:
@@ -724,7 +731,7 @@ static func relax(actor: Node3D, scale: float, riders: Dictionary) -> int:
 		var k := 0
 		while k < la.size():
 			# the budget is looked at within a pass too: a pass over a hard jam (most pairs in each other) costs ~1 ms
-			if (k & 31) == 31 and _pass > 0 and Time.get_ticks_usec() - t_pass > RELAX_USEC:
+			if timed and (k & 31) == 31 and Time.get_ticks_usec() - t_pass > budget_usec:
 				over = true
 				break
 			var i := la[k]

@@ -16,29 +16,29 @@ static var _puffs: ImageTexture
 
 
 static func build(stage: Node3D) -> void:
+	# The next map may be prewarming while the player scrolls. Prepare CPU data
+	# away from the main thread; publish the complete bank once, before activation.
+	var tree := stage.get_tree()
+	var heights: PackedFloat32Array = stage.world_heights
+	var result := {}
+	var work := _prepare.bind(heights, _noise == null, result)
+	var task := WorkerThreadPool.add_task(work, false, "world edge clouds")
+	while not WorkerThreadPool.is_task_completed(task):
+		await tree.process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+	if not is_instance_valid(stage) or not stage.is_inside_tree():
+		return
+	if _noise == null:
+		_noise = ImageTexture.create_from_image(result.mass)
+		_puffs = ImageTexture.create_from_image(result.puff)
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, result.arrays)
 	var bank := MeshInstance3D.new()
 	bank.name = "WorldEdgeClouds"
-	bank.mesh = _shell(stage.world_heights)
+	bank.mesh = mesh
 	bank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var material := ShaderMaterial.new()
 	material.shader = SHADER
-	if _noise == null:
-		# Tileable billows, lit in the shader. Native noise generation once, mipmapped for the overview.
-		var noise := FastNoiseLite.new()
-		noise.seed = 1701
-		noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-		noise.frequency = 6.0 / 128.0
-		noise.fractal_octaves = 3
-		var image := noise.get_seamless_image(128, 128, false, false, 0.15, true)
-		image.generate_mipmaps()
-		_noise = ImageTexture.create_from_image(image)
-		noise.noise_type = FastNoiseLite.TYPE_CELLULAR
-		noise.cellular_distance_function = FastNoiseLite.DISTANCE_EUCLIDEAN
-		noise.cellular_return_type = FastNoiseLite.RETURN_DISTANCE
-		noise.fractal_type = FastNoiseLite.FRACTAL_NONE
-		image = noise.get_seamless_image(128, 128, true, false, 0.15, true)
-		image.generate_mipmaps()
-		_puffs = ImageTexture.create_from_image(image)
 	material.set_shader_parameter("billows", _noise)
 	material.set_shader_parameter("puffs", _puffs)
 	material.set_shader_parameter("half_map", Vector2(HALF) * STEP)
@@ -48,12 +48,34 @@ static func build(stage: Node3D) -> void:
 	stage.add_child(bank)
 
 
+static func _prepare(heights: PackedFloat32Array, make_noise: bool, result: Dictionary) -> void:
+	result.arrays = _shell(heights)
+	if not make_noise:
+		return
+	# Tileable billows, lit in the shader. Native noise generation once, mipmapped for the overview.
+	var noise := FastNoiseLite.new()
+	noise.seed = 1701
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 6.0 / 128.0
+	noise.fractal_octaves = 3
+	var image := noise.get_seamless_image(128, 128, false, false, 0.15, true)
+	image.generate_mipmaps()
+	result.mass = image
+	noise.noise_type = FastNoiseLite.TYPE_CELLULAR
+	noise.cellular_distance_function = FastNoiseLite.DISTANCE_EUCLIDEAN
+	noise.cellular_return_type = FastNoiseLite.RETURN_DISTANCE
+	noise.fractal_type = FastNoiseLite.FRACTAL_NONE
+	image = noise.get_seamless_image(128, 128, true, false, 0.15, true)
+	image.generate_mipmaps()
+	result.puff = image
+
+
 static func _coordinate(cell: int, half_span: int) -> float:
 	var beyond := absi(cell) - half_span
 	return STEP * cell if beyond <= 0 else signi(cell) * (STEP * half_span + float(OUTSIDE[beyond - 1]))
 
 
-static func _shell(heights: PackedFloat32Array) -> ArrayMesh:
+static func _shell(heights: PackedFloat32Array) -> Array:
 	var vertices := PackedVector3Array()
 	var indices := PackedInt32Array()
 	var span := HALF + Vector2i.ONE * OUTSIDE.size()
@@ -109,6 +131,4 @@ static func _shell(heights: PackedFloat32Array) -> ArrayMesh:
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_INDEX] = skirt
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
+	return arrays

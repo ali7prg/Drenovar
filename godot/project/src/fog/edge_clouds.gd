@@ -23,8 +23,7 @@ var stage: Node3D
 var fog: Node3D
 var building := false
 var _timer := 0.0
-var _heights := PackedFloat32Array()
-var _n := 0
+var _grid: GroundGrid
 var _grace := GRACE
 
 
@@ -55,7 +54,8 @@ func _process(delta: float) -> void:
 			return
 		_grace -= 0.5
 		if _grace <= 0.0:
-			_build()
+			building = true
+			_build(self, get_tree())
 	elif fog != null:
 		var still := _reduced_motion()
 		if still != bool(fog.reduced_motion):
@@ -76,51 +76,65 @@ static func clear_sdf(x: float, z: float) -> float:
 	return -outside
 
 
-func ground(x: float, z: float) -> float:
-	var fx := clampf((x + GRID_HALF) / GRID_STEP, 0.0, _n - 1.001)
-	var fz := clampf((z + GRID_HALF) / GRID_STEP, 0.0, _n - 1.001)
-	var i := int(fx)
-	var j := int(fz)
-	var u := fx - i
-	var v := fz - j
-	var a := lerpf(_heights[j * _n + i], _heights[j * _n + i + 1], u)
-	var b := lerpf(_heights[(j + 1) * _n + i], _heights[(j + 1) * _n + i + 1], u)
-	return lerpf(a, b, v)
+## Only this job owns the sampled heights and prepared mesh data. The callable used
+## on the worker is a static method bound to a snapshot, never a scene node.
+class GroundGrid:
+	const _n := int(GRID_HALF * 2.0 / GRID_STEP) + 1
+	var _heights := PackedFloat32Array()
+	var prepared := {}
+	var task := -1
+
+	func bake(sample: Callable, fog_script: GDScript) -> void:
+		_heights.resize(_n * _n)
+		for j in _n:
+			for i in _n:
+				_heights[j * _n + i] = float(sample.call(-GRID_HALF + i * GRID_STEP, -GRID_HALF + j * GRID_STEP))
+		prepared = fog_script.make_prepared(ground)
+
+	func ground(x: float, z: float) -> float:
+		var fx := clampf((x + GRID_HALF) / GRID_STEP, 0.0, _n - 1.001)
+		var fz := clampf((z + GRID_HALF) / GRID_STEP, 0.0, _n - 1.001)
+		var i := int(fx)
+		var j := int(fz)
+		var u := fx - i
+		var v := fz - j
+		var a := lerpf(_heights[j * _n + i], _heights[j * _n + i + 1], u)
+		var b := lerpf(_heights[(j + 1) * _n + i], _heights[(j + 1) * _n + i + 1], u)
+		return lerpf(a, b, v)
 
 
-func _build() -> void:
-	building = true
+## A stage may be retired during either wait. Keep the continuation independent
+## of that node and always join a started worker, even when its result is obsolete.
+static func _build(edge: Node3D, tree: SceneTree) -> void:
 	var ForestFog: GDScript = load(FOG_PATH)
 	ForestFog.prepare_noise_async()
 	while not ForestFog.noise_ready():
-		await get_tree().process_frame
-		if not is_inside_tree():
-			return
-	# the 1021 ground (Landscape.raw_city_height: hills and the river, read-only) on a 4 m grid, then the
-	# fog's shell and height map from it — all on a worker thread
-	_n = int(GRID_HALF * 2.0 / GRID_STEP) + 1
-	var host := stage
-	var prepared := {}
-	var job := func() -> void:
-		var heights := PackedFloat32Array()
-		heights.resize(_n * _n)
-		for j in _n:
-			for i in _n:
-				heights[j * _n + i] = float(host.raw_city_height(-GRID_HALF + i * GRID_STEP, -GRID_HALF + j * GRID_STEP))
-		_heights = heights
-		prepared.merge(ForestFog.make_prepared(Callable(self, "ground")))
-	var task := WorkerThreadPool.add_task(job, true, "edge clouds")
-	while not WorkerThreadPool.is_task_completed(task):
-		await get_tree().process_frame
-	WorkerThreadPool.wait_for_task_completion(task)
-	if not is_inside_tree() or (stage.get("forest_world") is Node and is_instance_valid(stage.get("forest_world"))):
+		await tree.process_frame
+	if not is_instance_valid(edge) or not edge.is_inside_tree() or edge.is_queued_for_deletion():
+		return
+	var lots: Array = edge.stage.data.lots.duplicate(true)
+	var sample := Callable(edge.stage.get_script(), "raw_height_for_lots").bind(lots)
+	var grid := GroundGrid.new()
+	edge._grid = grid
+	grid.task = WorkerThreadPool.add_task(grid.bake.bind(sample, ForestFog), true, "edge clouds")
+	while not WorkerThreadPool.is_task_completed(grid.task):
+		await tree.process_frame
+	WorkerThreadPool.wait_for_task_completion(grid.task)
+	grid.task = -1
+	if is_instance_valid(edge) and edge.is_inside_tree() and not edge.is_queued_for_deletion():
+		edge._install(ForestFog)
+
+
+func _install(ForestFog: GDScript) -> void:
+	if stage.get("forest_world") is Node and is_instance_valid(stage.get("forest_world")):
 		queue_free()
 		return
 	fog = ForestFog.new()
 	fog.name = "Fog"
 	add_child(fog)
 	var light: Vector3 = -stage.shadow_direction if stage.shadow_direction != Vector3.ZERO else Vector3(-0.355, 0.743, 0.567)
-	fog.build(Callable(self, "ground"), light, prepared)
+	fog.build(_grid.ground, light, _grid.prepared)
+	_grid.prepared.clear()
 	fog.set_dim(0.0)
 	fog.set_reduced_motion(_reduced_motion())
 	fog.set_target_sdf(clear_sdf)

@@ -118,6 +118,8 @@ func setup(owner_game: Node) -> void:
 	boss_scale = float(Rig.meta_for(BOSS_GLB).get("recommendedScale", 1.52))
 
 func on_stage_changed() -> void:
+	_warm_generation += 1
+	_warming = false
 	for id in rigs.keys():
 		var rig: Node = rigs[id]
 		if is_instance_valid(rig):
@@ -317,11 +319,17 @@ func on_rig_ready(actor: Node3D) -> void:
 ## before play: no pipeline compilation when an actor, a cage opening or the boss first appears
 ## (qa_forest_perf --segments reports the RENDERING_INFO_PIPELINE_COMPILATIONS_* deltas per moment).
 static var pipelines_warmed := false
+# Changing maps clears the rig parents. Returning to a cached city may reuse the very same
+# root, so a suspended warm-up must check its generation before touching the new rigs.
+var _warm_generation := 0
+var _warming := false
 
 const WARM_PER_FRAME := 4
 const WARM_BUDGET_USEC := 4000
 
 func warm_pipelines() -> void:
+	_warming = true
+	var generation := _warm_generation
 	var world_node: Variant = game.get("world")
 	if world_node is Node and world_node.get("setup_stage") != null:
 		world_node.set("setup_stage", "pipeline warm-up")
@@ -356,6 +364,8 @@ func warm_pipelines() -> void:
 		in_slice += 1
 		if in_slice >= WARM_PER_FRAME or Time.get_ticks_usec() - slice > WARM_BUDGET_USEC:
 			await game.get_tree().process_frame
+			if generation != _warm_generation or not is_instance_valid(root):
+				return
 			slice = Time.get_ticks_usec()
 			in_slice = 0
 	var fx: Variant = game.get("fx")
@@ -371,6 +381,8 @@ func warm_pipelines() -> void:
 		if not loading:
 			break
 		await game.get_tree().process_frame
+		if generation != _warm_generation or not is_instance_valid(root):
+			return
 	slice = Time.get_ticks_usec()
 	in_slice = 0
 	for i in ids.size():
@@ -380,16 +392,22 @@ func warm_pipelines() -> void:
 		in_slice += 1
 		if in_slice >= WARM_PER_FRAME or Time.get_ticks_usec() - slice > WARM_BUDGET_USEC:
 			await game.get_tree().process_frame
+			if generation != _warm_generation or not is_instance_valid(root):
+				return
 			slice = Time.get_ticks_usec()
 			in_slice = 0
 	for frame in 3:
 		await game.get_tree().process_frame
+		if generation != _warm_generation or not is_instance_valid(root):
+			return
 	for id in ids:
 		drop(id)
 	if fx != null and fx.has_method("glow_world"):
 		fx.glow_world("__warm", Vector3.INF)
 	if world_node is Node and is_instance_valid(world_node) and world_node.get("setup_stage") != null:
 		world_node.set("setup_stage", "post-setup (warmed)")
+	_warming = false
+	pipelines_warmed = true
 
 func tick(delta: float) -> void:
 	# A story scene (src/story) plays its own cast at the sites: the adventure's actors step aside.
@@ -407,8 +425,7 @@ func tick(delta: float) -> void:
 		return
 	if not ensure_roots():
 		return
-	if not pipelines_warmed:
-		pipelines_warmed = true
+	if not pipelines_warmed and not _warming:
 		warm_pipelines()
 	wall_guard.refresh(game.stage)
 	if wall_guard.builds + wall_guard.epoch * 100000 != wall_guard_builds:

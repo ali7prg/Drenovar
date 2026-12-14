@@ -1,0 +1,121 @@
+extends "res://qa_field_march_1035.gd"
+## Offline regression. Reproduce a preempted frame while a mixed party or a full
+## formation of riders turns about. Run with --headless -s qa_field_turn_1036.gd.
+const Fade = preload("res://src/field_march/field_fade.gd")
+const Reach = preload("res://src/field_march/field_reach.gd")
+
+
+class TestWall:
+	const SAMPLES := 1
+	var visible := true
+	var center := Vector2.ZERO
+	var radii := [4.0]
+
+	func radius_at(_x: float, _z: float) -> float:
+		return radii[0]
+
+
+class TestStage extends Node3D:
+	var map_name := "city"
+	var walls := TestWall.new()
+	var actors := Node3D.new()
+	var march_lines := Node3D.new()
+	var army_routes := {}
+	var foot_contacts := {"puffs": []}
+
+
+func run() -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/game.json"))
+	for party in [{"ENG-01": 40, "ENG-06": 20}, {"ENG-06": 40}]:
+		for step_ms in [5, 17, 33, 40]:
+			check(turn_overlaps(data.englishRoster, party, step_ms) == 0,
+				"no overlaps while turning %s with a %d ms step" % [party, step_ms])
+	var owner := Node3D.new()
+	var fade := Fade.new(owner)
+	var home := {"status": "returning", "returnsAt": 5000, "hidden": [0, 5.4]}
+	for reduced in [false, true]:
+		fade.reduced_motion = reduced
+		check(fade._block_alpha(home, 1000, 1.35) == 0.0 and fade._block_alpha(home, 4800, 1.35) == 0.0,
+			"a recall during a hidden transfer stays out of sight")
+		check(fade._block_alpha({"status": "returning", "returnsAt": 5000}, 1000, 1.35) == 1.0,
+			"a normal recall is visible")
+	owner.free()
+	transfer_frames()
+	var rules := FieldRulesScript.new()
+	rules.set_fog("")
+	var map := Reach.new()
+	map.fog = rules.fog_bits
+	if check(Reach.load_wet(), "city terrain is available"):
+		map.build()
+		check(not map.seen_at(-70, 8) and map.seen_at(-48, -48) and not Reach.zones_reach(map.zone(-70, 8), map.zone(-48, -48)),
+			"the older field order is outside the visible cells")
+		check(map.reach_move(-70, 8, -48, -48, []), "a wall-free town can recover the army via the server route")
+		map.wall_radii.resize(Reach.WALL_SAMPLES)
+		map.wall_radii.fill(20.0)
+		map.build()
+		check(not map.reach_move(-70, 8, -48, -48, []), "a walled town still needs a reachable route")
+	print("FIELD_TURN_QA ", JSON.stringify({"checks": checks, "failures": failures}))
+	quit(0 if failures.is_empty() else 1)
+
+
+## Deliberately miss some intermediate frames during both gate ramps.
+func transfer_frames() -> void:
+	var city := TestStage.new()
+	root.add_child(city)
+	city.add_child(city.actors)
+	city.add_child(city.march_lines)
+	var actor := Node3D.new()
+	actor.name = "transfer"
+	city.actors.add_child(actor)
+	var body := Node3D.new()
+	actor.add_child(body)
+	var leg := {"id": "transfer", "field": true, "status": "outbound", "startsAt": 0, "arrivesAt": 4000,
+		"path": [{"x": -10, "z": 0}, {"x": 10, "z": 0}], "hidden": [5, 15]}
+	var fade := Fade.new(city)
+	var previous := 1.0
+	var biggest := 0.0
+	for ms in [400, 550, 750, 850, 930, 1000, 2000, 3000, 3200, 3400, 3550, 3600]:
+		body.position.x = -10.0 + 0.005 * ms
+		fade.apply([leg], ms)
+		var alpha := float(body.get_meta(Fade.ALPHA, 1.0))
+		biggest = maxf(biggest, absf(alpha - previous))
+		previous = alpha
+		if ms >= 1000 and ms <= 3000:
+			check(not body.visible, "the hidden span includes both endpoints at %d ms" % ms)
+	check(biggest <= 0.35 and previous == 1.0, "gate fades remain smooth across 200 ms frames")
+	body.position.x = 0.0
+	fade.apply([leg], 3600)
+	check(not body.visible, "the wall always hides a soldier inside it")
+	city.free()
+
+
+func turn_overlaps(roster: Array, party: Dictionary, step_ms: int) -> int:
+	var slots: Array = FieldBlock.Formations.field_slots(party, roster)
+	var cache := {"slots": slots}
+	FieldBlock.setup(cache, {"field": true}, 1.0)
+	var actor := Node3D.new()
+	root.add_child(actor)
+	var feet := []
+	for slot in slots:
+		var body := Node3D.new()
+		body.name = "%s_%d" % [slot.id, slot.index]
+		actor.add_child(body)
+		feet.append([Vector2.ZERO, Vector2.ZERO, Vector2(0.62, 1.28) if slot.mounted else Vector2(0.51, 0.33)])
+	var overlaps := 0
+	for ms in range(0, int(FieldBlock.ABOUT_HOLD_MS) + 1, step_ms):
+		var angle := PI * smoothstep(0.0, FieldBlock.ABOUT_HOLD_MS, ms)
+		for i in slots.size():
+			var body := actor.get_child(i) as Node3D
+			body.position = Vector3(slots[i].fb.x, 0, -slots[i].fb.y)
+			body.rotation.y = angle
+		# A depleted budget forces the earliest possible exit from the solver.
+		FieldBlock.relax(actor, 1.0, cache.field_block.riders, true, 0)
+		for i in slots.size():
+			var body := actor.get_child(i) as Node3D
+			feet[i][0] = Vector2(body.position.x, body.position.z)
+			feet[i][1] = Vector2(body.basis.z.x, body.basis.z.z).normalized()
+			for j in i:
+				if rects_overlap(feet[i], feet[j]):
+					overlaps += 1
+	actor.free()
+	return overlaps

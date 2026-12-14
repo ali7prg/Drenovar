@@ -137,8 +137,12 @@ func check(ok: bool, what: String) -> bool:
 
 
 func run() -> void:
+	# The headless display initializes to 64 × 64 after _initialize. Resize it once it is live.
+	await process_frame
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 	root.size = window_size
 	await process_frame
+	check(root.get_visible_rect().size.is_equal_approx(Vector2(window_size)), "viewport %s" % root.get_visible_rect().size)
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/game.json"))
 	if not export_far.is_empty():
 		await run_export_far(data)
@@ -637,6 +641,7 @@ func run_export_far(data: Dictionary) -> void:
 # ------------------------------------------------------------------------------------- world aim (round 10)
 
 const WorldAim = preload("res://src/beasts/world_aim.gd")
+const WorldEdge = preload("res://src/fog/world_edge.gd")
 const EDGE_TARGETS := [Vector2(-147, -118), Vector2(147, -118), Vector2(-147, 118), Vector2(147, 118), Vector2(0, -118), Vector2(0, 118), Vector2(-147, 0), Vector2(147, 0)]
 const AIM_ZOOMS := [15.0, 36.0, 132.0]
 const DRAG_PX := 25.0                     # 1500 px/s at 60 fps
@@ -987,8 +992,7 @@ func aim_framings(stage, sites: Array, mode: String, fighting: Dictionary) -> Di
 		stage.zoom = 36.0
 		stage.target = at
 		stage.update_camera(0.0, true)
-		# main.gd focus_fight's framing (round 11: towards the map's middle, then closer, when the picture would reach
-		# the void)
+		# main.gd focus_fight's framing
 		var framed: Dictionary = WorldAim.framing(stage, at, 36.0) if mode == "fights" else {"offset": Vector3.ZERO, "zoom": 36.0}
 		var bias: Vector3 = framed.offset
 		stage.target = at + bias
@@ -1134,7 +1138,7 @@ func ray_exposed(camera: Camera3D, screen: Vector2) -> bool:
 	var d := camera.project_ray_normal(screen)
 	if d.y >= -0.0001:
 		return true
-	var w := o + d * ((o.y - WorldAim.WATER_Y) / -d.y)
+	var w := o + d * ((o.y - WorldEdge.WATER) / -d.y)
 	if absf(w.x) <= 150.0 and absf(w.z) <= 120.0:
 		return false
 	_water_rays += 1
@@ -1151,7 +1155,7 @@ func ray_exposed(camera: Camera3D, screen: Vector2) -> bool:
 		hit = space.intersect_ray(ray)
 	if hit.is_empty():
 		_uncovered += 1
-		if _uncovered <= 5:
+		if WorldAim.floor_on and _uncovered <= 5:
 			print("EXPOSED eye ", o, " direction ", d, " landing ", w)
 		return true
 	return false

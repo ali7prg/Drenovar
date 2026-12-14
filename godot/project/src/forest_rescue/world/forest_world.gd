@@ -684,7 +684,8 @@ func apply_state_hint(state: Dictionary) -> void:
 	var adv: Variant = state.get("adventure", {})
 	var key := JSON.stringify(adv) if adv is Dictionary else "{}"
 	lair_fog = BeastGlades.fog_bits_of(state.get("encounters", []))  # [beasts-visible-1035 hook] (round 10)
-	key += Marshalls.raw_to_base64(lair_fog)  # [beasts-visible-1035 hook] the lairs moved: the fog follows them
+	if not lair_fog.is_empty():
+		key += Marshalls.raw_to_base64(lair_fog)  # [beasts-visible-1035 hook] the lairs moved: the fog follows them
 	if key == _last_hint:
 		return
 	_last_hint = key
@@ -887,13 +888,9 @@ func resource_tree_position(id: String) -> Vector3:
 		return Vector3(v.x, height_at(v.x, v.y), v.y)
 	for tree in data.woods:
 		if tree.id == id:
-			var p := _tree_xz(tree)
+			var p := YardRule.drawn_spot(tree)
 			return Vector3(p.x, height_at(p.x, p.y), p.y)
 	return Vector3.INF
-
-
-func _tree_xz(tree: Dictionary) -> Vector2:
-	return remap.get(tree.id, Vector2(float(tree.p[0]), float(tree.p[2])))
 
 
 static func _excluded(p: Vector2, exclusions: Array) -> bool:

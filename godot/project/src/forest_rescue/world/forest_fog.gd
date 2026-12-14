@@ -430,8 +430,13 @@ static func make_noise_image(size: int) -> Image:
 	return image
 
 
+# A 392-byte grid has 523 base64 symbols and one padding character. Reject malformed input
+# before passing it to Marshalls, which reports a decoder error to the engine on invalid data.
+static var _fog_encoding := RegEx.create_from_string("\\A[A-Za-z0-9+/]{523}=\\z")
+
+
 static func decode_base64(text: String) -> PackedByteArray:
-	if text.is_empty():
+	if _fog_encoding.search(text) == null:
 		return PackedByteArray()
 	var bytes := Marshalls.base64_to_raw(text)
 	if bytes.size() != BYTES or Marshalls.raw_to_base64(bytes) != text:

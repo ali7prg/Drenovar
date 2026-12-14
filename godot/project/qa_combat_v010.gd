@@ -245,6 +245,14 @@ func run() -> void:
 	if creature != null and is_instance_valid(creature):
 		check(not player_of(creature).has_animation_library(Registry.NAMESPACE), "Rollback left the library on the creature")
 	check(JSON.stringify(state).length() > 0, "")
+	# Finish the last asynchronous plan before quitting so it can release its private physics space.
+	var plan: Dictionary = stage.army_routes["army-v010"].engage
+	var deadline := Time.get_ticks_msec() + 5000
+	while plan.solving and Time.get_ticks_msec() < deadline:
+		await process_frame
+	check(not plan.solving and not plan.slot_solver.space.is_valid(), "Rollback plan still holds the collision space")
+	game.queue_free()
+	await process_frame
 	print("QA_COMBAT_V010 %s" % " ".join(notes))
 	print("QA_COMBAT_V010 checks=%d failures=%d" % [checks, failures])
 	quit(1 if failures > 0 else 0)

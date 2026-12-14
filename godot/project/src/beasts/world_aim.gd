@@ -82,7 +82,11 @@ static func take(stage: Node3D, state: Dictionary, server_ms: float) -> void:
 	var world: Variant = state.get("world")
 	var seen := {}
 	for army: Variant in (world.get("armies", []) if world is Dictionary else []):
-		if not (army is Dictionary) or str(army.get("worldKind", "")) in ["", "pvp"]:
+		if not (army is Dictionary) or army.get("field", false):
+			continue
+		# Field orders carry a JSON null. Stringifying it gives a nonempty value.
+		var kind: Variant = army.get("worldKind")
+		if not (kind is String) or kind in ["", "pvp", "field"]:
 			continue
 		var status := str(army.get("status", ""))
 		if not (status == "fighting" or status == "outbound" and float(army.get("arrivesAt", INF)) - server_ms <= ARRIVING_MS):
@@ -137,7 +141,7 @@ static func lifted(target: Vector3, settled := false) -> float:
 ## the battle centred and the same distance away. At very close zoom, the safety floor itself
 ## can leave the fight below the screen. Compensate only for that excess above the battle.
 ## Blend with the lift clock, through a full turn and continuously while panning and zooming.
-const RIDGE_TILT := 1.13  # just under 65 degrees
+const RIDGE_TILT := 1.27  # clear the near flank of a rock ridge as well as the summit
 const CLOSE_TILT := 1.30
 const RIDGE_FADE := 75.0
 static func tilt(stage: Node3D, target: Vector3, at_zoom := -1.0, settled := false) -> float:
@@ -157,7 +161,10 @@ static func tilt(stage: Node3D, target: Vector3, at_zoom := -1.0, settled := fal
 		var base := float(stage.terrain_y(p))
 		var rise := maxf((float(stage.terrain_y(p + toward_eye * 15.0)) - base) / 15.0,
 			(float(stage.terrain_y(p + toward_eye * 21.0)) - base) / 21.0)
-		var pivot := (RIDGE_TILT - TILT) * smoothstep(0.45, 0.88, rise)
+		var pivot := (RIDGE_TILT - TILT) * smoothstep(0.35, 0.76, rise)
+		# A short, steep riverbank can hide the lower body even when the distant land is flat.
+		var bank := (float(stage.terrain_y(p + toward_eye * 2.0)) - base) / 2.0
+		pivot = maxf(pivot, (RIDGE_TILT - TILT) * smoothstep(0.85, 1.35, bank))
 		if use_floor:
 			var floor_y := floor_at(p.x + offset.x, p.z + offset.z) + FRUSTUM_NEAR - sin(TILT) * zoom
 			pivot = maxf(pivot, (CLOSE_TILT - TILT) * smoothstep(0.15, 0.80, (floor_y - base) / zoom))
@@ -291,110 +298,52 @@ static func _model_box(path: String, id: String) -> AABB:
 	return box
 
 
-## Round 11: how main.gd frames a fight (focus_fight: the target on it, `zoom` at most): when that picture would show
-## the void past the terrain's edge (ray_leaves_map: at zoom 36 the picture's far corners reach ~50 m to either side,
-## so a fight within ~50 m of a land edge showed it), the target moves towards the map's middle by
-## up to FRAME_SHIFT_MAX (FRAME_STEP steps, only across the edges it is near) and, if that is not enough, the camera
-## comes closer (FRAME_ZOOM_STEP down to FRAME_ZOOM_MIN): the first such framing whose picture's border meets the
-## ground everywhere while the beast and its crowd's ring (FRAME_RING) stay FRAME_MARGIN inside the picture.
-## {offset: Vector3, zoom: float}; the fight's own place and `zoom` when the picture is already clear. Were there no
-## such framing, the one whose border shows the void the least.
-const FRAME_STEP := 2.0
-const FRAME_SHIFT_MAX := 24.0
-const FRAME_ZOOM_STEP := 2.0
-const FRAME_ZOOM_MIN := 15.0
+## Clouds now cover the world boundary at every zoom. Keep the subject centred:
+## the former inward shift could put a ridge back between the camera and the fight.
+## At close zoom check the actual formation too. On a slope the slot solver can place
+## reserves twice as far out as the nominal ring. Ease out only as far as needed to
+## include them. Called once by main.gd focus_fight, never during manual navigation.
 const FRAME_RING := 6.0
 const FRAME_MARGIN := 0.12
+const FRAME_MAX := 48.0
 static func framing(stage: Node3D, fight: Vector3, zoom: float) -> Dictionary:
-	var plain := {"offset": Vector3.ZERO, "zoom": zoom}
-	if not BeastGlades.enabled:
-		return plain
-	# inward only across the edges the fight is near (≤ 60 m)
-	var inward := Vector2(-signf(fight.x) if absf(fight.x) > 150.0 - 60.0 else 0.0, -signf(fight.z) if absf(fight.z) > 120.0 - 60.0 else 0.0)
-	if inward != Vector2.ZERO:
-		inward = inward.normalized()
+	var frame := {"offset": Vector3.ZERO, "zoom": zoom}
+	if not BeastGlades.enabled or zoom >= FRAME_MAX:
+		return frame
 	var camera: Camera3D = stage.camera
 	var size: Vector2 = stage.get_viewport().get_visible_rect().size
-	var tan_v := tan(deg_to_rad(camera.fov) * 0.5)
+	var tan_v := tan(deg_to_rad(camera.fov) * 0.5) * (1.0 - FRAME_MARGIN)
 	var tan_h := tan_v * size.x / maxf(1.0, size.y)
-	var pitch := tilt(stage, fight, zoom, true)
-	var dir := Vector3(0.0, sin(pitch), cos(pitch)).rotated(Vector3.UP, float(stage.world_yaw))
-	var forward := -dir
-	var right := forward.cross(Vector3.UP).normalized()
-	var up := right.cross(forward).normalized()
 	var feet := Vector3(fight.x, float(stage.terrain_y(fight)), fight.z)
-	var crowd: Array = [feet + Vector3.UP * 2.6]
+	var crowd: Array[Vector3] = [feet + Vector3.UP * 2.6]
 	for k in 8:
 		var q := feet + Vector3(cos(k * PI / 4.0), 0.0, sin(k * PI / 4.0)) * FRAME_RING
 		q.y = float(stage.terrain_y(q))
 		crowd.append(q)
+	for route: Dictionary in stage.army_routes.values():
+		var plan: Dictionary = route.get("engage", {})
+		var at: Vector3 = plan.get("beast", Vector3.INF)
+		if at.distance_squared_to(feet) < 9.0:
+			crowd.append_array(plan.places.values())
 	var z := zoom
-	var best := plain
-	var best_leaks := _border_leaks(stage, Vector3(fight.x, height(stage, fight, zoom, true), fight.z) + dir * zoom, forward, right, up, tan_h, tan_v)
-	while z >= FRAME_ZOOM_MIN - 0.001:
-		for n in int(FRAME_SHIFT_MAX / FRAME_STEP) + 1:
-			if n > 0 and inward == Vector2.ZERO:
+	while z < FRAME_MAX:
+		var pitch := tilt(stage, fight, z, true)
+		var dir := Vector3(0.0, sin(pitch), cos(pitch)).rotated(Vector3.UP, float(stage.world_yaw))
+		var right := Vector3.UP.cross(dir).normalized()
+		var up := dir.cross(right)
+		var eye := Vector3(fight.x, height(stage, fight, z, true), fight.z) + dir * z
+		var fits := true
+		for q: Vector3 in crowd:
+			var v := q - eye
+			var depth := -v.dot(dir)
+			if depth <= 0.1 or absf(v.dot(right)) > depth * tan_h or absf(v.dot(up)) > depth * tan_v:
+				fits = false
 				break
-			var offset := inward * FRAME_STEP * n
-			var t := Vector3(fight.x + offset.x, 0.0, fight.z + offset.y)
-			t.y = height(stage, t, z, true)
-			var eye := t + dir * z
-			var framed := true
-			for q: Vector3 in crowd:
-				var v: Vector3 = q - eye
-				var depth := v.dot(forward)
-				if depth <= 0.1 or absf(v.dot(right) / (depth * tan_h)) > 1.0 - FRAME_MARGIN or absf(v.dot(up) / (depth * tan_v)) > 1.0 - FRAME_MARGIN:
-					framed = false
-					break
-			if not framed:
-				break
-			var leaks := _border_leaks(stage, eye, forward, right, up, tan_h, tan_v)
-			if leaks == 0:
-				return {"offset": Vector3(offset.x, 0.0, offset.y), "zoom": z} if (n > 0 or z < zoom) else plain
-			if leaks < best_leaks:
-				best_leaks = leaks
-				best = {"offset": Vector3(offset.x, 0.0, offset.y), "zoom": z}
-		z -= FRAME_ZOOM_STEP
-	return best
-
-
-## How many of 16 rays along the picture's border leave the terrain (±150 × ±120) before meeting the ground.
-static func _border_leaks(stage: Node3D, eye: Vector3, forward: Vector3, right: Vector3, up: Vector3, tan_h: float, tan_v: float) -> int:
-	var leaks := 0
-	for k in 16:
-		var a := k * TAU / 16.0
-		var sx := clampf(cos(a) * 1.5, -1.0, 1.0)
-		var sy := clampf(sin(a) * 1.5, -1.0, 1.0)
-		var ray := (forward + right * sx * tan_h + up * sy * tan_v).normalized()
-		if ray_leaves_map(stage, eye, ray):
-			leaks += 1
-	return leaks
-
-
-## True when the ray from `o` along `d` shows the void past the terrain's edge: it leaves the terrain's box (±150 ×
-## ±120; it may start outside) before meeting the ground and lands on the world's water plane (landscape.gd
-## build_world_water, y 1.13, 1000 m wide) where the shore map, clamped at the box's edge, says land: there the water
-## shader draws its shore foam all over, the pale band past the east edge. Past a coast (the west and south edges)
-## the same plane is open sea, drawn as such: not void.
-const WATER_Y := 1.13
-static func ray_leaves_map(stage: Node3D, o: Vector3, d: Vector3) -> bool:
-	var was_inside := false
-	var t := 0.0
-	while t < 2500.0:
-		var q := o + d * t
-		var inside := absf(q.x) <= 150.0 and absf(q.z) <= 120.0
-		if inside:
-			was_inside = true
-			if q.y <= float(stage.terrain_y(q)):
-				return false
-		elif was_inside or q.y <= WATER_Y:
+		if fits:
 			break
-		t += 1.0
-	if d.y >= -0.0001:
-		return true
-	var w := o + d * ((o.y - WATER_Y) / -d.y)
-	var edge := Vector3(clampf(w.x, -150.0, 150.0), 0.0, clampf(w.z, -120.0, 120.0))
-	return float(stage.terrain_y(edge)) > WATER_Y + 0.25
+		z = minf(z + 1.0, FRAME_MAX)
+	frame.zoom = z
+	return frame
 
 
 ## True while a fight's lift is easing in or out: the camera pose follows it frame by frame.

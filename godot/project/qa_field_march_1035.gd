@@ -293,15 +293,16 @@ func crossing(id: String, entering: bool) -> Vector3:
 ## Samples every frame until `done` (or the time is up): every soldier of the army `id` drawn on that frame
 ## (visible, alpha > 0) must stand outside the wall line. Records, per soldier, the server times of the
 ## first frame he is drawn and the first frame he is drawn fully (and the reverse on the way home).
-func sample(id: String, done: Callable, seconds: float, label: String, reduced := false, follow := true) -> Dictionary:
+func sample(id: String, done: Callable, seconds: float, label: String, reduced := false, follow := true, observed := {}) -> Dictionary:
 	var result := {"frames": 0, "drawn": 0, "inside": 0, "fading": 0, "ramps": [], "outs": [], "seen": false,
 		"overlaps": 0, "gate_wide": 0, "gate_frames": 0, "gaps": 0, "seen_frames": 0, "worst_lateral": 0.0, "min_gap": INF,
 		"marks_frames": 0, "marks_missing": 0,
 		"solid_hits": 0, "solid_worst": 0.0, "solid_frames": 0, "solids_unready": 0, "wall_min": INF, "hug_min": INF, "alpha_jump": 0.0, "alphas": {},
 		"slot_frames": 0, "slot_worst": 0.0, "slot_over": 0}
-	var first := {}
+	var first := observed.duplicate()
 	var full := {}
 	var last_full := {}
+	var partial := {}
 	var deadline := Time.get_ticks_msec() + int(seconds * 1000.0)
 	game.reduced_motion = reduced
 	while Time.get_ticks_msec() < deadline and not done.call():
@@ -318,9 +319,7 @@ func sample(id: String, done: Callable, seconds: float, label: String, reduced :
 			if result.seen and not fm.rows.has(id):
 				var gone_at: float = game.server_time()
 				for key: String in last_full:
-					if not result.has("out_" + key):
-						result["out_" + key] = true
-						result.outs.append(gone_at - float(last_full[key]))
+					record_fade_out(result, key, gone_at, partial)
 			continue
 		var now: float = game.server_time()
 		var drawn_now := 0
@@ -345,9 +344,14 @@ func sample(id: String, done: Callable, seconds: float, label: String, reduced :
 					result.ramps.append(now - float(first[key]))
 				if alpha >= 1.0:
 					last_full[key] = now
-			elif last_full.has(key) and not result.has("out_" + key):
-				result["out_" + key] = true
-				result.outs.append(now - float(last_full[key]))
+					partial.erase(key)
+				elif last_full.has(key):
+					if not partial.has(key):
+						partial[key] = [(float(last_full[key]) + now) * 0.5, now]
+					else:
+						partial[key][1] = now
+			elif last_full.has(key):
+				record_fade_out(result, key, now, partial)
 		if drawn_now > 0:
 			result.seen_frames += 1
 		elif result.seen and fm.rows.get(id, {}).get("status") in ["outbound", "stationed"]:
@@ -387,6 +391,20 @@ func sample(id: String, done: Callable, seconds: float, label: String, reduced :
 	if result.overlaps > 0 or result.gate_wide > 0:
 		print("SAMPLE %s overlapping pairs %d, gate soldier-frames wider than the column %d (worst %.2f m: %s) first overlap: %s" % [label, result.overlaps, result.gate_wide, result.worst_lateral, result.get("worst_note", ""), result.get("overlap_note", "")])
 	return result
+
+
+## The two transitions occur between sampled frames. Use the midpoint of each
+## pair bracketing a transition, so a slow frame at either end is not counted
+## in full as part of the fade. No intermediate alpha means an instant cut.
+func record_fade_out(result: Dictionary, key: String, hidden_at: float, partial: Dictionary) -> void:
+	if result.has("out_" + key):
+		return
+	result["out_" + key] = true
+	if partial.has(key):
+		var duration := (hidden_at + float(partial[key][1])) * 0.5 - float(partial[key][0])
+		result.outs.append(duration)
+	else:
+		result.outs.append(0.0)
 
 
 ## Round 5 (R5.3): on this frame no beast's body overlaps a soldier of any field army (field_beasts.gd places).
@@ -857,7 +875,7 @@ func run() -> void:
 	var main := await send_from_card(Vector2(6, 50), {"ENG-01": 40, "ENG-06": 20}, "hall3_main")
 	var a: String = main.get("id", "")
 	if not a.is_empty():
-		await march_out(a)
+		await march_out(a, main.first_visible)
 		await stand_and_select(a)
 		await drags(a)
 		await recall(a)
@@ -1270,6 +1288,7 @@ func send_from_card(near: Vector2, units: Dictionary, label: String, full := tru
 	await look_at(exit, 40.0)
 	var id := ""
 	var first := -1.0
+	var first_visible := {}
 	var answered := -1.0
 	var deadline := Time.get_ticks_msec() + 20000
 	while Time.get_ticks_msec() < deadline and first < 0.0:
@@ -1290,8 +1309,9 @@ func send_from_card(near: Vector2, units: Dictionary, label: String, full := tru
 		if actor != null and actor.visible:
 			for unit: Node in actor.get_children():
 				if unit is Node3D and unit.name != &"Ferry" and (unit as Node3D).visible and float(unit.get_meta("fm_alpha", 1.0)) > 0.0:
-					first = game.server_time()
-					break
+					if first < 0.0:
+						first = game.server_time()
+					first_visible[String(unit.name)] = first
 	if not check(not id.is_empty(), "%s: the server took the field march (message «%s», toast «%s», pending %d, field rows %d)" % [label, game.message.text, fm.toast_text, fm.pending.size(), field_rows().size()]):
 		return {}
 	var army := row(id)
@@ -1317,10 +1337,10 @@ func send_from_card(near: Vector2, units: Dictionary, label: String, full := tru
 	check(inside == 0, "%s: the route never enters the town nor a gate (%d points inside)" % [label, inside])
 	notes["send_travel_ms_" + label] = float(army.arrivesAt) - float(army.startsAt)
 	notes["send_path_" + label] = army.path.map(func(p): return [snappedf(float(p.x), 0.1), snappedf(float(p.z), 0.1)])
-	return {"id": id, "ms": ms, "gate": gate}
+	return {"id": id, "ms": ms, "gate": gate, "first_visible": first_visible}
 
 
-func march_out(id: String) -> void:
+func march_out(id: String, first_visible := {}) -> void:
 	await wait_until(func(): return stage().army_routes.has(id), 10.0)
 	var gate := crossing(id, false)
 	notes.field_exit = [snappedf(gate.x, 0.1), snappedf(gate.z, 0.1)]
@@ -1339,7 +1359,9 @@ func march_out(id: String) -> void:
 				if float(unit.get_meta("fm_alpha", 1.0)) >= 1.0 and (unit as Node3D).visible:
 					shown += 1
 		return total > 0 and (shown == total or fm.rows.get(id, {}).get("status") == "stationed")
-	var out_sample := await sample(id, walking, 40.0, "field_out")
+	# send_from_card observed these soldiers before look_at advanced the camera
+	# by three frames. Keep that first visible frame in the fade measurement.
+	var out_sample := await sample(id, walking, 40.0, "field_out", false, true, first_visible)
 	check(out_sample.seen and out_sample.inside == 0, "march out: %d soldier-frames drawn, 0 inside the wall (%d)" % [out_sample.drawn, out_sample.inside])
 	check(out_sample.ramp_ms >= 350.0 and out_sample.ramp_ms <= 700.0, "march out: the block fades in over ~0.5 s at the gate's field point (median %.0f ms)" % out_sample.ramp_ms)
 	check(out_sample.overlaps == 0, "march out: no two soldiers overlap on any frame (%d pairs; nearest centres %.2f m)" % [out_sample.overlaps, out_sample.min_gap])

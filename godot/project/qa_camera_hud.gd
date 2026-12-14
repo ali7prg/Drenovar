@@ -48,7 +48,8 @@ func run() -> void:
 		await process_frame
 	await process_frame
 	game.set_process(false)
-	for viewport_size in [Vector2i(1366, 630), Vector2i(1194, 630), Vector2i(1493, 630)]:
+	for viewport_size in [Vector2i(1366, 630), Vector2i(1194, 630), Vector2i(1493, 630),
+			Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1440)]:
 		root.size = viewport_size
 		await process_frame
 		await process_frame
@@ -148,5 +149,11 @@ func run() -> void:
 	game.show_economy("food")
 	check(not game.modal_body.find_children("*", "Label", true, false).any(func(label): return label.text.begins_with("Производство приостановлено")), "Under-cap message incorrect")
 	game.state.city.demo.wallet.food = saved_food
+	game.close_modal()
+	# Settle the last modal animations and the input timers before quitting.
+	await create_timer(0.75).timeout
+	game.queue_free()
+	for i in 5:
+		await process_frame
 	print("QA_CAMERA_HUD checks=", checks, " failures=", failures.size())
 	quit(0 if failures.is_empty() else 1)

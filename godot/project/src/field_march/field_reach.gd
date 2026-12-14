@@ -282,12 +282,15 @@ func reach_out(x: float, z: float, exits: Array) -> bool:
 ## wall-route.mjs reachMove: an army at (ax, az) walks to (bx, bz) round the outside, or across the town
 ## between two different gates.
 func reach_move(ax: float, az: float, bx: float, bz: float, exits: Array) -> bool:
+	# The target passed the spot and fog checks. In a town without a wall
+	# the server plans the route on the full terrain grid, as for reach_out.
+	# An old army can be outside the visible cells when its owner reconnects.
+	if wall_radii.size() != WALL_SAMPLES:
+		return true
 	var a := zone(ax, az)
 	var b := zone(bx, bz)
 	if zones_reach(a, b):
 		return true
-	if wall_radii.size() != WALL_SAMPLES:
-		return false
 	var ins: Array = []
 	var outs: Array = []
 	for e: Dictionary in exits:

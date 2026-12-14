@@ -22,6 +22,8 @@ const OUT_AT := &"fm_out_at"
 const WAS_IN := &"fm_was_in"
 ## Metres beyond the line over which a walking soldier reaches full sight, whatever the angle of his way.
 const EDGE_M := 0.9
+## Keep a gate transfer smooth even when a slow frame skips part of the ramp.
+const TRANSFER_STEP := 0.25
 
 var stage: Node3D
 var reduced_motion := false
@@ -76,9 +78,12 @@ func apply(rows: Array, server_ms: float) -> void:
 	# point it sets off from, out at the one it comes home to, and out and in again round a leg it walks
 	# unseen across the town (army.hidden, metres of its path).
 	var blocks := {}
+	var transfers := {}
 	for army: Dictionary in rows:
 		if army.get("field", false) and army.get("status") in ["outbound", "returning"]:
 			blocks[str(army.id)] = _block_alpha(army, server_ms, float(speeds.get(str(army.id), 5.0)))
+			if not reduced_motion and army.get("hidden") is Array:
+				transfers[str(army.id)] = true
 	for actor: Node in stage.actors.get_children():
 		if not (actor is Node3D) or not (actor as Node3D).visible:
 			continue
@@ -100,6 +105,9 @@ func apply(rows: Array, server_ms: float) -> void:
 			var alpha := 1.0
 			if blocks.has(id):
 				alpha = float(blocks[id]) if d > 0.0 else 0.0
+				# Never delay a cut at the hidden segment or the wall itself.
+				if transfers.has(id) and alpha > 0.0 and d > EDGE_M:
+					alpha = move_toward(float(body.get_meta(ALPHA, alpha)), alpha, TRANSFER_STEP)
 				body.remove_meta(OUT_AT)
 				body.set_meta(WAS_IN, d <= 0.0)
 			elif d <= 0.0:
@@ -152,6 +160,13 @@ func apply(rows: Array, server_ms: float) -> void:
 	_drop_hidden_dust()
 
 
+## A recall during a concealed gate transfer retraces only the unseen segment.
+## v6/field.mjs marks that entire return, including a zero-length one, as hidden.
+static func _hidden_return(army: Dictionary) -> bool:
+	var hidden: Variant = army.get("hidden")
+	return army.get("status") == "returning" and hidden is Array and hidden.size() == 2 and float(hidden[0]) == 0.0
+
+
 ## A field army's alpha now (the whole block alike): fading in for FADE_SECONDS from the start of a walk out of
 ## the town (its path starts at its home point, a gate's field point), out over the last FADE_SECONDS of a walk
 ## home, out before and in after its unseen leg; with less motion a cut.
@@ -159,6 +174,8 @@ func _block_alpha(army: Dictionary, server_ms: float, speed: float) -> float:
 	var fade_ms := FADE_SECONDS * 1000.0
 	var alpha := 1.0
 	if army.get("status") == "returning":
+		if _hidden_return(army):
+			return 0.0
 		alpha = clampf((float(army.get("returnsAt", 0.0)) - server_ms) / fade_ms, 0.0, 1.0)
 	else:
 		var start := float(army.get("startsAt", 0.0))
@@ -298,6 +315,9 @@ func _clip_lines(rows: Array) -> void:
 		var id := str(army.get("id", ""))
 		var line := stage.march_lines.get_node_or_null(NodePath(id)) as MeshInstance3D
 		if line == null or not line.visible:
+			continue
+		if _hidden_return(army):
+			line.visible = false
 			continue
 		var cache: Dictionary = stage.army_routes.get(id, {})
 		var material := line.material_override as ShaderMaterial

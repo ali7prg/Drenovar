@@ -138,10 +138,25 @@ func _init(main: Node) -> void:
 	overlay.slot_pressed.connect(_on_slot)
 
 
+func _exit_tree() -> void:
+	# A language reload or exit can interrupt the first reach build. Join the
+	# worker and release its callbacks without waking a window in the old scene.
+	if reach_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(reach_task)
+		reach_task = -1
+	reach_waiters.clear()
+	if FieldBlock.solids == solids:
+		FieldBlock.solids = null
+
+
 # ------------------------------------------------------------------ state
 
 ## The world has a separate capability. Older servers omit the destination
 ## and movement metadata that selection and dragging need after reconnecting.
+func recall_only() -> bool:
+	return ui.state.get("v6") is Dictionary and ui.state.v6.get("field_recall_only", false) == true
+
+
 func enabled() -> bool:
 	if not is_instance_valid(ui.stage) or ui.scene_loading or ui.player_id.is_empty() or not ui.state.get("v6") is Dictionary:
 		return false
@@ -440,7 +455,7 @@ func _after_armies(frame: Dictionary) -> void:
 		var cache: Dictionary = stage.army_routes.get(str(army.id), {})
 		var actor := stage.actors.get_node_or_null(NodePath(str(army.id))) as Node3D
 		if cache.has("field_block") and actor != null and actor.visible:
-			relaxed += FieldBlock.relax(actor, float(stage.unit_scale), cache.field_block.riders)
+			relaxed += FieldBlock.relax(actor, float(stage.unit_scale), cache.field_block.riders, cache.field_block.has("about"))
 	stats.relaxed = relaxed
 	faded = ui.map_name == "city"
 	if faded:
@@ -486,7 +501,7 @@ func _after_armies(frame: Dictionary) -> void:
 
 ## _unhandled_input, a press: an own field army under the finger (or the mouse) is held.
 func press(event: InputEvent) -> bool:
-	if not enabled() or not grab.is_empty() or not ui.placing.is_empty() or ui.v6_panels.build.placing_active():
+	if not enabled() or recall_only() or not grab.is_empty() or not ui.placing.is_empty() or ui.v6_panels.build.placing_active():
 		return false
 	var at := Vector2.INF
 	var index := -2
@@ -586,6 +601,8 @@ func _move_grab_preview(held: Dictionary, at: Vector2) -> void:
 ## Where a held army may be dropped: the server's rules, and not where it already is (fieldMove: «Отряд
 ## уже здесь» within a metre of where the server has it; the drawn column's head is that place).
 func _drop_reason(id: String, p: Vector3) -> String:
+	if not rows.has(id) or rows[id].status not in ["outbound", "stationed"]:
+		return FieldRules.BLOCKED
 	_refresh_rules()
 	var reason := _spot_reason(Vector2(p.x, p.z), id, radius_of(rows.get(id, {})))
 	if not reason.is_empty():
@@ -624,7 +641,7 @@ func tap(screen: Vector2) -> bool:
 
 ## pick_marker, nothing else under the finger in the city: open ground outside the wall.
 func tap_ground(screen: Vector2) -> bool:
-	if not enabled():
+	if not enabled() or recall_only():
 		return false
 	_bind_stage()
 	var p := ground_at(screen)
@@ -645,6 +662,8 @@ func _spot_reason(p: Vector2, except := "", radius := FieldRules.TAP_RADIUS) -> 
 
 
 func open_card(p: Vector3) -> void:
+	if recall_only():
+		return
 	_refresh_rules()
 	var reason := _spot_reason(Vector2(p.x, p.z))
 	card = {"point": p, "reason": reason, "at": Time.get_ticks_msec()}
@@ -733,6 +752,9 @@ func _update_card() -> void:
 
 
 func _on_march() -> void:
+	if recall_only():
+		toast(Lang.t("Новые марши временно недоступны. Отряд можно вернуть домой."))
+		return
 	if card.is_empty() or not str(card.reason).is_empty():
 		return
 	_refresh_rules()
@@ -787,6 +809,9 @@ func show_local(route_map) -> bool:
 
 ## compose_march «Марш»: the window closes at once, the arrows and the ring are there before the answer.
 func send(the_order: Dictionary) -> void:
+	if recall_only():
+		toast(Lang.t("Новые марши временно недоступны. Отряд можно вернуть домой."))
+		return
 	var p := window_point
 	window_point = Vector3.INF
 	ui.close_modal()
@@ -808,6 +833,9 @@ func _no_op() -> void:
 
 ## Drop: the army walks to `p`.
 func move(id: String, p: Vector3) -> void:
+	if recall_only():
+		toast(Lang.t("Новые марши временно недоступны. Отряд можно вернуть домой."))
+		return
 	var the_order := {"kind": "fieldMove", "armyId": id, "point": {"x": snappedf(p.x, 0.01), "z": snappedf(p.z, 0.01)}}
 	var wall: Dictionary = _order_wall()
 	if not wall.is_empty():

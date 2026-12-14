@@ -2558,7 +2558,10 @@ func show_armies() -> void:
 			"outbound":
 				countdown(title + Lang.t(" · в пути"), army.arrivesAt)
 				button(modal_body, Lang.t("Ускорить марш"), show_march_speedups.bind(army))
-				if not army.has("worldKind"):
+				if army.get("field", false) or army.get("worldKind") == null:
+					button(modal_body, Lang.t("Отозвать отряд"), command.bind({"kind":"recall", "armyId":army.id}))
+			"stationed":
+				if army.get("field", false):
 					button(modal_body, Lang.t("Отозвать отряд"), command.bind({"kind":"recall", "armyId":army.id}))
 			"fighting":
 				countdown(title + Lang.t(" · бой"), army.battleEndsAt)
@@ -3071,7 +3074,11 @@ func focus_own_city() -> void:
 			return
 
 func focus_army(army: Dictionary) -> void:
-	var scene_name := "world" if army.has("worldKind") else "city"
+	# Field orders have an explicit map and a nullable worldKind.
+	var world_order := army.get("worldKind") != null
+	if army.get("field", false):
+		world_order = army.get("map") == "world"
+	var scene_name := "world" if world_order else "city"
 	if scene_name == "world" and not world_map_open():
 		explain_world_lock()
 		return
@@ -4451,14 +4458,17 @@ func upgrade_gains(type: String, level: int) -> Array:
 	return gains
 
 func building_preview_parts(type: String, level: int) -> Array:
+	return preview_parts_for(data, type, level)
+
+static func preview_parts_for(catalog: Dictionary, type: String, level: int) -> Array:
 	## [[scene path, scale, material override?], ...] exactly as the city draws this level.
-	var entry: Variant = data.get("levelModels", {}).get(type, {}).get(str(level))
+	var entry: Variant = catalog.get("levelModels", {}).get(type, {}).get(str(level))
 	if entry is Dictionary:
 		return [[entry.path, float(entry.get("scale", 1.0)), false]]
-	var id: String = data.starterHall if type == "ECO-05" and level == 1 else data.types.get(type, "")
+	var id: String = catalog.starterHall if type == "ECO-05" and level == 1 else catalog.types.get(type, "")
 	if id.is_empty():
 		return []
-	var asset: Dictionary = data.models[id]
+	var asset: Dictionary = catalog.models[id]
 	# Level props are the yard dressing of the town plan (added by load_building_preview).
 	return [[asset.path, float(asset.scale) * (1.0 + 0.055 * (level - 1)), false]]
 

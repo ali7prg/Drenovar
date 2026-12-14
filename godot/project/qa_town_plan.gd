@@ -104,7 +104,9 @@ func run() -> void:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/game.json"))
 	var stage = load("res://src/landscape.gd").new()
 	root.add_child(stage)
-	var state: Dictionary = Base.new().base_state(data)
+	var fixture := Base.new()
+	var state: Dictionary = fixture.base_state(data)
+	fixture.free()
 	await stage.setup(data, state, "city", {})
 	var plan: TownPlan = stage.town_plan
 	var gates: Array = stage.walls.gate_roads.map(func(r): return [r[0], r[1]])
@@ -252,12 +254,13 @@ func run() -> void:
 	print("QA_TOWN_YARD_CROSSING metres=", yard_crossing, " dense_grazes=", dense_grazes)
 
 	# 5. The upgrade preview has no scattered props.
-	var game = load("res://src/main.gd").new()
-	game.data = data
+	var game = load("res://src/main.gd")
 	for type in ["SUP-05", "MIL-02", "ECO-04"]:
 		for level in range(1, 6):
-			var parts: Array = game.building_preview_parts(type, level)
+			var parts: Array = game.preview_parts_for(data, type, level)
 			check(parts.all(func(p): return not str(p[0]).contains("/city-details/")), "Preview of %s %d has level props" % [type, level])
-	game.free()
+	stage.queue_free()
+	for i in 5:
+		await process_frame
 	print("QA_TOWN_PLAN checks=", checks, " failures=", failures)
 	quit(0 if failures == 0 else 1)

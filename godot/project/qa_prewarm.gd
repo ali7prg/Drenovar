@@ -85,5 +85,25 @@ func run() -> void:
 	await frames(10)
 	check(game.prewarm_name.is_empty(), "Prewarm restarted right after a memory release")
 	print("QA_PREWARM cached_switch_ms=", cached_ms, " memory_mb=", snappedf(game.memory_in_use_mb(), 1))
+	# A shutdown or language change can pre-empt the first open of a panel.
+	# The requests must have owners and the resulting textures must be reusable.
+	var kit = load("res://src/ui_kit.gd")
+	var units = load("res://src/unit_stage.gd")
+	units.warm_portraits(["ENG-01", "ENG-01", "ENG-06"])
+	game.queue_free()
+	await frames(4)
+	# Give the mixer a chance to release the last playing streams.
+	var sound := root.get_node_or_null("Sound")
+	if sound != null:
+		sound.queue_free()
+	await create_timer(0.25).timeout
+	check(kit.requested.is_empty() and units.portrait_requests.is_empty(), "Texture requests outlived the scene")
+	var portrait: Texture2D = units.portrait("ENG-06", true)
+	var body: Texture2D = kit.tex("kit_body")
+	check(portrait != null and body != null, "Incomplete texture cache after closing the scene")
+	kit.preload_async()
+	units.warm_portraits(["ENG-01", "ENG-06"])
+	check(kit.requested.is_empty() and units.portrait_requests.is_empty(), "Requested a cached texture twice")
+	check(kit.tex("kit_body") == body and units.portrait("ENG-06", true) == portrait, "Cached texture changed on reload")
 	print("QA_PREWARM checks=", checks, " failures=", failures)
 	quit(0 if failures == 0 else 1)

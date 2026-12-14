@@ -68,6 +68,18 @@ static func preload_async() -> void:
 			if ResourceLoader.load_threaded_request(path, "Texture2D") == OK:
 				requested[name] = path
 
+## Collect the kit textures that were decoded but never shown. Complete each worker
+## request on shutdown or a language reload, preserving the cache for the next scene.
+static func finish_preload() -> void:
+	for name: String in requested.keys():
+		var path: String = requested[name]
+		requested.erase(name)
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			continue
+		var texture := ResourceLoader.load_threaded_get(path) as Texture2D
+		if texture != null and not textures.has(name):
+			textures[name] = texture
+
 static func tex(name: String) -> Texture2D:
 	if textures.has(name):
 		return textures[name]

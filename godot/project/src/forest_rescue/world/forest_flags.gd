@@ -153,6 +153,19 @@ static func set_eager(value: int) -> void:
 	_eager_override = value
 
 
+# Wake the loader even if there will be no next frame. During tree_exiting
+# Godot still has the scripts needed by the compiler on the worker thread.
+class PendingLoad:
+	signal finished(active: bool)
+
+	func poll(path: String) -> void:
+		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			finished.emit(true)
+
+	func stop() -> void:
+		finished.emit(false)
+
+
 ## Loads `paths` in order, each on a worker thread (a threaded ResourceLoader request, one at a time,
 ## leaves first): the main thread never compiles a forest script or parses a shader, so the city keeps
 ## its frame rate and the load goes on while the player touches the screen (1023). Up to 1022 each
@@ -161,7 +174,8 @@ static func set_eager(value: int) -> void:
 ## adventure from loading at all (the real client on staging: 90 s of panning, nothing loaded; the
 ## layers were ready 6 s after the finger lifted). `_gate` is no longer used.
 ## `layer` names the list in `progress` (done, total) for the loading indicator.
-static func load_staged(paths: Array, tree: SceneTree, _gate := Callable(), layer := "") -> void:
+static func load_staged(paths: Array, host: Node, _gate := Callable(), layer := "") -> bool:
+	var tree := host.get_tree()
 	if not layer.is_empty():
 		progress[layer] = Vector2i(0, paths.size())
 	var done := 0
@@ -169,15 +183,27 @@ static func load_staged(paths: Array, tree: SceneTree, _gate := Callable(), laye
 		if not ResourceLoader.has_cached(path):
 			staged_last = path
 			if ResourceLoader.load_threaded_request(path) == OK:
-				while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-					await tree.process_frame
+				# Each accepted request gets exactly one matching get, even when
+				# two layers are waiting on the same resource during a reload.
+				var active := true
+				if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+					var request := PendingLoad.new()
+					var poll := request.poll.bind(path)
+					tree.process_frame.connect(poll)
+					host.tree_exiting.connect(request.stop)
+					active = await request.finished
+					tree.process_frame.disconnect(poll)
+					host.tree_exiting.disconnect(request.stop)
 				ResourceLoader.load_threaded_get(path)
+				if not active:
+					return false
 			else:
 				load(path)
 		done += 1
 		if not layer.is_empty():
 			progress[layer] = Vector2i(done, paths.size())
 	staged_last = ""
+	return true
 
 
 ## Per layer ("game", "world"): resources loaded / in the list, for main.gd's loading indicator.
@@ -186,5 +212,5 @@ static var progress: Dictionary = {}
 
 ## Starts the world layer's scripts on a worker as soon as the game layer starts (1023): both lists
 ## compile side by side instead of one after the other; attach_forest_world then finds them cached.
-static func prefetch(paths: Array, tree: SceneTree) -> void:
-	await load_staged(paths, tree, Callable(), "world")
+static func prefetch(paths: Array, host: Node) -> void:
+	await load_staged(paths, host, Callable(), "world")

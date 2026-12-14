@@ -428,8 +428,8 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(refresh_safe_area)
 	# FOREST_RESCUE hook: adventure overlay, actors, intro and network client. 1022: lazy, see
 	# maybe_start_forest_game() (QA/capture tools may ask for the eager 1021+forest order).
-	if ForestFlags.eager():
-		await ensure_forest_game()
+	if ForestFlags.eager() and await ensure_forest_game() == null:
+		return
 	if loopback:
 		await sync_account(true)
 	else:
@@ -2891,6 +2891,13 @@ func _exit_tree() -> void:
 	# Window scripts still compiling on a worker thread (v6_panels.warm_views) finish first; then the
 	# windows let go of the panels object (a reference cycle that otherwise outlives the scene).
 	v6_panels.dispose()
+	UiKit.finish_preload()
+	UnitStage.finish_portraits()
+	# The panel warmer may still be waiting for worker textures during an early scene reload.
+	for path: String in pending_panel_textures:
+		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			ResourceLoader.load_threaded_get(path)
+	pending_panel_textures.clear()
 
 func _notification(what: int) -> void:
 	if combat_diagnostics != null:
@@ -3581,10 +3588,12 @@ func warm_views_soon() -> void:
 	await get_tree().process_frame
 	v6_panels.warm_views([REPORT_ROW])
 
+var pending_panel_textures: Array[String] = []
+
 func warm_panel_textures() -> void:
 	# Decode recruitment portraits on a worker thread after launch, so the first
 	# barracks window does not decode eleven images inside the touch handler.
-	var pending: Array[String] = []
+	var pending := pending_panel_textures
 	for id in RECRUIT_ORDER:
 		var full: String = "res://assets/ui/web-panels/" + id + ".png"
 		# Units with a baked portrait (assets/ui/units) do not need the older panel art.
@@ -3614,12 +3623,15 @@ func warm_panel_textures() -> void:
 		var art_path := "res://assets/ui/creatures/" + file
 		if file.get_extension() == "webp" and ResourceLoader.load_threaded_request(art_path, "Texture2D") == OK:
 			pending.append(art_path)
+	var texture: Texture2D
 	while not pending.is_empty():
 		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 		for full: String in pending.duplicate():
 			if ResourceLoader.load_threaded_get_status(full) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 				pending.erase(full)
-				var texture := ResourceLoader.load_threaded_get(full) as Texture2D
+				texture = ResourceLoader.load_threaded_get(full) as Texture2D
 				if full.begins_with("res://assets/creatures-v2/") or full.begins_with("res://assets/ui/creatures/"):
 					if texture != null:
 						creature_portraits.append(texture)
@@ -3636,6 +3648,8 @@ func warm_panel_textures() -> void:
 				var key: String = full.trim_prefix("res://assets/ui/web-panels/")
 				if texture != null and not panel_textures.has(key):
 					panel_textures[key] = texture
+		# Do not suspend with a reference to the final texture if the scene is retired mid-load.
+		texture = null
 	# The construction strip's first open (card class and styles, the blurred city's
 	# viewports), a few frames after launch rather than in the first tap on «Строить».
 	await get_tree().process_frame
@@ -5829,8 +5843,9 @@ func ensure_forest_game() -> Node:
 	forest_load_started_msec = Time.get_ticks_msec()
 	# 1023: both layers' scripts compile on worker threads side by side, whatever the player does.
 	if ForestFlags.enabled():
-		ForestFlags.prefetch(ForestFlags.WORLD_LAYER, get_tree())
-	await ForestFlags.load_staged(ForestFlags.GAME_LAYER, get_tree(), Callable(), "game")
+		ForestFlags.prefetch(ForestFlags.WORLD_LAYER, self)
+	if not await ForestFlags.load_staged(ForestFlags.GAME_LAYER, self, Callable(), "game"):
+		return null
 	var probe_t := Time.get_ticks_usec()
 	var layer: Node = load(ForestFlags.GAME_LAYER_SCRIPT).new()
 	add_child(layer)

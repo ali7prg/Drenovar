@@ -52,6 +52,7 @@ const SWITCH_FADE := 0.26
 static var scenes := {}
 static var recent: Array = []
 static var requested := {}
+static var portrait_requests := {}
 static var portraits := {}
 static var materials := {}
 static var framing := {}
@@ -136,7 +137,8 @@ static func portrait(id: String, bust := false) -> Texture2D:
 	var path := PORTRAIT_DIR + key + ".webp"
 	var texture: Texture2D = null
 	if ResourceLoader.has_cached(path) or ResourceLoader.exists(path):
-		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		if portrait_requests.has(key):
+			portrait_requests.erase(key)
 			texture = ResourceLoader.load_threaded_get(path) as Texture2D
 		if texture == null:
 			texture = load(path) as Texture2D
@@ -158,9 +160,22 @@ static func warm_stage() -> void:
 static func warm_portraits(ids: Array) -> void:
 	for id: String in ids:
 		for suffix: String in ["", "-bust"]:
-			var path := PORTRAIT_DIR + id + suffix + ".webp"
-			if not portraits.has(id + suffix) and ResourceLoader.exists(path):
-				ResourceLoader.load_threaded_request(path, "Texture2D")
+			var key := id + suffix
+			var path := PORTRAIT_DIR + key + ".webp"
+			if not portraits.has(key) and not portrait_requests.has(key) and ResourceLoader.exists(path):
+				if ResourceLoader.load_threaded_request(path, "Texture2D") == OK:
+					portrait_requests[key] = path
+
+## Drain unused portraits as well as those the player opened before leaving this scene.
+static func finish_portraits() -> void:
+	for key: String in portrait_requests.keys():
+		var path: String = portrait_requests[key]
+		portrait_requests.erase(key)
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			continue
+		var texture := ResourceLoader.load_threaded_get(path) as Texture2D
+		if texture != null and not portraits.has(key):
+			portraits[key] = texture
 
 ## Figure metrics of a posed unit: feet, helmet top (from the head bone; long spears and
 ## lances do not count) and the box of the body. Skinned meshes report their rest-pose

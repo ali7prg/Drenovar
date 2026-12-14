@@ -23,6 +23,10 @@ class TestStage extends Node3D:
 	var army_routes := {}
 	var foot_contacts := {"puffs": []}
 
+	func _init() -> void:
+		add_child(actors)
+		add_child(march_lines)
+
 
 func run() -> void:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/game.json"))
@@ -83,8 +87,6 @@ func fog_lane(fog: PackedByteArray) -> void:
 func transfer_frames() -> void:
 	var city := TestStage.new()
 	root.add_child(city)
-	city.add_child(city.actors)
-	city.add_child(city.march_lines)
 	var actor := Node3D.new()
 	actor.name = "transfer"
 	city.actors.add_child(actor)

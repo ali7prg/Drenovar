@@ -6370,6 +6370,7 @@ var shown_jobs: Array = []
 var shown_sites: Array = []
 var next_due_poll_msec := 0
 var due_poll_streak := 0
+const DUE_POLL_MSEC := 700
 var shown_site := {}
 var stale_responses := 0
 # Latest confirmed server state: its serverTime and the local wall clock when it
@@ -6928,7 +6929,7 @@ func ask_server_at_zero(works: Array) -> void:
 		return
 	var now_msec := Time.get_ticks_msec()
 	if now_msec >= next_due_poll_msec:
-		next_due_poll_msec = now_msec + 700
+		next_due_poll_msec = now_msec + DUE_POLL_MSEC
 		due_poll_streak += 1
 		poll_account_state(true)
 
@@ -7456,8 +7457,7 @@ func _process(delta: float) -> void:
 		stage.works2.present(jobs[1], sites[1], timer, delta)
 		# The moment a timer reaches zero the server is asked at once, so the tree
 		# falls / the building appears exactly then, not at the next routine poll.
-		# After zero the server is asked every 1.5 s until it reports the work done
-		# (at most a minute), never more often.
+		# The timer owns state refreshes until completion, for at most a minute.
 		ask_server_at_zero(shown_jobs + shown_sites)
 	if map_name == "city" and now >= next_training_update:
 		stage.present_training(state, now)
@@ -7475,6 +7475,12 @@ func _process(delta: float) -> void:
 	if state_save_pending and Time.get_ticks_msec() - state_saved_msec >= STATE_SAVE_INTERVAL_MSEC:
 		remember_state()
 	if app_in_background:
+		return
+	# The due request already covers the whole state. Don't race its 700 ms
+	# retries with the independently jittered routine poll. Keep saves, pending
+	# login confirmations and session recovery on their own clocks.
+	if due_poll_streak > 0 and not restoring_session and login_proof.is_empty() and Time.get_ticks_msec() < next_due_poll_msec:
+		poll = 0.0
 		return
 	if poll > interval:
 		poll = 0

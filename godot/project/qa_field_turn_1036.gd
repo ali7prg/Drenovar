@@ -50,12 +50,33 @@ func run() -> void:
 		check(not map.seen_at(-70, 8) and map.seen_at(-48, -48) and not Reach.zones_reach(map.zone(-70, 8), map.zone(-48, -48)),
 			"the older field order is outside the visible cells")
 		check(map.reach_move(-70, 8, -48, -48, []), "a wall-free town can recover the army via the server route")
+		map.need = 1.96  # three files of infantry and their margin
 		map.wall_radii.resize(Reach.WALL_SAMPLES)
 		map.wall_radii.fill(20.0)
 		map.build()
 		check(not map.reach_move(-70, 8, -48, -48, []), "a walled town still needs a reachable route")
+		check(map.seen_at(54, 15) and map.seen[Reach.cell_of(54, 15)] == 0 and map.seen[Reach.cell_of(53, 15)] == 1,
+			"the marching width and half a diagonal fit before the edge of exploration")
+		fog_lane(rules.fog_bits)
 	print("FIELD_TURN_QA ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
+
+
+func fog_lane(fog: PackedByteArray) -> void:
+	var corner := fog.duplicate()
+	var i := 29 * Reach.FOG_SIDE + 29  # the unseen square starts at (4, 4)
+	corner[i >> 3] &= ~(1 << (i & 7))
+	check(Reach.seen_disc(corner, 2.7, 2.7, 1.8) and not Reach.seen_disc(corner, 2.7, 2.7, 1.9),
+		"the outside of the column can touch a diagonal fog cell")
+	var city := TestStage.new()
+	var route := {"points": PackedVector3Array([Vector3(53, 0, -10), Vector3(53, 0, 10)]),
+		"distances": PackedFloat32Array([0, 20])}
+	var block := {"radius": 6.4, "half_b": 3.68}
+	FieldBlock.fog_bits = fog
+	check(FieldBlock._lane(city, route, block, 10, 20) == 2, "riders narrow alongside an unseen strip")
+	FieldBlock.fog_bits = PackedByteArray()
+	check(FieldBlock._lane(city, route, block, 10, 20) == 1, "an unrestricted lane permits the full width")
+	city.free()
 
 
 ## Deliberately miss some intermediate frames during both gate ramps.

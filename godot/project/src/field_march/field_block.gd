@@ -29,6 +29,7 @@ extends RefCounted
 ## BLOCK_RADIUS: the farthest body edge from the spot of the largest block drawn (FIELD_LIMIT = 24); the
 ## server's FIELD_BLOCK_RADIUS (field.mjs) and the spot rules (field_rules.gd) follow it.
 
+const FieldReach = preload("res://src/field_march/field_reach.gd")
 const Formations = preload("res://src/formations.gd")
 
 ## Spacing (across, along) in metres at soldier scale 1 (the city): wider and longer than a body with its
@@ -104,6 +105,7 @@ const NARROW_WALL := 2.63
 
 ## The solids of the city (field_solids.gd), set by field_march.gd; null or empty: no solid rule.
 static var solids: RefCounted = null
+static var fog_bits := PackedByteArray()
 static var reduced_motion := false
 ## QA (task #15): the passes the last relax() took, and whether it ended with every pair apart.
 static var relax_passes := 0
@@ -453,6 +455,10 @@ static func _lane(stage: Node3D, cache: Dictionary, fb: Dictionary, u: float, to
 	var offset := wall_offset(stage, p)
 	if offset != INF:
 		room = offset - NARROW_WALL
+		# The route keeps the narrow column in sight. Fold before the wider
+		# ranks can touch fog between consecutive half-metre lane samples.
+		if not fog_bits.is_empty() and not FieldReach.seen_disc(fog_bits, p.x, p.z, half + NARROW_MARGIN + NARROW_STEP * 0.5):
+			return 2
 	if _solid_ready():
 		room = minf(room, solids.clearance(Vector2(p.x, p.z), half + NARROW_MARGIN + 0.5) - NARROW_MARGIN)
 	return 2 if room < half else 1

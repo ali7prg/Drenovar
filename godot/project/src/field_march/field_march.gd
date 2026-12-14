@@ -147,6 +147,7 @@ func _exit_tree() -> void:
 	reach_waiters.clear()
 	if FieldBlock.solids == solids:
 		FieldBlock.solids = null
+		FieldBlock.fog_bits = PackedByteArray()
 
 
 # ------------------------------------------------------------------ state
@@ -197,6 +198,7 @@ func _bind_stage() -> void:
 	solids = FieldSolids.new()
 	solids_busy = false
 	FieldBlock.solids = null
+	FieldBlock.fog_bits = PackedByteArray()
 	fade = FieldFade.new(stage)
 	ground = FieldGround.new(stage)
 	stage.add_child(ground)
@@ -280,6 +282,7 @@ func _refresh_rules() -> void:
 	var fog: Variant = adventure.get("fog") if adventure is Dictionary else null
 	rules.set_fog(str(fog.get("visibleBase64", "")) if fog is Dictionary and fog.get("visibleBase64") != null else "")
 	rules.set_lairs(ui.state.get("encounters", []))  # (round 10 of task #13: also the seen land round the lairs)
+	FieldBlock.fog_bits = rules.fog_bits
 	fog_hash = hash(rules.fog_bits)  # round 5: a reach map per state of the land seen
 	_refresh_spots()
 

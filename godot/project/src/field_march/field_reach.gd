@@ -117,6 +117,27 @@ func seen_at(x: float, z: float) -> bool:
 	return fog.size() > (i >> 3) and (fog[i >> 3] & (1 << (i & 7))) != 0
 
 
+## v6/field-reach.mjs seenDisc. A route keeps its column inside the seen
+## cells, including an unseen corner between the cardinal directions.
+static func seen_disc(bits: PackedByteArray, x: float, z: float, radius: float) -> bool:
+	var x0 := floori((x - radius - FOG_MIN) / FOG_CELL)
+	var x1 := floori((x + radius - FOG_MIN) / FOG_CELL)
+	var z0 := floori((z - radius - FOG_MIN) / FOG_CELL)
+	var z1 := floori((z + radius - FOG_MIN) / FOG_CELL)
+	for j in range(z0, z1 + 1):
+		var top := FOG_MIN + j * FOG_CELL
+		var dz := maxf(maxf(top - z, 0.0), z - top - FOG_CELL)
+		for i in range(x0, x1 + 1):
+			var left := FOG_MIN + i * FOG_CELL
+			var dx := maxf(maxf(left - x, 0.0), x - left - FOG_CELL)
+			if dx * dx + dz * dz > radius * radius:
+				continue
+			var index := j * FOG_SIDE + i
+			if i < 0 or i >= FOG_SIDE or j < 0 or j >= FOG_SIDE or (index >> 3) >= bits.size() or (bits[index >> 3] & (1 << (index & 7))) == 0:
+				return false
+	return true
+
+
 ## The map (any thread): clearances, offsets, seen cells, open cells and their parts.
 func build() -> void:
 	var started := Time.get_ticks_usec()
@@ -136,13 +157,15 @@ func build() -> void:
 	offs.resize(N * N)
 	seen.resize(N * N)
 	open.resize(N * N)
+	# Half a diagonal cell covers every point between two open cells.
+	var fog_radius := need + GRID * sqrt(0.5)
 	for iz in N:
 		var z := cell_x(iz)
 		for ix in N:
 			var x := cell_x(ix)
 			var i := iz * N + ix
 			offs[i] = wall_off(x, z)
-			seen[i] = 1 if seen_at(x, z) else 0
+			seen[i] = 1 if seen_at(x, z) and seen_disc(fog, x, z, fog_radius) else 0
 			open[i] = 1 if dist[i] >= margin and offs[i] >= clear and seen[i] == 1 else 0
 	label.resize(N * N)
 	label.fill(0)
@@ -208,7 +231,7 @@ func _stamp(x0: float, x1: float, z0: float, z1: float, qx: float, qz: float, r:
 func zone(x: float, z: float) -> Dictionary:
 	var out := {"cells": PackedInt32Array(), "set": {}, "touched": {}}
 	var start := cell_of(x, z)
-	if start < 0:
+	if start < 0 or not seen_disc(fog, x, z, need + 0.1):
 		return out
 	var oe := wall_off(x, z)
 	var inside := {}

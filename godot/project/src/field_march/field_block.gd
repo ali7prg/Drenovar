@@ -368,6 +368,8 @@ static func _fold(fb: Dictionary, s: int) -> PackedVector2Array:
 		pos[i] = Vector2(lerpf(b.x, c.x, across), lerpf(b.y, c.y, along))
 		half[i] = (RIDER_RECT if mounted[i] == 1 else FOOT_RECT) * float(fb.scale)
 	if s > 0 and s < FOLD_STEPS:
+		if n > 0 and not mounted.has(0) and column[-1].y - block[-1].y > 3.0 * RIGID_M:
+			_spread_ranks(pos, block, column, s)
 		for _pass in FOLD_PASSES:
 			var any := false
 			for i in n:
@@ -390,6 +392,35 @@ static func _fold(fb: Dictionary, s: int) -> PackedVector2Array:
 				break
 	folds[s] = pos
 	return pos
+
+
+## A long mounted column can still have its tail 20 m up the lane as the
+## front stops. Opening all ranks at once puts that tail across the lane
+## edge. Open the front rank first, then let its files draw level. Each
+## following rank advances by the same distance, opening in its own turn.
+## Reversing the sequence folds the block back into the narrow lane.
+static func _spread_ranks(pos: PackedVector2Array, block: Array, column: Array, s: int) -> void:
+	var starts := [0]
+	for i in range(1, block.size()):
+		if block[i].y != block[i - 1].y:
+			if column[i].y == column[i - 1].y:
+				return  # a pair shared by two ranks must keep the common timing
+			starts.append(i)
+	starts.append(block.size())
+	var ranks := starts.size() - 1
+	var delay := floori(float(FOLD_STEPS) / (2 * ranks))
+	var span := (FOLD_STEPS - delay * (ranks - 1)) * 0.5
+	var advanced := 0.0
+	for rank in ranks:
+		var t := float(FOLD_STEPS - s - rank * delay)
+		var across := smoothstep(0.0, span, t)
+		var along := smoothstep(span, 2.0 * span, t)
+		var first: int = starts[rank]
+		var gained := 0.0
+		for i in range(first, starts[rank + 1]):
+			gained = (column[i].y - column[first].y) * along
+			pos[i] = Vector2(lerpf(column[i].x, block[i].x, across), column[i].y - advanced - gained)
+		advanced += gained
 
 
 ## Round 5 (R5.2): how narrow the block walks with its front at `travel` (0..1), once a frame. A tight place of

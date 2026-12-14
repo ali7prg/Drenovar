@@ -66,6 +66,8 @@ func run() -> void:
 		check(map.seen_at(54, 15) and map.seen[Reach.cell_of(54, 15)] == 0 and map.seen[Reach.cell_of(53, 15)] == 1,
 			"the marching width and half a diagonal fit before the edge of exploration")
 		fog_lane(rules.fog_bits)
+		for riders in [22, 23, 24]:
+			fog_tail(data.englishRoster, rules.fog_bits, riders)
 	print("FIELD_TURN_QA ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
 
@@ -85,6 +87,44 @@ func fog_lane(fog: PackedByteArray) -> void:
 	FieldBlock.fog_bits = PackedByteArray()
 	check(FieldBlock._lane(city, route, block, 10, 20) == 1, "an unrestricted lane permits the full width")
 	city.free()
+
+
+## Hall III, western gate to (-47.63, -31.71). While the front approaches
+## its spot the last rank is still beside unexplored land at x = -56.
+## Use the measured centreline of the final bend, from the destination back.
+func fog_tail(roster: Array, fog: PackedByteArray, riders: int) -> void:
+	var slots: Array = FieldBlock.Formations.field_slots({"ENG-06": riders}, roster)
+	var cache := {"slots": slots}
+	FieldBlock.setup(cache, {"field": true}, 1.0)
+	var fb: Dictionary = cache.field_block
+	var route := PackedVector2Array([Vector2(-47.63, -31.71), Vector2(-50.63, -16.76), Vector2(-51.66, -11.37),
+		Vector2(-52.14, -8.42), Vector2(-52.46, -5.95), Vector2(-52.63, -3.97), Vector2(-52.73, -1.49), Vector2(-52.75, 1.50)])
+	var unseen := 0
+	var overlaps := 0
+	for step in 161:
+		var remaining := FieldBlock.RIGID_M * step / 160.0
+		var k := smoothstep(0.0, FieldBlock.RIGID_M, remaining)
+		var places := PackedVector2Array()
+		for slot: Dictionary in slots:
+			var p := FieldBlock.place(slot, k, fb)
+			for other in places:
+				if absf(p.x - other.x) < 1.24 and absf(p.y - other.y) < 2.56:
+					overlaps += 1
+			places.append(p)
+			var back: float = remaining + p.y - fb.centre
+			for i in range(1, route.size()):
+				var segment := route[i] - route[i - 1]
+				if back <= segment.length():
+					var along := segment.normalized()
+					var centre := route[i - 1] + along * back - along.orthogonal() * p.x
+					for offset in [-0.67, 0.0, 0.67]:
+						var q: Vector2 = centre + along * offset
+						if not Reach.seen_disc(fog, q.x, q.y, 0.61):
+							unseen += 1
+					break
+				back -= segment.length()
+	check(unseen == 0, "the tail of %d riders opens only after clearing the fog edge (%d hits)" % [riders, unseen])
+	check(overlaps == 0, "all %d riders keep their places while opening and closing ranks" % riders)
 
 
 ## Deliberately miss some intermediate frames during both gate ramps.

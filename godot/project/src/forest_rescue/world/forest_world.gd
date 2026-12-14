@@ -866,11 +866,7 @@ func _shaded_asset(asset: Dictionary, tag: String, params: Dictionary, prefix :=
 				var material: Material = lod.surface_get_material(s)
 				if material is ShaderMaterial and (prefix.is_empty() or String(material.resource_name).to_lower().begins_with(prefix)):
 					if not materials.has(material):
-						var pale := (material as ShaderMaterial).duplicate() as ShaderMaterial
-						for name in params:
-							pale.set_shader_parameter(name, params[name])
-						ForestKit.register_copy(material, pale)
-						materials[material] = pale
+						materials[material] = ForestKit.shaded_copy(material, params)
 					material = materials[material]
 				mesh.surface_set_material(s, material)
 			lods.append(mesh)

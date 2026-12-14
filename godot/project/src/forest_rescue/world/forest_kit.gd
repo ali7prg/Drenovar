@@ -43,6 +43,7 @@ static var _kit_json: Dictionary = {}
 static var _kit_json_mtime := -1
 
 var data: Dictionary                    # game.json (for legacy stand-ins)
+var _scene_meshes := {}                  # retains the current landscape material only for this kit
 var scenery_material: Material          # landscape material for legacy city details
 var missing: Dictionary = {}            # asset id -> reason
 var loaded: Dictionary = {}             # asset id -> source path
@@ -408,17 +409,18 @@ func _wind_mesh(mesh: Mesh, transform: Transform3D, k := DEFAULT_LIGHT_MIX) -> M
 	return copy
 
 
-static var _painted: Dictionary = {}     # (material id, flags) -> shared ShaderMaterial
+static var _painted: Dictionary = {}     # (painted inputs, flags) -> shared ShaderMaterial
 
 
 ## Painted-light override for a GLB material (kit trees/understory and landmarks share it).
-## k: meta paintedLightMix; lf_foliage_vol surfaces use 0.5. Cached per source material.
+## k: meta paintedLightMix; lf_foliage_vol surfaces use 0.5. A GLB reload creates new material IDs. Cache only the inputs used below.
 ## _no_wind: kept for the callers' argument order only — build 1035 removed every wind / sway.
 static func painted_material(original: Material, has_colors: bool, k: float, _no_wind := false, fade := true) -> Material:
 	if not original is BaseMaterial3D:
 		return original
 	var base := original as BaseMaterial3D
-	var key := "%d:%s:%s:%.3f:%s" % [base.get_instance_id(), has_colors, base.resource_name, k, fade]
+	var key := [base.resource_name, base.albedo_texture, base.albedo_color, base.transparency,
+		base.alpha_scissor_threshold, has_colors, k, fade, light_dir, crown_light_dir]
 	if _painted.has(key) and is_instance_valid(_painted[key]):
 		return _painted[key]
 	var name := String(base.resource_name).to_lower()
@@ -457,13 +459,23 @@ const FOREST_MATERIAL_PREFIXES := ["lf_bark", "lf_foliage", "lf_rock", "lf_env_"
 	"lf_proc_", "lf_props_supplies", "lf_boss_arena", "owner_tree"]
 
 
-## Registers a ShaderMaterial copied from a painted material (per-species colour, limestone / wet looks)
-## with the fog (receivers) and, when its source fades with the occluders, the fade list.
-static func register_copy(source: Material, copy: ShaderMaterial) -> void:
-	if not fog_receivers.has(copy):
-		fog_receivers.append(copy)
-	if materials.has(source) and not materials.has(copy):
+## Share a look only when the source and all overrides match. Fog receivers are static,
+## so registering a fresh copy for each landscape would keep every previous one alive.
+static var _shaded: Dictionary = {}
+
+
+static func shaded_copy(source: ShaderMaterial, params: Dictionary) -> ShaderMaterial:
+	var key := [source, params]
+	if _shaded.has(key):
+		return _shaded[key]
+	var copy := source.duplicate() as ShaderMaterial
+	for param in params:
+		copy.set_shader_parameter(param, params[param])
+	fog_receivers.append(copy)
+	if materials.has(source):
 		materials.append(copy)
+	_shaded[key] = copy
+	return copy
 
 
 ## QA (layout pass 3, city-unchanged proof): switch the forest colour grade ("boost") on / off on every
@@ -521,8 +533,8 @@ func _legacy_detail(kind: String) -> Dictionary:
 ## First mesh of a scene with its node transform baked in (and an optional material).
 func _scene_mesh(path: String, material: Material) -> Mesh:
 	var key := "mesh:" + path + ":" + str(material.get_instance_id() if material != null else 0)
-	if _cache.has(key):
-		return _cache[key]
+	if _scene_meshes.has(key):
+		return _scene_meshes[key]
 	var root: Node = load(path).instantiate()
 	var parts := root.find_children("*", "MeshInstance3D", true, false)
 	var result := ArrayMesh.new()
@@ -547,5 +559,5 @@ func _scene_mesh(path: String, material: Material) -> Mesh:
 				surface_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 			result.surface_set_material(result.get_surface_count() - 1, surface_material)
 	root.free()
-	_cache[key] = result
+	_scene_meshes[key] = result
 	return result

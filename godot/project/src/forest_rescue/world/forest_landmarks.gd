@@ -1071,22 +1071,14 @@ func _shape_arena(node: Node3D) -> void:
 				var material := part.get_active_material(surface)
 				if not material is ShaderMaterial:
 					continue
-				var key := [material, rock]
-				if not _arena_looks.has(key):
-					var look := (material as ShaderMaterial).duplicate() as ShaderMaterial
-					look.set_shader_parameter("limestone_base_y", atlas.arena_center.y if atlas != null else -100.0)
-					if rock:
-						look.set_shader_parameter("limestone", ARENA_LIMESTONE)
-					else:
-						look.set_shader_parameter("limestone", ARENA_FOSSIL_LIMESTONE)
-						look.set_shader_parameter("albedo_contrast", ARENA_FOSSIL_CONTRAST)
-						look.set_shader_parameter("albedo_gain", ARENA_FOSSIL_GAIN)
-					ForestKit.register_copy(material, look)
-					_arena_looks[key] = look
-				part.set_surface_override_material(surface, _arena_looks[key])
+				var params := {"limestone_base_y": atlas.arena_center.y if atlas != null else -100.0,
+					"limestone": ARENA_LIMESTONE if rock else ARENA_FOSSIL_LIMESTONE}
+				if not rock:
+					params.albedo_contrast = ARENA_FOSSIL_CONTRAST
+					params.albedo_gain = ARENA_FOSSIL_GAIN
+				part.set_surface_override_material(surface, ForestKit.shaded_copy(material, params))
 
 
-var _arena_looks := {}
 static var _bones_mesh: ArrayMesh
 const BONE_COLOR := Color(0.93, 0.88, 0.75)
 

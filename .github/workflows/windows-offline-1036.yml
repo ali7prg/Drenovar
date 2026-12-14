@@ -10,6 +10,12 @@ permissions:
 
 jobs:
   launch:
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [tour720, intro1440]
+    env:
+      TEST_CASE: ${{ matrix.scenario }}
     runs-on: windows-2022
     timeout-minutes: 38
     defaults:
@@ -29,6 +35,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { Write-Host 'Using current display resolution.' }
+          if ($env:TEST_CASE -eq 'intro1440') {
+            try { Set-DisplayResolution -Width 2560 -Height 1440 -Force -ErrorAction Stop } catch { Write-Host 'Resolution unavailable; actual size will be checked.' }
+          }
           $rules = @()
           $disabled = @(Get-NetFirewallProfile | Where-Object Enabled -eq 'False' | Select-Object -ExpandProperty Name)
           try {
@@ -54,7 +63,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-offline-${{ github.run_id }}-${{ github.run_attempt }}
+          name: windows-offline-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/launch-evidence/
           if-no-files-found: warn
           retention-days: 5

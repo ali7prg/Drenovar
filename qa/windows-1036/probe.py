@@ -23,6 +23,9 @@ BASELINE = dict(tag='desktop-v0.6.0-b1035-pc1', build='1035',
                 sha256='f63db9c6512ebf371e0f13a194c4044508f1cb245d83e8d7c1ff63e1ac979fe7')
 TEMP = Path(os.environ['RUNNER_TEMP'])
 EVIDENCE = TEMP / 'launch-evidence'
+CASE = os.environ.get('TEST_CASE', 'paired')
+TOUR = CASE == 'tour720'
+QHD = CASE == 'intro1440'
 
 
 def require(condition, message):
@@ -32,7 +35,8 @@ def require(condition, message):
 
 def inputs():
     request = json.loads(Path(__file__).with_name('request.json').read_text('utf-8'))
-    yield 'baseline', BASELINE
+    if CASE == 'paired':
+        yield 'baseline', BASELINE
     spec = request['candidate']
     if spec is not None:
         require(re.fullmatch('[0-9]{4,6}', spec['build']) and re.fullmatch('[0-9a-f]{64}', spec['sha256']),
@@ -146,7 +150,7 @@ def summarize(raw):
 def capture(raw, dest):
     # Only known, pre-account, game-rendered screenshots. Never capture the desktop.
     shots = {}
-    for label in ('settlement', 'first-launch-loading', 'save-window'):
+    for label in ('settlement', 'first-launch-loading', 'save-window', 'camera-home'):
         matches = list(raw.glob('[0-9][0-9]-' + label + '.png'))
         if len(matches) != 1:
             continue
@@ -181,7 +185,15 @@ def measure(name, spec):
     command = [str(exe), '--audio-driver', 'Dummy', '--log-file', str(raw / 'game.log'), '--resolution', '1600x900',
                '--', '--server=http://127.0.0.1:1', '--hosted', '--autoplay-out=' + str(raw), '--autoplay-quit',
                '--autoplay=accounts', '--autoplay-step=first', '--autoplay-skip-at=20']
-    print('Clean launch', name, spec['build'], flush=True)
+    if TOUR or QHD:
+        env['DRENOVAR_LANGUAGE'] = 'ru'
+        resolution = '1280x720' if TOUR else '2560x1440'
+        command[command.index('--resolution') + 1] = resolution
+        command.insert(1, '--windowed')
+    if TOUR:
+        command = command[:command.index('--')] + ['--', '--server=http://127.0.0.1:1',
+                  '--autoplay-out=' + str(raw), '--autoplay-quit', '--autoplay=tour']
+    print('Clean launch', CASE, name, spec['build'], flush=True)
     with subprocess.Popen(command, cwd=exe.parent, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                           stdin=subprocess.DEVNULL) as proc:
         try:
@@ -190,7 +202,7 @@ def measure(name, spec):
             if proc.poll() is None:
                 proc.kill()
     try:
-        report = json.loads((raw / 'autoplay-accounts.json').read_text('utf-8'))
+        report = json.loads((raw / ('autoplay-tour.json' if TOUR else 'autoplay-accounts.json')).read_text('utf-8'))
     except (OSError, ValueError):
         report = {}
     shots = capture(raw, dest)
@@ -212,6 +224,18 @@ def measure(name, spec):
                         and 'window_drawn_ms' in result['skip_timing']
                         and {'first-launch-loading', 'save-window'} <= shots.keys()
                         and shots['first-launch-loading']['sha256'] != shots['save-window']['sha256'])
+    if TOUR:
+        result['segments'] = {key: numbers(row) for key, row in report.get('segments', {}).items()
+                              if key.startswith('camera_') and isinstance(row, dict)}
+        result['ok'] = bool(result['game_passed'] and not process['timeout'] and process['exit_code'] == 0
+                            and report.get('build') == spec['build'] and result['platform']['os'] == 'Windows'
+                            and len(samples) > 1 and process['peak_rss_mb'] and result['engine_errors'] == 0
+                            and {'camera_keys', 'camera_wheel', 'camera_drag', 'camera_fast'} <= result['segments'].keys()
+                            and {'settlement', 'camera-home'} <= shots.keys())
+    if TOUR or QHD:
+        result['requested_size'] = resolution
+        result['ok'] = result['ok'] and result['platform'].get('window') == ('(1280, 720)' if TOUR else '(2560, 1440)')
+    print('Checks', result['checks'], result['failed_check_indexes'], 'shots', list(shots), flush=True)
     (dest / 'samples.json').write_text(json.dumps(samples, indent=2), encoding='utf-8')
     (dest / 'summary.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
     print(name, result['ok'], process, result['all_frames'], flush=True)

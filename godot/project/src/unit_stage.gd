@@ -156,14 +156,17 @@ static func warm_stage() -> void:
 	if not requested.has(DAIS_STONE) and not ResourceLoader.has_cached(DAIS_STONE):
 		requested[DAIS_STONE] = ResourceLoader.load_threaded_request(DAIS_STONE, "Texture2D") == OK
 
-## Decodes every portrait on worker threads (called at launch).
+## Use the main thread for dummy storage only, as in UiKit.preload_async().
 static func warm_portraits(ids: Array) -> void:
+	var serial := DisplayServer.get_name() == "headless"
 	for id: String in ids:
 		for suffix: String in ["", "-bust"]:
 			var key := id + suffix
 			var path := PORTRAIT_DIR + key + ".webp"
 			if not portraits.has(key) and not portrait_requests.has(key) and ResourceLoader.exists(path):
-				if ResourceLoader.load_threaded_request(path, "Texture2D") == OK:
+				if serial:
+					portrait(id, suffix == "-bust")
+				elif ResourceLoader.load_threaded_request(path, "Texture2D") == OK:
 					portrait_requests[key] = path
 
 ## Drain unused portraits as well as those the player opened before leaving this scene.

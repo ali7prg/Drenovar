@@ -3593,14 +3593,19 @@ var pending_panel_textures: Array[String] = []
 func warm_panel_textures() -> void:
 	# Decode recruitment portraits on a worker thread after launch, so the first
 	# barracks window does not decode eleven images inside the touch handler.
-	var pending := pending_panel_textures
+	# As in UiKit, the headless dummy driver must not create texture RIDs
+	# in parallel with portrait, font and parade model initialization.
+	var serial := DisplayServer.get_name() == "headless"
+	var pending: Array[String] = []
+	if not serial:
+		pending = pending_panel_textures
 	for id in RECRUIT_ORDER:
 		var full: String = "res://assets/ui/web-panels/" + id + ".png"
 		# Units with a baked portrait (assets/ui/units) do not need the older panel art.
-		if not ResourceLoader.exists(UnitStage.PORTRAIT_DIR + id + ".webp") and ResourceLoader.exists(full) and ResourceLoader.load_threaded_request(full, "Texture2D") == OK:
+		if not ResourceLoader.exists(UnitStage.PORTRAIT_DIR + id + ".webp") and ResourceLoader.exists(full) and (serial or ResourceLoader.load_threaded_request(full, "Texture2D") == OK):
 			pending.append(full)
 	var atlas: String = data.environmentAtlas
-	if environment_atlas == null and ResourceLoader.load_threaded_request(atlas, "Texture2D") == OK:
+	if environment_atlas == null and (serial or ResourceLoader.load_threaded_request(atlas, "Texture2D") == OK):
 		pending.append(atlas)
 	warm_dioramas()
 	# Building card art too: the build catalogue and the premium window heroes show it.
@@ -3609,19 +3614,19 @@ func warm_panel_textures() -> void:
 		card_keys[key] = true
 	for key: String in card_keys:
 		var card := "res://assets/ui/buildings/%s.png" % key
-		if not build_cards.has(key) and ResourceLoader.exists(card) and ResourceLoader.load_threaded_request(card, "Texture2D") == OK:
+		if not build_cards.has(key) and ResourceLoader.exists(card) and (serial or ResourceLoader.load_threaded_request(card, "Texture2D") == OK):
 			pending.append(card)
 	# Creature portraits of the world windows (src/world_cards.gd): twelve small images, kept
 	# referenced so the hunt list and a creature's window find them in the resource cache.
 	for species: String in CreatureVisuals.registry().get("species", {}):
 		for path: Variant in CreatureVisuals.entry(species).get("portraits", []):
-			if ResourceLoader.exists(str(path)) and ResourceLoader.load_threaded_request(str(path), "Texture2D") == OK:
+			if ResourceLoader.exists(str(path)) and (serial or ResourceLoader.load_threaded_request(str(path), "Texture2D") == OK):
 				pending.append(str(path))
 	# The creature cards' key art, halos, heads and reward items (src/beast_card.gd): decoded here,
 	# not on the first tap on a creature (that open cost 46 ms of decoding over its 40 ms budget).
 	for file: String in ResourceLoader.list_directory("res://assets/ui/creatures/"):
 		var art_path := "res://assets/ui/creatures/" + file
-		if file.get_extension() == "webp" and ResourceLoader.load_threaded_request(art_path, "Texture2D") == OK:
+		if file.get_extension() == "webp" and (serial or ResourceLoader.load_threaded_request(art_path, "Texture2D") == OK):
 			pending.append(art_path)
 	var texture: Texture2D
 	while not pending.is_empty():
@@ -3629,9 +3634,9 @@ func warm_panel_textures() -> void:
 		if not is_inside_tree():
 			return
 		for full: String in pending.duplicate():
-			if ResourceLoader.load_threaded_get_status(full) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			if serial or ResourceLoader.load_threaded_get_status(full) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 				pending.erase(full)
-				texture = ResourceLoader.load_threaded_get(full) as Texture2D
+				texture = (load(full) if serial else ResourceLoader.load_threaded_get(full)) as Texture2D
 				if full.begins_with("res://assets/creatures-v2/") or full.begins_with("res://assets/ui/creatures/"):
 					if texture != null:
 						creature_portraits.append(texture)

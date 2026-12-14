@@ -1,0 +1,60 @@
+name: Windows x64 offline launch and frame timings
+on:
+  push:
+    branches: ['codex/qa-win-1036-*']
+    paths: ['qa/windows-1036/request.json']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  launch:
+    runs-on: windows-2022
+    timeout-minutes: 38
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /qa/windows-1036/
+      - name: Download and verify pinned ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python qa/windows-1036/probe.py prepare
+      - name: Run clean first launches offline
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { Write-Host 'Using current display resolution.' }
+          $rules = @()
+          $disabled = @(Get-NetFirewallProfile | Where-Object Enabled -eq 'False' | Select-Object -ExpandProperty Name)
+          try {
+            if ($disabled.Count -gt 0) { Set-NetFirewallProfile -Profile $disabled -Enabled True }
+            foreach ($name in @('baseline', 'candidate')) {
+              $program = Join-Path $env:RUNNER_TEMP "offline-$name\DRENOVAR\DRENOVAR.exe"
+              if (-not (Test-Path -LiteralPath $program)) { continue }
+              $rule = New-NetFirewallRule -DisplayName "DRENOVAR offline $name" -Profile Any -Enabled True -Direction Outbound -Action Block -Program $program
+              $rules += $rule
+              $active = Get-NetFirewallRule -PolicyStore ActiveStore -Name $rule.Name
+              if ($active.Enabled -ne 'True' -or $active.Action -ne 'Block') { throw 'Program isolation unavailable.' }
+            }
+            if (-not $rules.Count -or (Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object Enabled -ne 'True')) {
+              throw 'No active firewall protection. Aborting before launch.'
+            }
+            python qa/windows-1036/probe.py measure
+            if ($LASTEXITCODE -ne 0) { throw 'Offline checks failed. See the sanitized report.' }
+          } finally {
+            foreach ($rule in $rules) { Remove-NetFirewallRule -Name $rule.Name }
+            if ($disabled.Count -gt 0) { Set-NetFirewallProfile -Profile $disabled -Enabled False }
+          }
+      - name: Upload screenshots and measurements only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-offline-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/launch-evidence/
+          if-no-files-found: warn
+          retention-days: 5

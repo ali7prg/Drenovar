@@ -14,6 +14,7 @@ extends RefCounted
 ## (TIMER_CHANGED) rather than applied twice, and a retried request keeps its idempotency
 ## key (main.gd command). Only the last item of a set can outlast the job, and only that one
 ## is sent with confirmUnused.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 const UnitStage = preload("res://src/unit_stage.gd")
@@ -123,26 +124,26 @@ func collect_lanes() -> Array:
 	var works: Array = pending.filter(func(o): return o.get("kind", "") in ["construction", "repair_wall"])
 	for index in maxi(builders(), works.size()):
 		var order: Dictionary = works[index] if index < works.size() else {}
-		var lane := {"key": "build-%d" % index, "section": "Строительство", "emblem": "kit_emb_craft", "order": order, "waiting": 0,
-			"title": "Строитель %d" % (index + 1), "subtitle": "", "free": "Свободен", "cta": "Строить", "action": panels.catalog}
+		var lane := {"key": "build-%d" % index, "section": Lang.t("Строительство"), "emblem": "kit_emb_craft", "order": order, "waiting": 0,
+			"title": Lang.t("Строитель %d") % (index + 1), "subtitle": "", "free": Lang.t("Свободен"), "cta": Lang.t("Строить"), "action": panels.catalog}
 		if not order.is_empty():
 			used[order.id] = true
 			var type := str(order.get("building", ""))
 			lane.face = ui.v6_card(type)
 			if order.kind == "repair_wall":
 				lane.title = building_name(type)
-				lane.subtitle = "Ремонт стены"
+				lane.subtitle = Lang.t("Ремонт стены")
 			else:
 				var target := int(order.get("target", 1))
 				lane.title = "%s → %s" % [building_name(type), ROMAN[clampi(target, 1, 11) - 1]] if target > 1 else building_name(type)
-				lane.subtitle = "Улучшение" if target > 1 else "Новое здание"
+				lane.subtitle = Lang.t("Улучшение") if target > 1 else Lang.t("Новое здание")
 		list.append(lane)
 	for type: String in TRAINING:
 		if level_of(type) <= 0:
 			continue
 		var of_type: Array = pending.filter(func(o): return str(o.get("building", "")) == type and o.get("kind", "") in ["train", "siege", "repair_ram"])
-		var lane := {"key": type, "section": "Войска", "emblem": EMBLEMS[type], "order": {}, "waiting": 0, "title": building_name(type),
-			"subtitle": "", "free": "Свободно", "cta": "Обучить", "action": panels.services.bind(type)}
+		var lane := {"key": type, "section": Lang.t("Войска"), "emblem": EMBLEMS[type], "order": {}, "waiting": 0, "title": building_name(type),
+			"subtitle": "", "free": Lang.t("Свободно"), "cta": Lang.t("Обучить"), "action": panels.services.bind(type)}
 		if not of_type.is_empty():
 			var order: Dictionary = of_type[0]
 			lane.order = order
@@ -150,19 +151,19 @@ func collect_lanes() -> Array:
 			for item: Dictionary in of_type:
 				used[item.id] = true
 			if order.kind == "repair_ram":
-				lane.subtitle = "Ремонт тарана"
+				lane.subtitle = Lang.t("Ремонт тарана")
 				lane.face = UnitStage.portrait("SIEGE-RAM-01", true)
 			else:
 				lane.subtitle = "%s × %s" % [unit_name(str(order.get("unit", ""))), ui.format_balance(int(order.get("quantity", 1)))]
 				lane.face = UnitStage.portrait(str(order.get("unit", "")), true)
 		list.append(lane)
-	for pair: Array in [["B15", "research", "Исследования", "Исследовать"], ["B16", "heal", "Лечение", "Лечить"]]:
+	for pair: Array in [["B15", "research", Lang.t("Исследования"), Lang.t("Исследовать")], ["B16", "heal", Lang.t("Лечение"), Lang.t("Лечить")]]:
 		var type: String = pair[0]
 		var running: Array = pending.filter(func(o): return o.get("kind", "") == pair[1])
 		if level_of(type) <= 0 and running.is_empty():
 			continue
 		var lane := {"key": type, "section": pair[2], "emblem": EMBLEMS[type], "order": {}, "waiting": 0, "title": building_name(type),
-			"subtitle": "", "free": "Свободно", "cta": pair[3], "action": panels.services.bind(type)}
+			"subtitle": "", "free": Lang.t("Свободно"), "cta": pair[3], "action": panels.services.bind(type)}
 		if not running.is_empty():
 			var order: Dictionary = running[0]
 			lane.order = order
@@ -170,12 +171,12 @@ func collect_lanes() -> Array:
 			for item: Dictionary in running:
 				used[item.id] = true
 			if pair[1] == "research":
-				lane.subtitle = "%s → %s" % [FAMILIES.get(str(order.get("family", "")), str(order.get("family", ""))), ROMAN[clampi(int(order.get("target", 1)), 1, 11) - 1]]
+				lane.subtitle = "%s → %s" % [Lang.t(FAMILIES.get(str(order.get("family", "")), str(order.get("family", "")))), ROMAN[clampi(int(order.get("target", 1)), 1, 11) - 1]]
 			else:
 				var count := 0
 				for id: String in order.get("units", {}):
 					count += int(order.units[id])
-				lane.subtitle = "Лечение · %s воинов" % ui.format_balance(count)
+				lane.subtitle = Lang.t("Лечение · %s воинов") % ui.format_balance(count)
 		list.append(lane)
 	for army: Dictionary in ui.state.get("armies", []):
 		if str(army.get("owner", ui.state.get("playerId", ""))) != str(ui.state.get("playerId", "")) or str(army.get("status", "")) == "returned":
@@ -183,8 +184,8 @@ func collect_lanes() -> Array:
 		var finish: Variant = ui.march_finish(army) if ui.has_method("march_finish") else null
 		var march := {"id": str(army.get("id", "")), "kind": "march", "start_ms": float(army.get("departedAt", army.get("startedAt", 0.0))),
 			"finish_ms": float(finish) if finish != null else 0.0, "army": army}
-		list.append({"key": "march-" + str(army.get("id", "")), "section": "Походы", "emblem": "kit_emb_march", "order": march, "waiting": 0,
-			"title": str(army.get("name", "Отряд")), "subtitle": {"outbound": "В пути к цели", "fighting": "В бою", "returning": "Возвращается"}.get(str(army.status), str(army.status)),
+		list.append({"key": "march-" + str(army.get("id", "")), "section": Lang.t("Походы"), "emblem": "kit_emb_march", "order": march, "waiting": 0,
+			"title": str(army.get("name", Lang.t("Отряд"))), "subtitle": {"outbound": Lang.t("В пути к цели"), "fighting": Lang.t("В бою"), "returning": Lang.t("Возвращается")}.get(str(army.status), str(army.status)),
 			"free": "", "cta": "", "action": Callable()})
 	# Anything else still running (and the order a caller asked for) gets a lane of its own.
 	var extra: Array = pending.filter(func(o): return not used.has(o.id))
@@ -192,9 +193,9 @@ func collect_lanes() -> Array:
 		extra.append(focus_order)
 	for order: Dictionary in extra:
 		var type := str(order.get("building", ""))
-		list.insert(0, {"key": "order-" + str(order.id), "section": "Работы", "emblem": EMBLEMS.get(type, "kit_emb_craft"), "order": order, "waiting": 0,
-			"title": building_name(type) if not type.is_empty() else KIND_NAMES.get(str(order.get("kind", "")), "Работа"),
-			"subtitle": KIND_NAMES.get(str(order.get("kind", "")), ""), "free": "", "cta": "", "action": Callable(), "face": ui.v6_card(type) if not type.is_empty() else null})
+		list.insert(0, {"key": "order-" + str(order.id), "section": Lang.t("Работы"), "emblem": EMBLEMS.get(type, "kit_emb_craft"), "order": order, "waiting": 0,
+			"title": building_name(type) if not type.is_empty() else Lang.t(KIND_NAMES.get(str(order.get("kind", "")), "Работа")),
+			"subtitle": Lang.t(KIND_NAMES.get(str(order.get("kind", "")), "")), "free": "", "cta": "", "action": Callable(), "face": ui.v6_card(type) if not type.is_empty() else null})
 	return list
 
 func lane_by_key(key: String) -> Dictionary:
@@ -305,20 +306,20 @@ static func span(seconds: int) -> String:
 	seconds = maxi(0, seconds)
 	if seconds >= 86400:
 		var hours := (seconds % 86400) / 3600
-		return "%d д %d ч" % [seconds / 86400, hours] if hours else "%d д" % (seconds / 86400)
+		return Lang.t("%d д %d ч") % [seconds / 86400, hours] if hours else Lang.t("%d д") % (seconds / 86400)
 	if seconds >= 3600:
 		var minutes := (seconds % 3600) / 60
-		return "%d ч %d мин" % [seconds / 3600, minutes] if minutes else "%d ч" % (seconds / 3600)
+		return Lang.t("%d ч %d мин") % [seconds / 3600, minutes] if minutes else Lang.t("%d ч") % (seconds / 3600)
 	if seconds >= 60:
 		var rest := seconds % 60
-		return "%d мин %d с" % [seconds / 60, rest] if rest else "%d мин" % (seconds / 60)
-	return "%d с" % seconds
+		return Lang.t("%d мин %d с") % [seconds / 60, rest] if rest else Lang.t("%d мин") % (seconds / 60)
+	return Lang.t("%d с") % seconds
 
 static func short_span(seconds: int) -> String:
 	if seconds >= 3600 and seconds % 3600 == 0:
-		return "%d ч" % (seconds / 3600)
+		return Lang.t("%d ч") % (seconds / 3600)
 	if seconds >= 60 and seconds % 60 == 0:
-		return "%d мин" % (seconds / 60)
+		return Lang.t("%d мин") % (seconds / 60)
 	return span(seconds)
 
 # ------------------------------------------------------------------ window
@@ -342,11 +343,11 @@ func open(order := {}, back_action := Callable(), title := "Очереди по�
 				selected = lane.key
 		if selected.is_empty() and not lanes.is_empty():
 			selected = lanes[0].key
-	var eyebrow := "УСКОРЕНИЕ РАБОТ" if not order.is_empty() else "ЗАКАЗЫ И УСКОРЕНИЕ"
+	var eyebrow := Lang.t("УСКОРЕНИЕ РАБОТ") if not order.is_empty() else Lang.t("ЗАКАЗЫ И УСКОРЕНИЕ")
 	if is_open():
-		ui.set_modal_heading(title, eyebrow)
+		ui.set_modal_heading(Lang.t(title), eyebrow)
 	else:
-		ui.open_modal(title, "full", eyebrow)
+		ui.open_modal(Lang.t(title), "full", eyebrow)
 		generation = ui.modal_generation
 		build_frame()
 	build_rail()
@@ -405,8 +406,8 @@ func build_rail() -> void:
 			section = lane.section
 			var header := RailBand.new()
 			header.text = section
-			header.emblem = UiKit.tex({"Строительство": "kit_emb_craft", "Войска": "kit_emb_inf", "Исследования": "kit_emb_book",
-				"Лечение": "kit_emb_heal", "Походы": "kit_emb_march"}.get(section, "kit_emb_craft"))
+			header.emblem = UiKit.tex({Lang.t("Строительство"): "kit_emb_craft", Lang.t("Войска"): "kit_emb_inf", Lang.t("Исследования"): "kit_emb_book",
+				Lang.t("Лечение"): "kit_emb_heal", Lang.t("Походы"): "kit_emb_march"}.get(section, "kit_emb_craft"))
 			header.custom_minimum_size.y = 34
 			header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			rail.add_child(header)
@@ -483,7 +484,7 @@ func render() -> void:
 	ui.modal_tools.show()
 	ui.modal_tools.add_theme_constant_override("separation", 10)
 	if back.is_valid():
-		var home: Button = ui.button(ui.modal_tools, "Вернуться к обучению", back)
+		var home: Button = ui.button(ui.modal_tools, Lang.t("Вернуться к обучению"), back)
 		home.name = "SpeedBack"
 		UiKit.style_button(home, "tertiary", 17)
 		home.custom_minimum_size = Vector2(236, 50)
@@ -496,7 +497,7 @@ func render() -> void:
 	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.modal_tools.add_child(band)
 	if lane.is_empty():
-		band.title = "Очередей пока нет"
+		band.title = Lang.t("Очередей пока нет")
 		return
 	var order: Dictionary = lane.order
 	band.title = str(lane.title) if lane.subtitle.is_empty() or order.is_empty() else "%s · %s" % [lane.title, lane.subtitle]
@@ -511,16 +512,16 @@ func render() -> void:
 	if SPEEDABLE.has(kind) and starts_ms(order) <= now_ms():
 		speed_rows(order)
 	elif SPEEDABLE.has(kind):
-		info_row("Работа ждёт своей очереди", "Ускорители действуют на работу, которая уже идёт. Эта начнётся после текущей.", lane)
+		info_row(Lang.t("Работа ждёт своей очереди"), Lang.t("Ускорители действуют на работу, которая уже идёт. Эта начнётся после текущей."), lane)
 	elif kind == "march":
 		march_rows(lane)
 		return
 	else:
-		var text: String = {"research": "Исследования ускоряет уровень Военной академии. Предметов ускорения для них нет.",
-			"heal": "Лечение ускоряет уровень лазарета. Предметов ускорения для него нет.",
-			"repair_ram": "Ремонт идёт в осадной мастерской. Предметов ускорения для него нет.",
-			"repair_wall": "Ремонт стены ведут строители. Предметов ускорения для него нет."}.get(kind, "Для этой работы предметов ускорения нет.")
-		info_row(KIND_NAMES.get(kind, "Работа"), text, lane)
+		var text: String = {"research": Lang.t("Исследования ускоряет уровень Военной академии. Предметов ускорения для них нет."),
+			"heal": Lang.t("Лечение ускоряет уровень лазарета. Предметов ускорения для него нет."),
+			"repair_ram": Lang.t("Ремонт идёт в осадной мастерской. Предметов ускорения для него нет."),
+			"repair_wall": Lang.t("Ремонт стены ведут строители. Предметов ускорения для него нет.")}.get(kind, Lang.t("Для этой работы предметов ускорения нет."))
+		info_row(Lang.t(KIND_NAMES.get(kind, "Работа")), text, lane)
 	order_footer(order)
 
 func speed_rows(order: Dictionary) -> void:
@@ -531,14 +532,14 @@ func speed_rows(order: Dictionary) -> void:
 	var quick := SpeedRow.new()
 	quick.name = "QuickUse"
 	quick.quick = true
-	quick.title = "Быстрое использование"
+	quick.title = Lang.t("Быстрое использование")
 	var owned: Array = items.filter(func(i): return int(i[2]) > 0)
 	if owned.is_empty():
-		quick.text = "Ускорителей этой очереди нет. Их дают награды целей и походов."
+		quick.text = Lang.t("Ускорителей этой очереди нет. Их дают награды целей и походов.")
 	elif plan.finishes:
-		quick.text = "%s — закончит работу%s" % [plan_text(plan, items), "" if int(plan.waste) <= 0 else ", пропадёт %s" % span(int(plan.waste))]
+		quick.text = Lang.t("%s — закончит работу%s") % [plan_text(plan, items), "" if int(plan.waste) <= 0 else Lang.t(", пропадёт %s") % span(int(plan.waste))]
 	else:
-		quick.text = "%s — сократит на %s" % [plan_text(plan, items), span(int(plan.seconds))]
+		quick.text = Lang.t("%s — сократит на %s") % [plan_text(plan, items), span(int(plan.seconds))]
 	quick.stack = []
 	for entry: Array in plan.get("use", []):
 		for item: Array in items:
@@ -552,7 +553,7 @@ func speed_rows(order: Dictionary) -> void:
 		quick.icon = quick.stack[0] if not quick.stack.is_empty() else null
 	ui.modal_body.add_child(quick)
 	if not owned.is_empty():
-		var apply := quick.add_action("Применить", "primary", Vector2(206, 56))
+		var apply := quick.add_action(Lang.t("Применить"), "primary", Vector2(206, 56))
 		apply.name = "QuickApply"
 		apply.pressed.connect(func(): use_sequence(sequence(plan), apply))
 	note = Label.new()
@@ -566,20 +567,20 @@ func speed_rows(order: Dictionary) -> void:
 	grid.name = "SpeedItems"
 	grid.add_theme_constant_override("separation", 8)
 	ui.modal_body.add_child(grid)
-	var noun := "строительства" if queue == "construction" else "обучения"
+	var noun := Lang.t("строительства") if queue == "construction" else Lang.t("обучения")
 	for item: Array in items:
 		var row := SpeedRow.new()
 		row.name = "Item_" + str(item[0])
 		row.icon = item_texture(queue, int(item[1]))
 		row.duration = short_span(int(item[1]))
-		row.title = "Ускорение %s · %s" % [noun, short_span(int(item[1]))]
-		row.text = "Сокращает любую работу %s на %s." % [noun, short_span(int(item[1]))]
+		row.title = Lang.t("Ускорение %s · %s") % [noun, short_span(int(item[1]))]
+		row.text = Lang.t("Сокращает любую работу %s на %s.") % [noun, short_span(int(item[1]))]
 		row.count = int(item[2])
-		row.count_text = "В наличии: %s" % ui.format_balance(int(item[2])) if int(item[2]) > 0 else "Нет в наличии · даются в наградах"
+		row.count_text = Lang.t("В наличии: %s") % ui.format_balance(int(item[2])) if int(item[2]) > 0 else Lang.t("Нет в наличии · даются в наградах")
 		grid.add_child(row)
 		if int(item[2]) > 0:
 			var id := str(item[0])
-			var use := row.add_action("Использовать", "secondary", Vector2(190, 52))
+			var use := row.add_action(Lang.t("Использовать"), "secondary", Vector2(190, 52))
 			use.pressed.connect(use_single.bind(id, int(item[1]), use))
 
 func plan_text(value: Dictionary, items: Array) -> String:
@@ -606,8 +607,8 @@ func free_panel(lane: Dictionary) -> void:
 	var row := SpeedRow.new()
 	row.name = "QueueFree"
 	row.title = "%s · %s" % [lane.title, lane.free]
-	row.text = {"Строить": "Строитель ждёт работы: начните стройку или улучшение.", "Обучить": "Здание не занято: наберите новых воинов.",
-		"Исследовать": "Академия не занята: начните исследование.", "Лечить": "Лазарет не занят. Раненых можно лечить здесь."}.get(str(lane.cta), "Очередь свободна.")
+	row.text = {Lang.t("Строить"): Lang.t("Строитель ждёт работы: начните стройку или улучшение."), Lang.t("Обучить"): Lang.t("Здание не занято: наберите новых воинов."),
+		Lang.t("Исследовать"): Lang.t("Академия не занята: начните исследование."), Lang.t("Лечить"): Lang.t("Лазарет не занят. Раненых можно лечить здесь.")}.get(str(lane.cta), Lang.t("Очередь свободна."))
 	row.icon = UiKit.tex(str(lane.emblem))
 	row.round_icon = true
 	ui.modal_body.add_child(row)
@@ -619,22 +620,22 @@ func free_panel(lane: Dictionary) -> void:
 
 func march_rows(lane: Dictionary) -> void:
 	var army: Dictionary = lane.order.get("army", {})
-	info_row(str(lane.title), "%s. Походы не ускоряются предметами; отозвать отряд можно в окне армии." % lane.subtitle, lane)
+	info_row(str(lane.title), Lang.t("%s. Походы не ускоряются предметами; отозвать отряд можно в окне армии.") % lane.subtitle, lane)
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	actions.add_theme_constant_override("separation", 14)
 	ui.modal_body.add_child(actions)
 	if ui.has_method("focus_army"):
-		UiKit.style_button(ui.button(actions, "Показать отряд", ui.focus_army.bind(army)), "secondary", 18).custom_minimum_size = Vector2(230, 50)
-	UiKit.style_button(ui.button(actions, "Армия", panels.army), "tertiary", 18).custom_minimum_size = Vector2(170, 50)
+		UiKit.style_button(ui.button(actions, Lang.t("Показать отряд"), ui.focus_army.bind(army)), "secondary", 18).custom_minimum_size = Vector2(230, 50)
+	UiKit.style_button(ui.button(actions, Lang.t("Армия"), panels.army), "tertiary", 18).custom_minimum_size = Vector2(170, 50)
 
 ## The reserve of the job and its cancel (the server refunds the reserve of the undone part).
 func order_footer(order: Dictionary) -> void:
 	var escrow: Dictionary = order.get("escrow", {})
 	if escrow.values().any(func(v): return int(v) > 0):
-		UiKit.label(ui.modal_body, "Резерв заказа — вернётся при отмене:", 16, UiKit.INK_MUTED)
+		UiKit.label(ui.modal_body, Lang.t("Резерв заказа — вернётся при отмене:"), 16, UiKit.INK_MUTED)
 		UiKit.cost_strip(ui.modal_body, escrow, ui.resource_icons, {}, ui.RESOURCE_NAMES)
-	var cancel: Button = panels.work_button(ui.modal_body, "Отменить работу", cancel_order.bind(str(order.id)))
+	var cancel: Button = panels.work_button(ui.modal_body, Lang.t("Отменить работу"), cancel_order.bind(str(order.id)))
 	cancel.name = "QueueCancel"
 	UiKit.style_button(cancel, "danger", 18)
 	cancel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -662,9 +663,9 @@ func use_single(item_id: String, seconds: int, button: Button) -> void:
 	if remaining > 0.0 and seconds > remaining and armed_item != item_id:
 		# Two taps when an item outlasts the job: the first one says what is lost.
 		armed_item = item_id
-		button.text = "Подтвердить"
+		button.text = Lang.t("Подтвердить")
 		if is_instance_valid(note):
-			note.text = "Остаток %s пропадёт. Нажмите ещё раз, чтобы использовать." % span(ceili(seconds - remaining))
+			note.text = Lang.t("Остаток %s пропадёт. Нажмите ещё раз, чтобы использовать.") % span(ceili(seconds - remaining))
 			note.visible = true
 		return
 	await use_sequence([item_id], button)
@@ -698,7 +699,7 @@ func use_sequence(items: Array, button: Button) -> void:
 		if remaining <= 0.0:
 			break
 		if is_instance_valid(button):
-			button.text = "Применяем %d из %d…" % [done + 1, items.size()] if items.size() > 1 else "Выполняем…"
+			button.text = Lang.t("Применяем %d из %d…") % [done + 1, items.size()] if items.size() > 1 else Lang.t("Выполняем…")
 		var seconds := int(catalog.get(item_id, {}).get("seconds", 0))
 		var body := {"kind": "speedup", "queue": queue, "item": item_id, "orderId": order_id,
 			"expectedEndsAt": ends_ms(order), "confirmUnused": float(seconds) * 1000.0 > remaining}
@@ -741,7 +742,7 @@ func update_live() -> void:
 	for row: Node in ui.modal_body.find_children("Item_*", "", true, false):
 		var id := str(row.name).trim_prefix("Item_")
 		row.count = int(ui.state.get("items", {}).get(id, 0))
-		row.count_text = "В наличии: %s" % ui.format_balance(row.count) if row.count > 0 else "Нет в наличии · даются в наградах"
+		row.count_text = Lang.t("В наличии: %s") % ui.format_balance(row.count) if row.count > 0 else Lang.t("Нет в наличии · даются в наградах")
 		row.queue_redraw()
 
 ## The job is done: «Закончено» on the band and the lane, then back to the window it came
@@ -922,7 +923,7 @@ class QueueLane extends Button:
 		draw_style_box(style("track"), bar)
 		if ratio > 0.0:
 			draw_style_box(style("fill_done" if finished_now else "fill_bar"), Rect2(bar.position, Vector2(maxf(22.0, bar.size.x * ratio), bar.size.y)))
-		var left := "Закончено" if finished_now else ("Ожидает · " + Clock.text(starts - now) if now < starts else Clock.text(ends - now))
+		var left := Lang.t("Закончено") if finished_now else (Lang.t("Ожидает · ") + Clock.text(starts - now) if now < starts else Clock.text(ends - now))
 		var clock_line := UiKit.KitText.line(left, UiKit.LABEL_FONT, 15)
 		var at := Vector2(roundf(bar.position.x + (bar.size.x - clock_line.get_size().x) * 0.5), roundf(bar.position.y + (bar.size.y - clock_line.get_size().y) * 0.5))
 		clock_line.draw_outline(get_canvas_item(), at, 4, Color("#1a0f06"))
@@ -967,7 +968,7 @@ class TimerBand extends Control:
 		var right := size.x - 30.0
 		if ends > 0.0:
 			var finished_now := done or now >= ends
-			var value := "Закончено" if finished_now else (("Ожидает · " + Clock.text(starts - now)) if now < starts else Clock.text(ends - now))
+			var value := Lang.t("Закончено") if finished_now else ((Lang.t("Ожидает · ") + Clock.text(starts - now)) if now < starts else Clock.text(ends - now))
 			var time_line := UiKit.KitText.line(value, UiKit.LABEL_FONT, 23)
 			right -= time_line.get_size().x
 			var at := Vector2(right, roundf((size.y - time_line.get_size().y) * 0.5) - 2.0)
@@ -1094,7 +1095,7 @@ class Clock:
 	static func text(milliseconds: float) -> String:
 		var seconds := ceili(maxf(0.0, milliseconds) / 1000.0)
 		if seconds >= 86400:
-			return "%d д %d:%02d:%02d" % [seconds / 86400, (seconds / 3600) % 24, (seconds / 60) % 60, seconds % 60]
+			return Lang.t("%d д %d:%02d:%02d") % [seconds / 86400, (seconds / 3600) % 24, (seconds / 60) % 60, seconds % 60]
 		if seconds >= 3600:
 			return "%d:%02d:%02d" % [seconds / 3600, (seconds / 60) % 60, seconds % 60]
 		return "%d:%02d" % [seconds / 60, seconds % 60]

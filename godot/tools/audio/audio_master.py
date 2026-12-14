@@ -16,6 +16,11 @@ Mastering rules (task 1024):
 - SFX: mono (spatial) unless marked stereo, leading silence cut to <= 2 ms, tail fade,
   sample peak -3 dBFS (true peak checked <= -1 dBTP after encoding), Vorbis q4.
 - ambience beds: seamless crossfaded loop, -20 LUFS, Vorbis q3 (stereo).
+- build 1035 creature voices (CREATURE, sfx/creature/<species>/<role>_<i>.ogg): layered designs (animal
+  vocal or wood/earth, the same vocal pitched down at the same timing (ffmpeg rubberband) for the chest,
+  recorded thuds and booms for the low end, a transient), soft saturation, compression and transient
+  limiting, then mastered like the SFX (mono, peak -3 dBFS, true peak <= -1 dBTP, Vorbis q4).
+  Rebuild them alone with  --only sfx/creature/
 Only ffmpeg and numpy are used; nothing from the downloads is executed.
 """
 import json
@@ -174,6 +179,391 @@ SFX = {
                           S("fs_403003/403003_84709-hq.ogg", "fs_403003", keep=True, soft=True, seg=(1.5, 3.0), fade=1.0)],
     "forest/howl": [S("fs_398430/398430_3862281-hq.ogg", "fs_398430", keep=True, soft=True, maxlen=6.5, fade=1.2), S("fs_380156/380156_2940947-hq.ogg", "fs_380156", keep=True, soft=True, seg=(2.4, 7.0), fade=2.0)],
     "forest/owl": [S("fs_465697/465697_9159316-hq.ogg", "fs_465697", keep=True, soft=True, maxlen=2.5, fade=0.6)],
+}
+
+
+# ----------------------------------------------------------------------------- creature voices (build 1035)
+# Each hunted creature has its own voice, driven by its animation (src/combat_audio.gd creature_clip):
+# a layered design per file, as AAA mobile games do it: the recorded animal (or, for Kornelom, wood and
+# earth) on top, the same vocal pitched down at the same timing (`pst` semitones with ffmpeg rubberband,
+# low-passed by `paf`) for the chest, recorded thuds and booms for the low end (round 2: no synthesised
+# sine thumps; SUB stays available but unused), and a transient. Layers meet at a common presence (see
+# creature_mix), are placed at `at` seconds with `gain` dB, summed, softly saturated (`drive`), compressed
+# and transient-limited for density, then mastered like the other SFX (mono, peak -3 dBFS, true peak
+# <= -1 dBTP after Vorbis q4). Freesound user ids of the HQ previews used:
+FS_UID = {"122183": "71257", "139952": "2337290", "157285": "2123163", "157804": "1868848", "163280": "2183018",
+          "183450": "418644", "183452": "418644", "183453": "418644", "192146": "2969885", "199803": "3491501",
+          "210867": "1901640", "222521": "255863", "233148": "4056007", "233149": "4056007", "233151": "4056007",
+          "233152": "4056007", "233153": "4056007", "233155": "4056007", "233158": "4056007", "234547": "4238641",
+          "338674": "4067257", "365574": "5463915", "385966": "4705955", "407631": "3216899", "408141": "6512973",
+          "437111": "2524442", "438343": "2524442", "439280": "954919", "456814": "9159316", "475135": "2927958",
+          "479722": "2524442", "479825": "2524442", "481936": "2524442", "483190": "6150892", "486263": "2524442",
+          "500646": "339183", "501302": "10865671", "501303": "10865671", "504626": "4437257", "506665": "4921277",
+          "512243": "7704891", "515313": "3205651", "521675": "3248005", "547368": "10912485", "547369": "10912485",
+          "584891": "13194852", "612995": "1661766", "620080": "13582756", "630594": "8207611", "675728": "2524442",
+          "675969": "2524442", "707535": "14747739", "726217": "14889307", "754421": "726853", "757773": "7455632",
+          "776204": "14006003", "779805": "15956618", "784768": "10842165", "826543": "71257", "827111": "15895934",
+          "827539": "71257", "827541": "71257", "830093": "6775466", "842313": "15895934", "867549": "15895934",
+          "869103": "11162537", "877977": "19512113", "879263": "19512113"}
+
+
+def F(fid, t=0.0, dur=None, **kw):
+    """A layer from a freesound HQ preview: segment [t, t + dur) seconds of the source."""
+    d = {"src": "fs_%s/%s_%s-hq.ogg" % (fid, fid, FS_UID[fid]), "lic": "fs_" + fid, "t": t, "dur": dur}
+    d.update(kw)
+    return d
+
+
+def SUB(f0, f1, dur, at=0.0, gain=0.0):
+    """Synthesised sub thump: a sine gliding f0 -> f1 Hz with a fast attack and exponential decay."""
+    return {"sub": (f0, f1, dur), "at": at, "gain": gain}
+
+
+def D(*layers, maxlen=1.0, fade=0.06, drive=1.6, comp=(-16.0, 3.0), limit=4.0):
+    return {"layers": list(layers), "maxlen": maxlen, "fade": fade, "drive": drive, "comp": comp, "limit": limit}
+
+
+# Recorded low layers used across the designs (round 2: no synthesised sine thumps any more):
+# RAM = the battering-ram thumps of craigsmith S35-06 (most energy 80-300 Hz, a drum-like body that phone
+# speakers still reproduce); BOOM = a designed deep impact (zazz, CC0) for the sub under a roar.
+RAM_HITS = (0.67, 2.2, 3.77, 5.34, 6.88, 9.84)
+
+
+def RAM(k, st=-3, gain=0.0, at=0.0):
+    return F("675969", RAM_HITS[k], 0.45, st=st, gain=gain, at=at)
+
+
+def BOOM(gain=-7.0, at=0.0, dur=1.6):
+    return F("754421", 0.0, dur, gain=gain, at=at, norm="peak", af="highpass=f=35")
+
+
+def DEEP(fid, t, dur, pst=-7, lp=600, gain=-2.0, **kw):
+    """The same vocal pst semitones lower at the same timing, low-passed: the chest under the voice."""
+    return F(fid, t, dur, pst=pst, paf="lowpass=f=%d" % lp, gain=gain, **kw)
+
+
+HEAVY = dict(drive=2.5, comp=(-22.0, 4.0), limit=7.0)
+VOCAL = dict(drive=1.8, comp=(-20.0, 3.5))
+
+CREATURE = {
+    # ================================================================ Тенерис — the twilight dire wolf
+    # howl clip (fight opener; its «sound» event at 0.6 s), ≤ 2.5 s
+    "creature/tenerys/roar": [
+        D(F("338674", 0.0, 2.45), F("547368", 0.14, 0.95, st=-3, gain=-2), DEEP("338674", 0.0, 2.45, pst=-10, lp=450, gain=-1),
+          DEEP("547368", 0.14, 0.95, st=-3, pst=-21, lp=150, gain=-4),
+          DEEP("547368", 0.14, 0.95, st=-3, pst=-10, lp=450, gain=-3),
+          F("439280", 23.32, 1.7, st=-2, gain=-4, af="lowpass=f=1800"), BOOM(0),
+          F("199803", 4.4, 2.3, gain=-5, norm="peak", af="highpass=f=35"), F("584891", 3.89, 0.6, gain=-3, norm="peak"),
+          maxlen=2.45, fade=0.7, **VOCAL),
+        D(F("547369", 0.17, 0.5, st=-3), F("500646", 1.84, 1.8, st=-3, at=0.3, gain=-1, fout=0.6),
+          F("338674", 0.6, 1.8, st=-2, at=0.25, gain=-3), DEEP("338674", 0.6, 1.8, st=-2, pst=-10, lp=450, at=0.25, gain=-2),
+          DEEP("547369", 0.17, 0.5, st=-3, pst=-10, lp=450, gain=-2),
+          DEEP("500646", 1.84, 1.8, st=-3, pst=-24, lp=150, at=0.3, gain=-4),
+          F("439280", 33.84, 1.6, st=-3, at=0.1, gain=-4, af="lowpass=f=1500"), BOOM(0),
+          F("199803", 4.4, 2.3, gain=-5, norm="peak", af="highpass=f=35"),
+          F("584891", 7.28, 0.6, gain=-3, norm="peak"),
+          maxlen=2.45, fade=0.8, **VOCAL),
+        D(F("547368", 0.14, 0.95, st=-2), F("483190", 0.42, 0.95, st=-5, at=0.7, gain=-2, fout=0.4),
+          DEEP("547368", 0.14, 0.95, st=-2, pst=-10, lp=450, gain=-1), DEEP("547368", 0.14, 0.95, st=-2, pst=-21, lp=150, gain=-4),
+          DEEP("483190", 0.42, 0.95, st=-5, pst=-10, lp=450, at=0.7, gain=-3),
+          F("439280", 11.06, 1.6, st=-2, gain=-3, af="lowpass=f=2000"), BOOM(0),
+          F("199803", 4.4, 2.3, gain=-5, norm="peak", af="highpass=f=35"), F("584891", 11.05, 0.6, gain=-3, norm="peak"),
+          maxlen=2.3, fade=0.6, **VOCAL),
+    ],
+    # attack_bite / attack_claw windup (contact 0.33-0.43 s): a short vicious snarl with a chest under it
+    "creature/tenerys/attack": [
+        D(F("547368", 0.14, 0.62, st=-2), DEEP("547368", 0.14, 0.62, st=-2, pst=-12, lp=350, gain=-2),
+          DEEP("547368", 0.14, 0.62, st=-2, pst=-21, lp=150, gain=-6),
+          F("122183", 5.40, 0.62, st=-4, gain=-3), DEEP("122183", 5.40, 0.62, st=-4, pst=-5, lp=300, gain=-4),
+          F("439280", 15.52, 0.6, st=-3, gain=-5, af="lowpass=f=1600"), F("338674", 0.3, 0.62, gain=-3),
+          maxlen=0.62, fade=0.14, **VOCAL),
+        D(F("547369", 0.17, 0.6, st=-2), DEEP("547369", 0.17, 0.6, st=-2, pst=-12, lp=350, gain=-2),
+          DEEP("547369", 0.17, 0.6, st=-2, pst=-21, lp=150, gain=-6),
+          F("122183", 23.97, 0.6, st=-4, gain=-3), DEEP("122183", 23.97, 0.6, st=-4, pst=-5, lp=300, gain=-4),
+          F("439280", 26.19, 0.6, st=-3, gain=-5, af="lowpass=f=1500"), F("338674", 1.0, 0.6, gain=-3),
+          maxlen=0.6, fade=0.14, **VOCAL),
+        D(F("483190", 0.42, 0.62, st=-4), F("547369", 0.17, 0.3, st=-3, gain=-3),
+          DEEP("483190", 0.42, 0.62, st=-4, pst=-12, lp=350, gain=-2), DEEP("483190", 0.42, 0.62, st=-4, pst=-20, lp=150, gain=-6),
+          F("122183", 9.75, 0.6, st=-4, gain=-3), DEEP("122183", 9.75, 0.6, st=-4, pst=-5, lp=300, gain=-4),
+          maxlen=0.62, fade=0.14, **VOCAL),
+    ],
+    # bite contact: jaw snap + bone crunch + a real heavy thud + the snarl an octave down, all on the contact
+    "creature/tenerys/bite": [
+        D(F("830093", 2.33, 0.12), F("784768", 0.0, 0.44, at=0.008, gain=-1), RAM(0, st=-3), F("385966", 0.22, 0.4, gain=-2),
+          F("584891", 3.89, 0.45, gain=4, norm="peak"), DEEP("547369", 0.17, 0.35, st=-3, pst=-12, lp=350, gain=-3),
+          BOOM(-1, dur=0.5),
+          maxlen=0.5, fade=0.12, **HEAVY),
+        D(F("830093", 9.07, 0.12), F("192146", 0.11, 0.42, at=0.01, gain=-1), RAM(4, st=-3), F("365574", 4.96, 0.3, st=-2, gain=-2),
+          F("584891", 7.28, 0.45, gain=4, norm="peak"), DEEP("547368", 0.14, 0.35, st=-3, pst=-12, lp=350, gain=-3),
+          BOOM(-1, dur=0.5),
+          maxlen=0.5, fade=0.12, **HEAVY),
+        D(F("830093", 3.96, 0.12), F("630594", 0.0, 0.35, at=0.006, gain=-1), RAM(1, st=-3),
+          F("512243", 4.05, 0.45, st=-2, gain=-2),
+          F("584891", 11.05, 0.45, gain=4, norm="peak"), DEEP("547369", 0.17, 0.35, st=-3, pst=-12, lp=350, gain=-3),
+          BOOM(-1, dur=0.5),
+          maxlen=0.5, fade=0.12, **HEAVY),
+    ],
+    # whoosh (claw) / takeoff (pounce)
+    "creature/tenerys/whoosh": [
+        D(F("234547", 0.2, 0.5, st=1), maxlen=0.45, fade=0.12, drive=1.2),
+        D(F("877977", 0.35, 0.6, st=2), maxlen=0.4, fade=0.1, drive=1.2),
+    ],
+    # attack_pounce windup (takeoff 0.5 s, contact 1.07 s): a long building snarl into the leap
+    "creature/tenerys/special": [
+        D(F("338674", 0.2, 1.0), F("547368", 0.14, 0.9, st=-3, at=0.35), DEEP("338674", 0.2, 1.0, pst=-12, lp=350, gain=-1),
+          DEEP("547368", 0.14, 0.9, st=-3, pst=-21, lp=150, at=0.35, gain=-5),
+          F("122183", 5.40, 1.0, st=-4, gain=-3), DEEP("122183", 5.40, 1.0, st=-4, pst=-5, lp=300, gain=-4),
+          F("439280", 18.78, 1.2, st=-3, gain=-5, af="lowpass=f=1600"),
+          maxlen=1.1, fade=0.25, **VOCAL),
+        D(F("483190", 0.42, 0.95, st=-4), F("547369", 0.17, 0.6, st=-3, at=0.45),
+          DEEP("483190", 0.42, 0.95, st=-4, pst=-12, lp=350, gain=-1),
+          DEEP("547369", 0.17, 0.6, st=-3, pst=-21, lp=150, at=0.45, gain=-5),
+          F("122183", 19.40, 1.0, st=-4, gain=-3), DEEP("122183", 19.40, 1.0, st=-4, pst=-5, lp=300, gain=-4),
+          F("439280", 44.34, 1.1, st=-3, gain=-5, af="lowpass=f=1500"), F("338674", 1.2, 1.1, gain=-2),
+          maxlen=1.1, fade=0.25, **VOCAL),
+    ],
+    # hit: a pained yelp of a big dog with a groan and a growl under it
+    "creature/tenerys/hurt": [
+        D(F("157285", 45.93, 0.5, st=-5), F("122183", 9.75, 0.45, st=-4, gain=-4),
+          F("157285", 45.93, 0.5, st=-11, gain=-8, af="lowpass=f=800"),
+          maxlen=0.5, fade=0.15),
+        D(F("163280", 0.04, 0.5, st=-4), F("826543", 15.67, 0.45, st=-3, gain=-2),
+          DEEP("163280", 0.04, 0.5, st=-4, pst=-12, lp=350, gain=-4),
+          F("122183", 9.75, 0.45, st=-4, gain=-4), maxlen=0.5, fade=0.15),
+        D(F("827541", 29.18, 0.45, st=-4), F("826543", 22.45, 0.45, st=-3, gain=-2),
+          DEEP("827541", 29.18, 0.45, st=-4, pst=-12, lp=350, gain=-4),
+          F("439280", 59.36, 0.45, st=-3, gain=-4, af="lowpass=f=1500"), maxlen=0.5, fade=0.15),
+    ],
+    # death (from the killing blow): a dying cry falling into a whimper over a last growl
+    "creature/tenerys/death": [
+        D(F("547369", 0.17, 0.35, st=-3), F("157285", 131.98, 0.95, st=-6, at=0.2, gain=-1, af="highpass=f=150"),
+          F("439280", 59.36, 1.2, st=-4, gain=-4, af="lowpass=f=1200"), DEEP("338674", 1.0, 1.4, pst=-10, lp=450, at=0.1, gain=-3),
+          F("826543", 8.51, 0.6, st=-4, at=0.5, gain=-4), maxlen=1.7, fade=0.6, **VOCAL),
+        D(F("547368", 0.14, 0.4, st=-3), F("827539", 0.3, 2.1, st=-6, at=0.25, gain=-2, af="highpass=f=150"),
+          F("122183", 45.42, 0.9, st=-4, gain=-4), DEEP("338674", 0.8, 1.6, pst=-10, lp=450, at=0.3, gain=-3),
+          maxlen=2.6, fade=0.9, **VOCAL),
+    ],
+    # ground_contact of the death clip: the body hits the ground
+    "creature/tenerys/fall": [
+        D(F("504626", 0.1, 0.9, st=-3), RAM(2, st=-4, gain=-1), F("584891", 7.28, 0.5, gain=-1, norm="peak"),
+          maxlen=0.9, fade=0.3, **HEAVY),
+        D(F("210867", 0.72, 0.9), RAM(5, st=-4, gain=-1), F("365574", 16.25, 0.3, st=-2, gain=-2),
+          F("584891", 3.89, 0.5, gain=-1, norm="peak"),
+          BOOM(-3, dur=0.9), maxlen=0.9, fade=0.3, **HEAVY),
+    ],
+    # ================================================================ Камнеклык — the stone-plated boar
+    "creature/kamneklyk/roar": [
+        D(F("233155", 0.45, 1.75, st=-5), F("842313", 0.0, 1.66, st=-3, gain=-1),
+          DEEP("233155", 0.45, 1.75, st=-5, pst=-12, lp=400, gain=-3),
+          F("479825", 0.31, 1.8, st=-10, gain=-6, af="lowpass=f=600"), BOOM(-6), maxlen=2.4, fade=0.7, **VOCAL),
+        D(F("620080", 0.5, 1.2, st=-4), F("233152", 0.29, 1.5, st=-6, at=0.35, fout=0.5),
+          DEEP("233152", 0.29, 1.5, st=-6, pst=-12, lp=400, at=0.35, gain=-3),
+          F("479825", 3.1, 2.0, st=-10, gain=-6, af="lowpass=f=600"),
+          BOOM(-6), maxlen=2.4, fade=0.7, **VOCAL),
+        D(F("612995", 41.92, 1.6, st=-4), F("842313", 0.0, 1.66, st=-4, gain=-1),
+          DEEP("612995", 41.92, 1.6, st=-4, pst=-12, lp=400, gain=-3),
+          F("233148", 0.11, 0.6, st=-3, gain=-4), BOOM(-6), maxlen=2.4, fade=0.7, **VOCAL),
+    ],
+    # attack_tusk windup (contact 0.5 s): snort and grunt
+    "creature/kamneklyk/attack": [
+        D(F("233148", 0.11, 0.6, st=-3), F("842313", 0.05, 0.6, st=-3, gain=-2), maxlen=0.62, fade=0.15),
+        D(F("233148", 0.11, 0.5, st=-4), F("233151", 0.06, 0.5, st=-6, at=0.08, gain=-1),
+          DEEP("233151", 0.06, 0.5, st=-6, pst=-12, lp=400, at=0.08, gain=-4), maxlen=0.62, fade=0.15),
+        D(F("612995", 12.48, 0.6, st=-4), F("842313", 0.9, 0.6, st=-3, gain=-2), F("233158", 0.0, 0.6, st=-3, gain=-3),
+          maxlen=0.62, fade=0.15),
+    ],
+    # tusk contact: gore + stone-plated thud
+    "creature/kamneklyk/impact": [
+        D(F("512243", 0.34, 0.4, st=-2), F("385966", 0.22, 0.45, st=-2, gain=-1), F("784768", 0.0, 0.44, at=0.005, gain=-1),
+          RAM(3, st=-3, gain=-1), maxlen=0.55, fade=0.15, **HEAVY),
+        D(F("512243", 2.64, 0.45, st=-2), F("365574", 4.96, 0.35, st=-3, gain=-1), F("192146", 0.11, 0.4, gain=-1),
+          RAM(1, st=-3, gain=-1), maxlen=0.55, fade=0.15, **HEAVY),
+        D(F("512243", 4.05, 0.45, st=-2), F("779805", 0.0, 0.3, st=-4, gain=-1), F("630594", 0.0, 0.35, gain=-1),
+          RAM(5, st=-3, gain=-1), maxlen=0.55, fade=0.15, **HEAVY),
+    ],
+    "creature/kamneklyk/whoosh": [
+        D(F("475135", 0.05, 0.5, st=-1), maxlen=0.45, fade=0.12, drive=1.2),
+        D(F("234547", 0.2, 0.55, st=-2), maxlen=0.5, fade=0.12, drive=1.2),
+    ],
+    # special (tusk sweep / charge): a charging squeal over snorts and pounding hooves
+    "creature/kamneklyk/special": [
+        D(F("233151", 0.06, 0.9, st=-5), F("233148", 0.11, 0.6, st=-3, gain=-2), F("479722", 2.0, 1.2, st=-3, gain=-5),
+          DEEP("233151", 0.06, 0.9, st=-5, pst=-12, lp=400, gain=-3), maxlen=1.2, fade=0.3, **VOCAL),
+        D(F("233149", 0.0, 1.0, st=-5), F("867549", 0.0, 0.6, gain=-2), F("479722", 6.0, 1.2, st=-3, gain=-5),
+          DEEP("233149", 0.0, 1.0, st=-5, pst=-12, lp=400, gain=-3), maxlen=1.2, fade=0.3, **VOCAL),
+    ],
+    # attack_charge scrape / brake: hoof paws the ground with a snort
+    "creature/kamneklyk/scrape": [
+        D(F("233148", 0.11, 0.6, st=-4), F("707535", 0.0, 0.6, st=-2, gain=-3, af="highpass=f=120"), maxlen=0.6, fade=0.15),
+        D(F("210867", 0.72, 0.6, st=-2), F("233158", 0.0, 0.6, st=-4, gain=-1), maxlen=0.6, fade=0.15),
+    ],
+    "creature/kamneklyk/hurt": [
+        D(F("233153", 0.0, 0.55, st=-5), F("842313", 0.9, 0.5, st=-3, gain=-4), maxlen=0.55, fade=0.15),
+        D(F("233149", 0.0, 0.55, st=-6), F("233148", 0.11, 0.4, st=-4, gain=-4), maxlen=0.55, fade=0.15),
+        D(F("612995", 15.91, 0.55, st=-4), F("620080", 3.1, 0.4, st=-4, gain=-4), maxlen=0.55, fade=0.15),
+    ],
+    "creature/kamneklyk/death": [
+        D(F("233155", 0.45, 1.9, st=-6), F("842313", 0.6, 1.0, st=-5, at=0.9, gain=-2),
+          DEEP("233155", 0.45, 1.9, st=-6, pst=-12, lp=400, gain=-4),
+          F("479825", 6.91, 2.0, st=-10, gain=-7, af="lowpass=f=600"), maxlen=2.6, fade=1.0),
+        D(F("233152", 0.29, 2.0, st=-6), F("620080", 3.0, 1.5, st=-5, at=1.0, gain=-2),
+          DEEP("233152", 0.29, 2.0, st=-6, pst=-12, lp=400, gain=-4),
+          maxlen=2.8, fade=1.0),
+    ],
+    "creature/kamneklyk/fall": [
+        D(F("504626", 0.1, 0.8), F("584891", 3.89, 0.6, gain=-2, norm="peak"), F("512243", 6.47, 0.9, st=-3, at=0.04, gain=-4),
+          RAM(2, st=-4, gain=-1), maxlen=1.0, fade=0.35, **HEAVY),
+        D(F("210867", 0.72, 0.8), F("584891", 11.05, 0.6, gain=-2, norm="peak"), F("512243", 4.05, 0.6, st=-3, gain=-3),
+          RAM(4, st=-4, gain=-1), maxlen=1.0, fade=0.35, **HEAVY),
+    ],
+    # ================================================================ Лесной Велькор — the antlered forest guardian
+    # roar: the stag's roar, the same roar 5-6 semitones lower at the same timing (the chest), a bull's
+    # bellow under it and the earth rumbling
+    "creature/velkor/roar": [
+        D(F("757773", 4.22, 2.2, st=-2), DEEP("757773", 4.22, 2.2, st=-2, pst=-7, lp=700, gain=-3),
+          DEEP("757773", 4.22, 2.2, st=-2, pst=-12, lp=350, gain=0),
+          F("827111", 0.9, 1.8, st=-4, at=0.15, gain=-5), DEEP("827111", 0.9, 1.8, st=-4, pst=-12, lp=300, at=0.15, gain=-3),
+          F("199803", 4.4, 2.3, gain=-9, norm="peak", af="highpass=f=40"), BOOM(-7), maxlen=2.45, fade=0.7, **VOCAL),
+        D(F("776204", 9.65, 2.1, st=-2), DEEP("776204", 9.65, 2.1, st=-2, pst=-7, lp=700, gain=-3),
+          DEEP("776204", 9.65, 2.1, st=-2, pst=-12, lp=350, gain=0),
+          F("827111", 0.9, 1.8, st=-5, at=0.1, gain=-5), DEEP("827111", 0.9, 1.8, st=-5, pst=-12, lp=300, at=0.1, gain=-3),
+          F("199803", 4.4, 2.3, gain=-9, norm="peak", af="highpass=f=40"), BOOM(-7), maxlen=2.45, fade=0.7, **VOCAL),
+        D(F("776204", 16.69, 2.2, st=-2), DEEP("776204", 16.69, 2.2, st=-2, pst=-7, lp=700, gain=-3),
+          DEEP("776204", 16.69, 2.2, st=-2, pst=-12, lp=350, gain=0),
+          F("757773", 61.10, 1.6, st=-4, gain=-4), DEEP("757773", 61.10, 1.6, st=-4, pst=-7, lp=700, gain=-3),
+          DEEP("757773", 61.10, 1.6, st=-4, pst=-12, lp=350, gain=0),
+          F("199803", 4.4, 2.3, gain=-9, norm="peak", af="highpass=f=40"), BOOM(-7), maxlen=2.45, fade=0.7, **VOCAL),
+    ],
+    # attack_antler_sweep windup (contact 0.73 s): a grunting bellow
+    "creature/velkor/attack": [
+        D(F("407631", 0.64, 0.56, st=-3), F("867549", 0.0, 0.5, gain=-4),
+          DEEP("407631", 0.64, 0.56, st=-3, pst=-12, lp=350, gain=-3),
+          maxlen=0.7, fade=0.15),
+        D(F("407631", 11.46, 0.55, st=-3), F("437111", 0.0, 0.5, st=-3, gain=-4),
+          DEEP("407631", 11.46, 0.55, st=-3, pst=-12, lp=350, gain=-3),
+          maxlen=0.7, fade=0.15),
+        D(F("407631", 1.47, 0.62, st=-3), F("867549", 0.0, 0.5, st=-2, gain=-4),
+          DEEP("407631", 1.47, 0.62, st=-3, pst=-12, lp=350, gain=-3),
+          maxlen=0.7, fade=0.15),
+    ],
+    # antler contact: a hard wooden crack on a heavy thump
+    "creature/velkor/impact": [
+        D(F("183452", 0.18, 0.15), RAM(0, st=-2), F("779805", 0.0, 0.3, st=-3, gain=-3),
+          F("584891", 3.89, 0.5, gain=-5, norm="peak"),
+          maxlen=0.55, fade=0.15, **HEAVY),
+        D(F("183450", 0.09, 0.2), RAM(1, st=-2), F("521675", 3.13, 0.4, st=-3, gain=-2), F("365574", 4.96, 0.3, st=-3, gain=-3),
+          F("584891", 7.28, 0.5, gain=-3, norm="peak"),
+          maxlen=0.55, fade=0.15, **HEAVY),
+        D(F("481936", 13.52, 0.35), RAM(3, st=-2), F("365574", 3.63, 0.3, st=-3, gain=-3),
+          F("584891", 11.05, 0.5, gain=-3, norm="peak"), maxlen=0.55, fade=0.15, **HEAVY),
+    ],
+    "creature/velkor/whoosh": [
+        D(F("234547", 0.2, 0.5, st=-1), maxlen=0.4, fade=0.1, drive=1.2),
+        D(F("877977", 0.35, 0.6, st=1), maxlen=0.4, fade=0.1, drive=1.2),
+    ],
+    # attack_charge windup (launch 0.7 s, contact 1.13 s): the antler-ram bellow over pounding hooves
+    "creature/velkor/special": [
+        D(F("776204", 16.69, 1.1, st=-2), DEEP("776204", 16.69, 1.1, st=-2, pst=-7, lp=700, gain=-3),
+          DEEP("776204", 16.69, 1.1, st=-2, pst=-12, lp=350, gain=0),
+          F("479722", 2.0, 1.2, st=-2, at=0.3, gain=-4), F("827111", 1.0, 1.0, st=-5, gain=-6), maxlen=1.25, fade=0.3, **VOCAL),
+        D(F("757773", 32.25, 1.1, st=-2), DEEP("757773", 32.25, 1.1, st=-2, pst=-7, lp=700, gain=-3),
+          DEEP("757773", 32.25, 1.1, st=-2, pst=-12, lp=350, gain=0),
+          F("479722", 6.0, 1.2, st=-2, at=0.3, gain=-4), F("827111", 1.0, 1.0, st=-5, gain=-6), maxlen=1.25, fade=0.3, **VOCAL),
+    ],
+    "creature/velkor/hurt": [
+        D(F("407631", 2.91, 0.5, st=-2), F("867549", 0.0, 0.35, gain=-5),
+          DEEP("407631", 2.91, 0.5, st=-2, pst=-12, lp=350, gain=-5),
+          maxlen=0.5, fade=0.15),
+        D(F("407631", 12.31, 0.55, st=-2), DEEP("407631", 12.31, 0.55, st=-2, pst=-12, lp=350, gain=-4), maxlen=0.5, fade=0.15),
+        D(F("407631", 13.21, 0.45, st=-2), F("437111", 0.0, 0.4, st=-3, gain=-5),
+          DEEP("407631", 13.21, 0.45, st=-2, pst=-12, lp=350, gain=-5),
+          maxlen=0.5, fade=0.15),
+    ],
+    "creature/velkor/death": [
+        D(F("757773", 32.25, 2.4, st=-4), DEEP("757773", 32.25, 2.4, st=-4, pst=-12, lp=350, gain=-1),
+          F("827111", 1.0, 1.8, st=-7, at=0.2, gain=-4), maxlen=2.8, fade=1.1, **VOCAL),
+        D(F("776204", 24.43, 2.4, st=-4), DEEP("776204", 24.43, 2.4, st=-4, pst=-12, lp=350, gain=-1),
+          F("827111", 1.0, 1.8, st=-6, at=0.3, gain=-4), maxlen=2.8, fade=1.1, **VOCAL),
+    ],
+    "creature/velkor/fall": [
+        D(F("504626", 0.1, 0.8, st=-2), RAM(2, st=-4, gain=-1), F("584891", 7.28, 0.6, gain=-3, norm="peak"),
+          F("481936", 47.35, 0.4, gain=-6),
+          maxlen=1.0, fade=0.35, **HEAVY),
+        D(F("210867", 0.72, 0.8), RAM(5, st=-4, gain=-1), F("584891", 8.55, 0.6, gain=-1, norm="peak"), BOOM(-6, dur=1.0),
+          maxlen=1.0, fade=0.35, **HEAVY),
+    ],
+    # ================================================================ Древний Корнелом — the ancient walking oak (wood and earth)
+    # roar: a deep wooden groan with a growl in the maw and the earth rumbling under it
+    "creature/kornelom/roar": [
+        D(F("456814", 0.0, 1.6, st=-7, af="highpass=f=60"), F("479825", 3.1, 2.3, st=-7, gain=-4, af="lowpass=f=1200"),
+          DEEP("479825", 3.1, 2.3, st=-7, pst=-5, lp=500, gain=-5), F("506665", 0.03, 0.6, st=-5, gain=-4),
+          F("199803", 4.4, 2.3, gain=-8, norm="peak", af="highpass=f=40"), BOOM(-6), maxlen=2.45, fade=0.8, **VOCAL),
+        D(F("456814", 0.6, 1.5, st=-6, af="highpass=f=60"), F("479825", 0.31, 1.8, st=-8, gain=-4, af="lowpass=f=1200"),
+          DEEP("479825", 0.31, 1.8, st=-8, pst=-5, lp=500, gain=-5), F("726217", 0.0, 1.8, st=-5, gain=-5),
+          F("879263", 0.0, 2.3, gain=-9, norm="peak", af="highpass=f=40"), BOOM(-6), maxlen=2.45, fade=0.8, **VOCAL),
+    ],
+    # windup of the slam / roots: the trunk strains and creaks
+    "creature/kornelom/attack": [
+        D(F("506665", 0.03, 0.65, st=-5), F("456814", 0.4, 0.8, st=-6, gain=-2, af="highpass=f=60"), maxlen=0.9, fade=0.25),
+        D(F("456814", 1.0, 0.7, st=-5, af="highpass=f=60"), F("506665", 0.03, 0.6, st=-7, gain=-3), maxlen=0.9, fade=0.25),
+    ],
+    # slam contact: a massive wooden blow into the ground
+    "creature/kornelom/impact": [
+        D(F("481936", 13.52, 0.5, st=-2), RAM(2, st=-5), F("584891", 3.89, 0.7, gain=-2, norm="peak"),
+          BOOM(-8, dur=1.0), maxlen=1.0, fade=0.4, **HEAVY),
+        D(F("183453", 0.0, 0.4, st=-2), RAM(4, st=-5), F("521675", 3.13, 0.6, st=-3, gain=-1),
+          F("584891", 7.28, 0.7, gain=-2, norm="peak"),
+          F("512243", 2.64, 0.6, st=-4, gain=-3), maxlen=1.0, fade=0.4, **HEAVY),
+        D(F("869103", 6.83, 0.9), RAM(3, st=-5), BOOM(-8, dur=1.0), maxlen=1.0, fade=0.4, **HEAVY),
+    ],
+    "creature/kornelom/whoosh": [
+        D(F("877977", 0.35, 0.7, st=-3), maxlen=0.5, fade=0.15, drive=1.2),
+        D(F("234547", 0.2, 0.55, st=-4), maxlen=0.5, fade=0.15, drive=1.2),
+    ],
+    # roots_tear (0.6 s into the roots attack): roots rip out of the soil
+    "creature/kornelom/roots": [
+        D(F("501303", 0.68, 0.8, st=-3), F("707535", 0.0, 0.8, st=-2, gain=-3, af="highpass=f=120"),
+          F("456814", 0.2, 0.8, st=-6, gain=-5),
+          maxlen=0.8, fade=0.25),
+        D(F("481936", 21.58, 0.8, st=-3), F("707535", 1.5, 0.8, st=-2, gain=-3, af="highpass=f=120"),
+          F("506665", 0.03, 0.6, st=-6, gain=-5),
+          maxlen=0.8, fade=0.25),
+    ],
+    # shockwave / roots erupt: the ground cracks open with a boom and rumble
+    "creature/kornelom/special": [
+        D(F("222521", 0.05, 1.6, af="highpass=f=70"), F("481936", 9.71, 0.5, st=-2, gain=1), RAM(5, st=-5, gain=-1),
+          F("512243", 6.47, 1.2, st=-3, at=0.1, gain=-3), F("879263", 0.0, 1.6, gain=-9, norm="peak", af="highpass=f=50"),
+          maxlen=1.6, fade=0.5, **HEAVY),
+        D(F("222521", 0.3, 1.6, st=-2, af="highpass=f=70"), F("481936", 28.19, 0.8, st=-3), RAM(0, st=-5, gain=-1),
+          F("157804", 0.23, 0.5, st=-3, gain=-1), F("501303", 0.68, 1.0, st=-3, at=0.05, gain=-3),
+          F("408141", 0.0, 1.6, gain=-9, norm="peak", af="highpass=f=50"), maxlen=1.6, fade=0.5, **HEAVY),
+    ],
+    "creature/kornelom/hurt": [
+        D(F("183452", 1.21, 0.4, st=-3), F("506665", 0.03, 0.5, st=-6, gain=-3), F("521675", 3.13, 0.4, st=-4, gain=-5),
+          maxlen=0.55, fade=0.15),
+        D(F("501302", 0.0, 0.45, st=-3), F("456814", 0.3, 0.5, st=-6, gain=-3, af="highpass=f=60"),
+          F("521675", 6.07, 0.4, st=-4, gain=-5),
+          maxlen=0.55, fade=0.15),
+        D(F("481936", 10.61, 0.45, st=-2), F("506665", 0.03, 0.5, st=-7, gain=-3), F("521675", 3.13, 0.4, st=-5, gain=-5),
+          maxlen=0.55, fade=0.15),
+    ],
+    # death (creak 0.13 s, crack 0.73 s, collapse 1.0 s; ground_contact 2.13 s plays «fall»)
+    "creature/kornelom/death": [
+        D(F("456814", 0.0, 0.9, st=-6, af="highpass=f=60"), F("481936", 13.52, 0.6, at=0.6, gain=1),
+          F("515313", 1.5, 1.4, st=-2, at=0.75, gain=-2),
+          F("479825", 3.1, 1.6, st=-8, at=0.1, gain=-6, af="lowpass=f=1000"), maxlen=2.1, fade=0.5),
+        D(F("726217", 0.0, 0.9, st=-5), F("183452", 1.21, 0.4, st=-2, at=0.6, gain=1),
+          F("139952", 0.8, 1.2, st=-2, at=0.8, gain=-2),
+          F("456814", 0.0, 1.2, st=-7, gain=-4, af="highpass=f=60"), maxlen=2.1, fade=0.5),
+    ],
+    # ground_contact: the great trunk crashes down
+    "creature/kornelom/fall": [
+        D(F("869103", 6.83, 1.4), RAM(4, st=-5), F("584891", 3.89, 0.7, gain=-2, norm="peak"), F("675728", 0.2, 1.4, gain=-6),
+          BOOM(-4), maxlen=1.8, fade=0.7, **HEAVY),
+        D(F("438343", 0.1, 1.4, st=-3), RAM(1, st=-5), F("486263", 26.45, 1.2, gain=-2, norm="peak"),
+          F("481936", 13.52, 0.5, st=-3, gain=-2),
+          F("408141", 0.0, 1.6, gain=-7, norm="peak", af="highpass=f=40"), maxlen=1.8, fade=0.7, **HEAVY),
+    ],
 }
 
 
@@ -456,6 +846,114 @@ def build_sfx(src_root, stem, variants, manifest):
         print("sfx", key, manifest[key]["duration"], manifest[key]["true_peak"])
 
 
+def synth_sub(f0, f1, dur):
+    n = int(dur * SR)
+    t = np.arange(n, dtype=np.float64) / SR
+    freq = f1 + (f0 - f1) * np.exp(-t / (dur * 0.25))
+    phase = 2 * np.pi * np.cumsum(freq) / SR
+    env = (1 - np.exp(-t / 0.003)) * np.exp(-t / (dur * 0.33))
+    return (np.sin(phase) * env).astype(np.float32)
+
+
+def creature_layer(src_root, l):
+    if "sub" in l:
+        return synth_sub(*l["sub"])
+    x = decode(os.path.join(src_root, l["src"]), af=l.get("af"))
+    a = int(l.get("t", 0.0) * SR)
+    x = x[a:a + int(l["dur"] * SR)] if l.get("dur") else x[a:]
+    if l.get("trim", True):
+        x = trim(x, -36.0, -70.0)
+    x = fades(x, fin=l.get("fin", 0.003), fout=min(l.get("fout", 0.04), len(x) / SR * 0.5))
+    x = pitch(x, l.get("st", 0))
+    if l.get("pst"):
+        # A time-aligned body layer: the same event `pst` semitones lower at the same timing (rubberband),
+        # then `paf` (usually a low-pass) so it adds 80-300 Hz weight under the original.
+        chain = "rubberband=pitch=%.6f:formant=shifted" % 2 ** (l["pst"] / 12.0)
+        x = ffilter(x, chain + ("," + l["paf"] if l.get("paf") else ""))[:len(x)]
+    elif l.get("paf"):
+        x = ffilter(x, l["paf"])[:len(x)]
+    return x
+
+
+def ffilter(x, af):
+    """An ffmpeg filter chain over a mono float signal (same rate)."""
+    raw = np.ascontiguousarray(x.astype(np.float32)).tobytes()
+    out = subprocess.run(["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", "-af", af,
+                          "-ar", str(SR), "-ac", "1", "-f", "f32le", "-"], input=raw, capture_output=True, check=True).stdout
+    return np.frombuffer(out, dtype=np.float32).copy()
+
+
+def compress(x, threshold_db=-16.0, ratio=3.0):
+    """Smooth RMS compressor (10 ms detector, 25 ms gain smoothing) relative to the peak; adds density."""
+    n = max(1, int(0.01 * SR))
+    env = np.sqrt(np.convolve(x.astype(np.float64) ** 2, np.ones(n) / n, mode="same")) + 1e-9
+    thr = np.abs(x).max() * 10 ** (threshold_db / 20)
+    gain = np.where(env > thr, (env / thr) ** (1.0 / ratio - 1.0), 1.0)
+    m = max(1, int(0.025 * SR))
+    gain = np.convolve(gain, np.ones(m) / m, mode="same")
+    return (x * gain).astype(np.float32)
+
+
+def presence(x):
+    """Level as heard on small speakers: RMS of the loudest 100 ms above ~150 Hz (FFT high-pass)."""
+    spec = np.fft.rfft(x.astype(np.float64))
+    f = np.fft.rfftfreq(len(x), 1.0 / SR)
+    spec *= np.clip((f - 100.0) / 100.0, 0.0, 1.0)
+    hp = np.fft.irfft(spec, len(x))
+    n = max(1, int(0.1 * SR))
+    win = np.convolve(hp ** 2, np.ones(n) / n, mode="valid") if len(hp) > n else np.array([np.mean(hp ** 2)])
+    return float(np.sqrt(win.max())) + 1e-9
+
+
+def creature_mix(src_root, design):
+    """Layers meet at a common presence (gain 0 dB = loudest 100 ms at -12 dBFS RMS above 150 Hz, peak
+    capped at full scale); a synthesised sub's gain 0 dB is a -6 dBFS peak. Then summed and mastered."""
+    parts = []
+    for l in design["layers"]:
+        x = creature_layer(src_root, l)
+        g = 10 ** (l.get("gain", 0.0) / 20)
+        peak = np.abs(x).max() + 1e-9
+        if "sub" in l or l.get("norm") == "peak":
+            scale = 0.5 * g / peak
+        else:
+            scale = min(0.25 * g / presence(x), g / peak)
+        parts.append((int(l.get("at", 0.0) * SR), x * scale))
+    n = max(a + len(x) for a, x in parts)
+    y = np.zeros(n, np.float32)
+    for a, x in parts:
+        y[a:a + len(x)] += x
+    y = y / (np.abs(y).max() + 1e-9)
+    if design.get("drive"):
+        k = design["drive"]
+        y = (np.tanh(k * y) / np.tanh(k)).astype(np.float32)
+    if design.get("comp"):
+        y = compress(y, *design["comp"])
+    if design.get("limit"):
+        # transient peaks (a jaw snap, a crack) give up `limit` dB so the body can come up to the same peak
+        y = true_peak_guard(y / (np.abs(y).max() + 1e-9), -design["limit"])
+    y = trim(y, -40.0, -56.0)
+    y = y[:int(design["maxlen"] * SR)]
+    return fades(y, fin=0.0015, fout=design.get("fade", 0.05))
+
+
+def build_creature(src_root, stem, designs, manifest):
+    folder = os.path.join(ROOT, "sfx", os.path.dirname(stem))
+    for old in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if old.startswith(os.path.basename(stem) + "_") and old[len(os.path.basename(stem)) + 1:-4].isdigit():
+            os.remove(os.path.join(folder, old))
+            manifest.pop("sfx/%s/%s" % (os.path.dirname(stem), old), None)
+    for i, design in enumerate(designs):
+        y = peak_normalize(creature_mix(src_root, design), -3.0)
+        out = os.path.join(ROOT, "sfx", "%s_%d.ogg" % (stem, i))
+        y, m = encode_checked(y, out, 4)
+        key = "sfx/%s_%d.ogg" % (stem, i)
+        licences = [l["lic"] for l in design["layers"] if "lic" in l]
+        manifest[key] = {"kind": "sfx", "recipe": "creature", "lic": licences[0], "lic_all": sorted(set(licences)),
+                         "src": design["layers"][0]["src"], "duration": round(len(y) / SR, 3), "lead_ms": lead_ms(y),
+                         "true_peak": m["TP"], "lufs": m["I"], "bytes": os.path.getsize(out), "channels": 1}
+        print("creature", key, manifest[key]["duration"], manifest[key]["true_peak"])
+
+
 def main():
     src_root = sys.argv[1]
     only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else ""
@@ -473,6 +971,9 @@ def main():
     for stem, variants in SFX.items():
         if ("sfx/" + stem).startswith(only) or (only and only in stem):
             build_sfx(src_root, stem, variants, manifest)
+    for stem, designs in CREATURE.items():
+        if ("sfx/" + stem).startswith(only) or (only and only in stem):
+            build_creature(src_root, stem, designs, manifest)
     json.dump(dict(sorted(manifest.items())), open(mpath, "w"), indent=1, ensure_ascii=False)
 
 

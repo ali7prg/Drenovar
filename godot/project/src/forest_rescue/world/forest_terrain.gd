@@ -17,6 +17,7 @@ extends RefCounted
 ##     the perched lily pond under the waterfall and the south marsh pools — carved after the
 ##     river protection, never under a trail's walking band or a glade pad.
 
+const RiverShape = preload("res://src/river/river_shape.gd")
 const GRID_N := 187
 const GRID_MIN := -135.625
 const GRID_STEP := 45.20833206176758 / 31.0
@@ -93,9 +94,7 @@ static func base_height(x: float, z: float) -> float:
 	land += 2.0 * (1.0 - smoothstep(5.5, 15, Vector2(x + 25, z + 7).length()))
 	land += 2.5 * (1.0 - smoothstep(5.5, 15, Vector2(x + 7, z + 27).length()))
 	land += 1.1 * (1.0 - smoothstep(5.5, 15, Vector2(x - 28, z).length()))
-	var center := z + 66 + 8 * sin(z * 0.068) + 3.5 * cos(z * 0.127 + 0.3) + 9 * exp(-pow((z + 25) / 15, 2))
-	var distance := absf(x - center) - 4.3 - 0.65 * sin(z * 0.093 + 1.4)
-	return lerpf(-2.85 + 0.15 * sin(z * 0.15), land, smoothstep(-0.6, 5.2, distance))
+	return RiverShape.surface_with_land(x, z, land)  # build 1035: the wide river (river-1035-v1)
 
 
 static func grid_x(i: int) -> float:
@@ -516,6 +515,11 @@ func bake() -> void:
 				rock[k] = maxf(rock[k], 0.6 * (1.0 - smoothstep(9.0, 17.0, qd)))
 			var limestone := weights[6] + 0.5 * weights[2]
 			rock[k] = maxf(rock[k], smoothstep(16.0, 30.0, slope) * (0.45 + 0.5 * limestone) * core)
+			# build 1035: the wide river's far bank rises from its flood plain as an earthy bank
+			var rise := RiverShape.bank_rise(x, z)
+			if rise > 0.0:
+				earth[k] = maxf(earth[k], rock[k] * rise)
+				rock[k] *= 1.0 - 0.8 * rise
 			earth[k] = maxf(earth[k], limestone * 0.18 * core)
 			# Shaded forest floor (darker under the canopy, light on paths/glades), as in art/01:
 			# mossy and dark under the south pines, sunny under the golden grove.

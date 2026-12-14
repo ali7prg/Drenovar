@@ -90,7 +90,8 @@ func _build_body(body: Dictionary, noise: Texture2D) -> void:
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
-	var y: float = float(body.level) - (0.012 if body.kind == "lake" else 0.0)
+	# build 1035: the lake lies just above the wide river's water strip and wears its palette (no seam)
+	var y: float = float(body.level) + (0.012 if body.kind == "lake" else 0.0)
 	var c: Vector2 = body.center
 	vertices.append(Vector3(c.x, y, c.y))
 	colors.append(Color(1, 1, 1, 1))
@@ -131,6 +132,11 @@ func _build_body(body: Dictionary, noise: Texture2D) -> void:
 	material.set_shader_parameter("edge_soft", float(body.get("edge_soft", 0.16)))
 	if body.has("murky_color"):
 		material.set_shader_parameter("murky_color", body.murky_color)
+	if body.kind == "lake":
+		# build 1035: the wide river's palette (src/river/river_water.gdshader)
+		material.set_shader_parameter("deep_color", Color(0.20, 0.27, 0.285))
+		material.set_shader_parameter("mid_color", Color(0.265, 0.34, 0.345))
+		material.set_shader_parameter("shallow_color", Color(0.36, 0.42, 0.40))
 	if body.kind == "pond":
 		var foot := FALLS_LIP + FALLS_FACING * 1.6
 		material.set_shader_parameter("falls_point", Vector4(foot.x, foot.y, 3.4, 1.0))

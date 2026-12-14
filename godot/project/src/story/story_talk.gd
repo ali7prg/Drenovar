@@ -1,4 +1,5 @@
 extends Node
+const Lang = preload("res://src/i18n/loc.gd")
 ## Chapter II talk (build 1025): plays once when the town hall reaches II (also when the upgrade
 ## finished while the player was away). Danko and grandpa Ostap at the hall talk over the settlement
 ## map, then the camera goes to the barracks, where the chapter's recruiting goal is done.
@@ -106,7 +107,7 @@ func _process(delta: float) -> void:
 	if line_index < LINES.size() and t >= float(LINES[line_index][0]):
 		var line: Array = LINES[line_index]
 		line_index += 1
-		dialogue.show_line(String(line[1]), String(line[3]), String(line[4]))
+		dialogue.show_line(String(line[1]), Lang.en(String(line[3])), String(line[4]))
 		(cast[String(line[1])] as Rig).play(["lf_story_talk", "lf_civilian_wait"], 0.3)
 		var stream: AudioStream = load(VOICE + String(line[2]) + ".ogg") if ResourceLoader.exists(VOICE + String(line[2]) + ".ogg") else null
 		var seconds := 3.5

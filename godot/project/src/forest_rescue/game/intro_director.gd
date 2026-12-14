@@ -150,7 +150,7 @@ func tick(delta: float) -> void:
 	elapsed += delta
 	var stage: Node3D = game.main.stage
 	var main: Node = game.main
-	if not main.fingers.is_empty() or main.dragging:
+	if main.user_moved_camera():
 		camera_user_took = true
 	if is_instance_valid(stage) and not camera_user_took and not camera_home.is_empty():
 		if elapsed >= 2.0 and elapsed < 10.0:

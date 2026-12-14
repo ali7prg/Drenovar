@@ -1,0 +1,122 @@
+name: Windows accounts of DRENOVAR 1033 (the archive's own exe)
+
+# The accounts-v1 windows played with the mouse by the game's own DRENOVAR.exe from the published
+# archive (its autopilot: --autoplay=accounts, src/pc/pc_accounts_audit.gd), on GitHub's windows-2022,
+# against the TEST server drenovar-game-test (synthetic realm, QA mailbox and Google stand-in; never
+# production). Scenarios, each in its own clean Windows user folder (APPDATA):
+#   en / ru   first launch → intro → choice (closed there) → again: «Continue» (double click) → guest →
+#             restart → link Google (browser return to 127.0.0.1) → switch to profile B by email code →
+#             back to the guest from the list; English and Russian windows (screenshots)
+#   upgrade   pc5 (1032) signed in with its device key, then the 1033 archive unpacked over it: the
+#             same base opens, the key moves into DPAPI, linking is offered
+on:
+  push:
+    branches: ['claude/epic-mayer-dah2rd']
+    paths: [qa/windows-1033/accounts.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  accounts:
+    runs-on: windows-2022
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [en, ru, upgrade]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /qa/windows-1033/
+            /godot/project/qa_write_session_1032.gd
+      - name: Machine and display
+        run: |
+          Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors
+          Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { Write-Host "Set-DisplayResolution: $_" }
+      - name: Play the scenario
+        shell: python
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          import hashlib, json, os, pathlib, shutil, subprocess, time, urllib.request, zipfile
+          request = json.load(open('qa/windows-1033/accounts.json'))
+          scenario = '${{ matrix.scenario }}'
+          if scenario not in request.get('scenarios', ['en', 'ru', 'upgrade']):
+              print('scenario not requested this time'); raise SystemExit(0)
+          temp = pathlib.Path(os.environ['RUNNER_TEMP'])
+          out = temp / 'accounts' / scenario
+          out.mkdir(parents=True)
+          def fetch(url, sha, name):
+              path = temp / name
+              urllib.request.urlretrieve(url, path)
+              digest = hashlib.sha256(path.read_bytes()).hexdigest()
+              print(name, digest, flush=True)
+              if sha and digest != sha:
+                  raise SystemExit('unexpected SHA-256 of ' + name)
+              return path
+          new_zip = fetch(request['archive']['url'], request['archive'].get('sha256', ''), 'new.zip')
+          game = temp / 'install'
+          appdata = temp / 'appdata'
+          appdata.mkdir()
+          env = {**os.environ, 'APPDATA': str(appdata), 'DRENOVAR_PC_WINDOW': 'keep', 'DRENOVAR_LANGUAGE': 'ru' if scenario == 'ru' else 'en'}
+          server = request['server']
+          rows = []
+          if scenario == 'upgrade':
+              # pc5 installed and signed in with its device key (the test realm's 1032 owner copy).
+              old_zip = fetch(request['old']['url'], request['old'].get('sha256', ''), 'old.zip')
+              zipfile.ZipFile(old_zip).extractall(game)
+              editor_zip = temp / 'editor.zip'
+              urllib.request.urlretrieve('https://github.com/godotengine/godot/releases/download/4.6.3-stable/Godot_v4.6.3-stable_win64.exe.zip', editor_zip)
+              zipfile.ZipFile(editor_zip).extractall(temp / 'editor')
+              editor = next((temp / 'editor').rglob('Godot_v4.6.3-stable_win64.exe'))
+              secret = temp / 'oldpc.secret'
+              secret.write_text(hashlib.sha256(b'drenovar-qa-oldpc-1033-test-realm').hexdigest())
+              old_pck = next(game.rglob('DRENOVAR.pck'))
+              r = subprocess.run([str(editor), '--headless', '--main-pack', str(old_pck), '-s', str(pathlib.Path('godot/project/qa_write_session_1032.gd').resolve()),
+                                  '--', '--secret-file=' + str(secret)], env=env, timeout=600, capture_output=True, text=True)
+              print(r.stdout[-800:], r.stderr[-800:], flush=True)
+              # The update: the 1033 archive unpacked over the 1032 folder.
+              zipfile.ZipFile(new_zip).extractall(game)
+              steps = ['upgrade']
+          else:
+              zipfile.ZipFile(new_zip).extractall(game)
+              steps = request.get('steps', ['first', 'again', 'restart', 'google', 'switch'])
+          exe = next(game.rglob('DRENOVAR.exe'))
+          for step in steps:
+              folder = out / step
+              args = [str(exe), '--log-file', str(folder / 'godot.log'), '--resolution', '1600x900', '--', '--server=' + server,
+                      '--autoplay=accounts', '--autoplay-step=' + step, '--autoplay-ids=' + str(out / 'ids.json'),
+                      '--autoplay-email=' + request.get('email_b', ''), '--autoplay-out=' + str(folder), '--autoplay-quit']
+              folder.mkdir()
+              started = time.time()
+              try:
+                  code = subprocess.run(args, env=env, timeout=3000).returncode
+              except subprocess.TimeoutExpired:
+                  code = 'timeout'
+              report = {}
+              path = folder / 'autoplay-accounts.json'
+              if path.exists():
+                  report = json.loads(path.read_text('utf-8'))
+              rows.append({'step': step, 'exit': code, 'seconds': round(time.time() - started, 1), 'passed': report.get('passed'),
+                           'failures': report.get('failures'), 'vault': report.get('vault'), 'platform': report.get('platform')})
+              print('STEP', json.dumps(rows[-1], ensure_ascii=False), flush=True)
+          (out / 'summary.json').write_text(json.dumps(rows, indent=2, ensure_ascii=False), 'utf-8')
+          # The update leaves no plain copy of the key in the user folder.
+          if scenario == 'upgrade':
+              left = [str(p) for p in appdata.rglob('drenovar-v6-test-session.bin')]
+              print('OLD_SESSION_FILES', left, flush=True)
+          raise SystemExit(0 if all(r['passed'] for r in rows) else 1)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-accounts-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/accounts
+          retention-days: 14

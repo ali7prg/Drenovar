@@ -3,18 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://do1te8r37xu6s"
-path="res://.godot/imported/lf_orc_warden_lf_orc_warden_color.jpg-74da9f9456e7d8abdcf4e15beaba3cc5.ctex"
+path.s3tc="res://.godot/imported/lf_orc_warden_lf_orc_warden_color.jpg-74da9f9456e7d8abdcf4e15beaba3cc5.s3tc.ctex"
+path.etc2="res://.godot/imported/lf_orc_warden_lf_orc_warden_color.jpg-74da9f9456e7d8abdcf4e15beaba3cc5.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "8dea2e995199a79e64cf1a4fefebd6b4"
+"md5": "127ec41eb5324de166c8b0ce73ec0c93"
 }
 
 [deps]
 
 source_file="res://assets/forest_rescue/humans/lf_orc_warden_lf_orc_warden_color.jpg"
-dest_files=["res://.godot/imported/lf_orc_warden_lf_orc_warden_color.jpg-74da9f9456e7d8abdcf4e15beaba3cc5.ctex"]
+dest_files=["res://.godot/imported/lf_orc_warden_lf_orc_warden_color.jpg-74da9f9456e7d8abdcf4e15beaba3cc5.s3tc.ctex", "res://.godot/imported/lf_orc_warden_lf_orc_warden_color.jpg-74da9f9456e7d8abdcf4e15beaba3cc5.etc2.ctex"]
 
 [params]
 

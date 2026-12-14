@@ -54,7 +54,7 @@ vec3 forest_detail(vec3 albedo, vec3 grass_tex, vec2 p, float ring, vec2 uv, vec
 	float tint_l = dot(tint, vec3(0.299, 0.587, 0.114));
 	float meadow = (1.0 - earth_w) * (1.0 - rock_w);
 	// shaded floor under the pines (the ground bake darkens it): needles + moss, no flowers
-	float pine_floor = smoothstep(0.62, 0.42, tint_l);
+	float pine_floor = 1.0 - smoothstep(0.42, 0.62, tint_l);
 	vec4 n_lo = texture(detail_noise, p / 23.0);
 	vec4 n_mid = texture(detail_noise, p / 7.3 + vec2(0.37, 0.11));
 	vec4 n_hi = texture(detail_noise, p / 2.1 + vec2(0.71, 0.53));
@@ -63,11 +63,11 @@ vec3 forest_detail(vec3 albedo, vec3 grass_tex, vec2 p, float ring, vec2 uv, vec
 	float patch = (n_lo.r - 0.5) * 0.9 + (n_mid.g - 0.5) * 0.55;
 	m *= 1.0 + 0.2 * patch;
 	m = mix(m, m * vec3(1.06, 1.0, 0.82), smoothstep(0.1, 0.4, patch));          // sunlit patches: warmer
-	m = mix(m, m * vec3(0.86, 0.95, 0.9), smoothstep(-0.1, -0.4, patch));        // shaded patches: cooler
+	m = mix(m, m * vec3(0.86, 0.95, 0.9), 1.0 - smoothstep(-0.4, -0.1, patch));        // shaded patches: cooler
 	float ang = n_lo.b * 3.1416;
 	vec2 sp = mat2(vec2(cos(ang), sin(ang)), vec2(-sin(ang), cos(ang))) * p;
 	float stroke = texture(detail_noise, sp * vec2(2.4, 0.42)).a;
-	m *= 1.0 + 0.14 * (smoothstep(0.58, 0.82, stroke) - smoothstep(0.42, 0.18, stroke));
+	m *= 1.0 + 0.14 * (smoothstep(0.58, 0.82, stroke) - (1.0 - smoothstep(0.18, 0.42, stroke)));
 	// moss patches (darker, greener)
 	float moss = smoothstep(0.6, 0.74, n_mid.a) * (0.45 + 0.55 * pine_floor);
 	m = mix(m, vec3(0.13, 0.19, 0.07) * (0.85 + 0.3 * n_hi.r), moss * 0.55);

@@ -11,6 +11,7 @@ extends RefCounted
 ## Infirmary (B16): the wounded per unit with portraits and a slider each (up to the
 ## infirmary's batch), the cost (food and coins per soldier) and the time with the healing
 ## bonus, then «Лечить». Both send through the authoritative quote (v6_panels.confirm).
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 const UnitStage = preload("res://src/unit_stage.gd")
@@ -54,11 +55,11 @@ func research_row(family: String, rank: int) -> Dictionary:
 func research() -> void:
 	var started := Time.get_ticks_usec()
 	var academy := level_of("B15")
-	ui.open_modal(str(panels.row_for("B15", 1).get("name_ru", "Военная академия")), "full",
-		"ИССЛЕДОВАНИЯ · АКАДЕМИЯ " + ROMAN[clampi(academy, 1, 11) - 1], ui.v6_card("B15"))
+	ui.open_modal(str(panels.row_for("B15", 1).get("name_ru", Lang.t("Военная академия"))), "full",
+		Lang.t("ИССЛЕДОВАНИЯ · АКАДЕМИЯ ") + ROMAN[clampi(academy, 1, 11) - 1], ui.v6_card("B15"))
 	var active := running("research")
 	var speed := effect("B15", "research_speed_bp")
-	var line := "Академия исследует одну ветвь за раз · скорость +%s%%" % String.num(speed / 100.0, 0)
+	var line := Lang.t("Академия исследует одну ветвь за раз · скорость +%s%%") % String.num(speed / 100.0, 0)
 	UiKit.label(ui.modal_body, line, 16, UiKit.INK_MUTED)
 	var first := true
 	for family: String in FAMILIES:
@@ -71,38 +72,38 @@ func research() -> void:
 		card.title = str((next if not next.is_empty() else current).get("name_ru", family))
 		card.rank = rank
 		var metric := str((next if not next.is_empty() else current).get("metric_id", ""))
-		var metric_name := str(panels.catalogue.get("metrics", {}).get(metric, {}).get("name_ru", "Бонус"))
+		var metric_name := str(panels.catalogue.get("metrics", {}).get(metric, {}).get("name_ru", Lang.t("Бонус")))
 		var now_text := "+%s%%" % String.num(float(current.get("effect_total_bp", 0)) / 100.0, 2) if not current.is_empty() else "+0%"
 		card.icons = ui.resource_icons
 		card.stock = ui.state.v6.get("stock", {})
 		ui.modal_body.add_child(card)
 		if next.is_empty():
-			card.effect = "%s: %s · ветвь изучена до конца" % [metric_name, now_text]
+			card.effect = Lang.t("%s: %s · ветвь изучена до конца") % [metric_name, now_text]
 			continue
 		card.effect = "%s: %s → +%s%%" % [metric_name, now_text, String.num(float(next.get("effect_total_bp", 0)) / 100.0, 2)]
 		if not active.is_empty() and str(active.get("family", "")) == family:
 			card.starts = float(active.starts_at) * 1000.0
 			card.ends = float(active.ends_at) * 1000.0
 			card.clock = ui.timer_now
-			card.note = "Идёт исследование ранга %s" % ROMAN[clampi(int(active.get("target", rank + 1)), 1, 11) - 1]
-			var watch := card.add_action("Очередь", "tertiary")
+			card.note = Lang.t("Идёт исследование ранга %s") % ROMAN[clampi(int(active.get("target", rank + 1)), 1, 11) - 1]
+			var watch := card.add_action(Lang.t("Очередь"), "tertiary")
 			watch.pressed.connect(panels.queue_view.open.bind(active))
 			continue
 		card.cost = next.get("cost", {})
 		card.seconds = ceili(float(next.get("duration_seconds", 0)) * 10000.0 / (10000.0 + speed))
 		var needs := int(next.get("required_academy", rank + 1))
 		if academy < needs:
-			card.note = "Нужна академия %s" % ROMAN[clampi(needs, 1, 11) - 1]
-			var locked := card.add_action("Исследовать", "primary")
+			card.note = Lang.t("Нужна академия %s") % ROMAN[clampi(needs, 1, 11) - 1]
+			var locked := card.add_action(Lang.t("Исследовать"), "primary")
 			locked.disabled = true
 			continue
-		var go := card.add_action("Исследовать", "primary")
+		var go := card.add_action(Lang.t("Исследовать"), "primary")
 		if first:
 			go.name = "ServiceAction"
 			first = false
 		if not active.is_empty():
 			go.disabled = true
-			card.note = "Академия занята другой ветвью"
+			card.note = Lang.t("Академия занята другой ветвью")
 		var research_id := str(next.get("research_id", "%s-%d" % [family, rank + 1]))
 		go.pressed.connect(panels.confirm.bind({"kind": "research", "research": research_id}))
 	last_open_usec = Time.get_ticks_usec() - started
@@ -111,7 +112,7 @@ func research() -> void:
 
 func hospital() -> void:
 	var started := Time.get_ticks_usec()
-	ui.open_modal(str(panels.row_for("B16", 1).get("name_ru", "Лазарет")), "full", "ЛЕЧЕНИЕ РАНЕНЫХ", ui.v6_card("B16"))
+	ui.open_modal(str(panels.row_for("B16", 1).get("name_ru", Lang.t("Лазарет"))), "full", Lang.t("ЛЕЧЕНИЕ РАНЕНЫХ"), ui.v6_card("B16"))
 	var wounded: Dictionary = ui.state.v6.get("wounded", {})
 	var total := 0
 	for id: String in wounded:
@@ -121,8 +122,8 @@ func hospital() -> void:
 	var figures := HBoxContainer.new()
 	figures.add_theme_constant_override("separation", 10)
 	ui.modal_body.add_child(figures)
-	for pair: Array in [["kit_ic_health", "%s раненых" % ui.format_balance(total), "Раненых в лазарете"], ["kit_ic_places", "%s коек" % ui.format_balance(beds), "Коек в лазарете"],
-			["kit_ic_batch", "до %s за раз" % ui.format_balance(batch), "Лечится за один заказ"]]:
+	for pair: Array in [["kit_ic_health", Lang.t("%s раненых") % ui.format_balance(total), Lang.t("Раненых в лазарете")], ["kit_ic_places", Lang.t("%s коек") % ui.format_balance(beds), Lang.t("Коек в лазарете")],
+			["kit_ic_batch", Lang.t("до %s за раз") % ui.format_balance(batch), Lang.t("Лечится за один заказ")]]:
 		figures.add_child(UiKit.chip(pair[0], pair[1], pair[2]))
 	var active := running("heal")
 	if not active.is_empty():
@@ -132,14 +133,14 @@ func hospital() -> void:
 		var card := ResearchCard.new()
 		card.name = "HealRunning"
 		card.emblem = UiKit.tex("kit_emb_heal")
-		card.title = "Идёт лечение · %s воинов" % ui.format_balance(count)
+		card.title = Lang.t("Идёт лечение · %s воинов") % ui.format_balance(count)
 		card.rank = -1
 		card.starts = float(active.starts_at) * 1000.0
 		card.ends = float(active.ends_at) * 1000.0
 		card.clock = ui.timer_now
-		card.note = "Лазарет лечит одну партию за раз"
+		card.note = Lang.t("Лазарет лечит одну партию за раз")
 		ui.modal_body.add_child(card)
-		card.add_action("Очередь", "tertiary").pressed.connect(panels.queue_view.open.bind(active))
+		card.add_action(Lang.t("Очередь"), "tertiary").pressed.connect(panels.queue_view.open.bind(active))
 	var shown: Array = []
 	for unit: Dictionary in panels.catalogue.get("units", []):
 		if int(wounded.get(unit.unit_id, 0)) > 0:
@@ -150,13 +151,13 @@ func hospital() -> void:
 	if shown.is_empty():
 		var empty := Queues.SpeedRow.new()
 		empty.name = "HealEmpty"
-		empty.title = "Раненых нет"
-		empty.text = "Раненые после боёв попадают сюда; лечение возвращает их в строй."
+		empty.title = Lang.t("Раненых нет")
+		empty.text = Lang.t("Раненые после боёв попадают сюда; лечение возвращает их в строй.")
 		empty.icon = UiKit.tex("kit_emb_heal")
 		empty.round_icon = true
 		ui.modal_body.add_child(empty)
 		return
-	UiKit.section_header(ui.modal_body, "Раненые")
+	UiKit.section_header(ui.modal_body, Lang.t("Раненые"))
 	var fields := {}
 	var cost_holder := VBoxContainer.new()
 	# Lambdas capture locals by value: the button is reached through this holder.
@@ -172,7 +173,7 @@ func hospital() -> void:
 		var seconds := ceili(float(amount * HEAL_SECONDS) * 10000.0 / (10000.0 + float(ui.state.v6.get("bonuses", {}).get("healing", 0))))
 		ui.empty(cost_holder)
 		UiKit.cost_strip(cost_holder, {"food": amount * HEAL_FOOD, "coins": amount * HEAL_COINS}, ui.resource_icons, ui.state.v6.get("stock", {}), ui.RESOURCE_NAMES)
-		UiKit.timer_pill(cost_holder, "Лечение %s воинов" % ui.format_balance(amount), Queues.span(seconds))
+		UiKit.timer_pill(cost_holder, Lang.t("Лечение %s воинов") % ui.format_balance(amount), Queues.span(seconds))
 		var button: Button = holder.heal
 		if is_instance_valid(button):
 			button.disabled = amount <= 0 or amount > batch or not active.is_empty()
@@ -193,7 +194,7 @@ func hospital() -> void:
 		head.face = UnitStage.portrait(id)
 		head.tier = clampi(int(unit.get("required_building", 1)), 1, UiKit.TIERS.size())
 		head.title = str(unit.get("name_ru", id))
-		head.line = "Раненых: %s" % ui.format_balance(count)
+		head.line = Lang.t("Раненых: %s") % ui.format_balance(count)
 		head.accessibility_name = "%s · %s" % [head.title, head.line]
 		middle.add_child(head)
 		var pick: Array = UiKit.quantity(middle, 0, count, mini(count, left))
@@ -201,7 +202,7 @@ func hospital() -> void:
 		fields[id] = pick[1]
 		pick[1].value_changed.connect(func(_v): refresh.call())
 	ui.modal_body.add_child(cost_holder)
-	var heal: Button = ui.button(ui.modal_body, "Лечить", Callable())
+	var heal: Button = ui.button(ui.modal_body, Lang.t("Лечить"), Callable())
 	holder.heal = heal
 	heal.name = "ServiceAction"
 	UiKit.style_button(heal, "primary", 21)
@@ -213,7 +214,7 @@ func hospital() -> void:
 			panels.confirm({"kind": "heal", "units": units}))
 	refresh.call()
 	if not active.is_empty():
-		UiKit.label(ui.modal_body, "Новая партия начнётся, когда закончится текущая.", 15, UiKit.WARN)
+		UiKit.label(ui.modal_body, Lang.t("Новая партия начнётся, когда закончится текущая."), 15, UiKit.WARN)
 	last_open_usec = Time.get_ticks_usec() - started
 
 ## A research family (or the running healing) in one drawn node with its action button:
@@ -281,7 +282,7 @@ class ResearchCard extends Control:
 		if rank >= 0:
 			# Rank I–XI as lozenges over the action (gold up to the current rank, the next
 			# one outlined), clear of the name however long it is.
-			var caption := UiKit.KitText.line("Ранг %s" % (ROMAN[rank - 1] if rank > 0 else "—"), UiKit.LABEL_FONT, 14)
+			var caption := UiKit.KitText.line(Lang.t("Ранг %s") % (ROMAN[rank - 1] if rank > 0 else "—"), UiKit.LABEL_FONT, 14)
 			var step := 12.5
 			var lx := size.x - 18.0 - 10.0 * step - 5.0
 			var px := lx - 12.0 - caption.get_size().x
@@ -307,7 +308,7 @@ class ResearchCard extends Control:
 			draw_style_box(UiKit.nine("kit_track", Vector4(11, 10, 11, 10), Vector4.ZERO), bar)
 			if ratio > 0.0:
 				draw_style_box(UiKit.nine("kit_fill", Vector4(11, 10, 11, 10), Vector4.ZERO), Rect2(bar.position, Vector2(maxf(22.0, bar.size.x * ratio), bar.size.y)))
-			var left := UiKit.KitText.line(Queues.Clock.text(ends - now) if now < ends else "Закончено", UiKit.LABEL_FONT, 15)
+			var left := UiKit.KitText.line(Queues.Clock.text(ends - now) if now < ends else Lang.t("Закончено"), UiKit.LABEL_FONT, 15)
 			var at := Vector2(roundf(bar.get_center().x - left.get_size().x * 0.5), roundf(bar.position.y + (bar.size.y - left.get_size().y) * 0.5))
 			left.draw_outline(get_canvas_item(), at, 4, Color("#1a0f06"))
 			left.draw(get_canvas_item(), at, UiKit.IVORY)

@@ -1086,6 +1086,1318 @@ Summary:
   True peak:
     Peak:       -4.2 dBFS
 
+== sfx/creature/kamneklyk/attack_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.7 LUFS
+    Threshold: -22.7 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.8 dBFS
+
+== sfx/creature/kamneklyk/attack_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.3 LUFS
+    Threshold: -23.3 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.3 dBFS
+
+== sfx/creature/kamneklyk/attack_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.2 LUFS
+    Threshold: -21.2 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.4 dBFS
+
+== sfx/creature/kamneklyk/death_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.3 LUFS
+    Threshold: -22.6 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.1 dBFS
+
+== sfx/creature/kamneklyk/death_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.1 LUFS
+    Threshold: -22.5 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.3 dBFS
+
+== sfx/creature/kamneklyk/fall_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.6 LUFS
+    Threshold: -23.6 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.2 dBFS
+
+== sfx/creature/kamneklyk/fall_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.5 LUFS
+    Threshold: -22.5 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.3 dBFS
+
+== sfx/creature/kamneklyk/hurt_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.9 LUFS
+    Threshold: -21.9 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.3 dBFS
+
+== sfx/creature/kamneklyk/hurt_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.1 LUFS
+    Threshold: -23.1 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.8 dBFS
+
+== sfx/creature/kamneklyk/hurt_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.9 LUFS
+    Threshold: -21.9 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.8 dBFS
+
+== sfx/creature/kamneklyk/impact_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -15.4 LUFS
+    Threshold: -25.4 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.5 dBFS
+
+== sfx/creature/kamneklyk/impact_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.1 LUFS
+    Threshold: -23.1 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.3 dBFS
+
+== sfx/creature/kamneklyk/impact_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.7 LUFS
+    Threshold: -22.7 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.1 dBFS
+
+== sfx/creature/kamneklyk/roar_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.4 LUFS
+    Threshold: -21.4 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.4 dBFS
+
+== sfx/creature/kamneklyk/roar_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.5 LUFS
+    Threshold: -23.5 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.7 dBFS
+
+== sfx/creature/kamneklyk/roar_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.7 LUFS
+    Threshold: -23.7 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.4 dBFS
+
+== sfx/creature/kamneklyk/scrape_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -15.1 LUFS
+    Threshold: -25.1 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -3.1 dBFS
+
+== sfx/creature/kamneklyk/scrape_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -15.8 LUFS
+    Threshold: -25.8 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.6 dBFS
+
+== sfx/creature/kamneklyk/special_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.1 LUFS
+    Threshold: -23.1 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.9 dBFS
+
+== sfx/creature/kamneklyk/special_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.3 LUFS
+    Threshold: -21.3 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.6 dBFS
+
+== sfx/creature/kamneklyk/whoosh_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.8 LUFS
+    Threshold: -22.8 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.6 dBFS
+
+== sfx/creature/kamneklyk/whoosh_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.7 LUFS
+    Threshold: -21.6 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.3 dBFS
+
+== sfx/creature/kornelom/attack_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.2 LUFS
+    Threshold: -21.2 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.1 dBFS
+
+== sfx/creature/kornelom/attack_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.5 LUFS
+    Threshold: -21.5 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.4 dBFS
+
+== sfx/creature/kornelom/death_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.6 LUFS
+    Threshold: -22.6 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.5 dBFS
+
+== sfx/creature/kornelom/death_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.1 LUFS
+    Threshold: -22.1 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -1.1 dBFS
+
+== sfx/creature/kornelom/fall_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.5 LUFS
+    Threshold: -23.5 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.6 dBFS
+
+== sfx/creature/kornelom/fall_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.9 LUFS
+    Threshold: -22.9 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.0 dBFS
+
+== sfx/creature/kornelom/hurt_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.0 LUFS
+    Threshold: -21.0 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -1.9 dBFS
+
+== sfx/creature/kornelom/hurt_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.2 LUFS
+    Threshold: -23.2 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.5 dBFS
+
+== sfx/creature/kornelom/hurt_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -10.0 LUFS
+    Threshold: -20.0 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -1.7 dBFS
+
+== sfx/creature/kornelom/impact_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.0 LUFS
+    Threshold: -23.0 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.2 dBFS
+
+== sfx/creature/kornelom/impact_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -14.3 LUFS
+    Threshold: -24.3 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -1.5 dBFS
+
+== sfx/creature/kornelom/impact_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.2 LUFS
+    Threshold: -23.1 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.0 dBFS
+
+== sfx/creature/kornelom/roar_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.4 LUFS
+    Threshold: -21.5 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.1 dBFS
+
+== sfx/creature/kornelom/roar_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.4 LUFS
+    Threshold: -21.6 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.4 dBFS
+
+== sfx/creature/kornelom/roots_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.2 LUFS
+    Threshold: -23.1 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.4 dBFS
+
+== sfx/creature/kornelom/roots_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.2 LUFS
+    Threshold: -23.2 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -1.8 dBFS
+
+== sfx/creature/kornelom/special_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.0 LUFS
+    Threshold: -22.0 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -1.9 dBFS
+
+== sfx/creature/kornelom/special_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.6 LUFS
+    Threshold: -22.6 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.1 dBFS
+
+== sfx/creature/kornelom/whoosh_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.2 LUFS
+    Threshold: -23.2 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.9 dBFS
+
+== sfx/creature/kornelom/whoosh_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.2 LUFS
+    Threshold: -22.2 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.1 dBFS
+
+== sfx/creature/tenerys/attack_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.0 LUFS
+    Threshold: -21.0 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.2 dBFS
+
+== sfx/creature/tenerys/attack_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.2 LUFS
+    Threshold: -21.2 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.6 dBFS
+
+== sfx/creature/tenerys/attack_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.0 LUFS
+    Threshold: -21.0 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.6 dBFS
+
+== sfx/creature/tenerys/bite_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.2 LUFS
+    Threshold: -21.2 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.4 dBFS
+
+== sfx/creature/tenerys/bite_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -10.8 LUFS
+    Threshold: -20.8 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.4 dBFS
+
+== sfx/creature/tenerys/bite_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -10.7 LUFS
+    Threshold: -20.7 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.0 dBFS
+
+== sfx/creature/tenerys/death_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.4 LUFS
+    Threshold: -23.4 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.5 dBFS
+
+== sfx/creature/tenerys/death_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.9 LUFS
+    Threshold: -23.3 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.1 dBFS
+
+== sfx/creature/tenerys/fall_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.8 LUFS
+    Threshold: -22.8 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.4 dBFS
+
+== sfx/creature/tenerys/fall_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.9 LUFS
+    Threshold: -21.9 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -1.6 dBFS
+
+== sfx/creature/tenerys/hurt_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -10.5 LUFS
+    Threshold: -20.5 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.1 dBFS
+
+== sfx/creature/tenerys/hurt_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.1 LUFS
+    Threshold: -21.1 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.3 dBFS
+
+== sfx/creature/tenerys/hurt_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -10.3 LUFS
+    Threshold: -20.3 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.2 dBFS
+
+== sfx/creature/tenerys/roar_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.2 LUFS
+    Threshold: -23.4 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.6 dBFS
+
+== sfx/creature/tenerys/roar_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.4 LUFS
+    Threshold: -21.6 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.2 dBFS
+
+== sfx/creature/tenerys/roar_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.7 LUFS
+    Threshold: -21.7 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.3 dBFS
+
+== sfx/creature/tenerys/special_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.1 LUFS
+    Threshold: -22.1 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.2 dBFS
+
+== sfx/creature/tenerys/special_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.5 LUFS
+    Threshold: -21.5 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.5 dBFS
+
+== sfx/creature/tenerys/whoosh_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.6 LUFS
+    Threshold: -21.6 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.0 dBFS
+
+== sfx/creature/tenerys/whoosh_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -70.0 LUFS
+    Threshold:   0.0 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.4 dBFS
+
+== sfx/creature/velkor/attack_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.1 LUFS
+    Threshold: -21.1 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.6 dBFS
+
+== sfx/creature/velkor/attack_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.9 LUFS
+    Threshold: -21.9 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.6 dBFS
+
+== sfx/creature/velkor/attack_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.3 LUFS
+    Threshold: -21.3 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.6 dBFS
+
+== sfx/creature/velkor/death_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.3 LUFS
+    Threshold: -21.4 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.3 dBFS
+
+== sfx/creature/velkor/death_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -10.6 LUFS
+    Threshold: -20.7 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.4 dBFS
+
+== sfx/creature/velkor/fall_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.2 LUFS
+    Threshold: -23.2 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.1 dBFS
+
+== sfx/creature/velkor/fall_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.4 LUFS
+    Threshold: -22.4 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -1.7 dBFS
+
+== sfx/creature/velkor/hurt_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.3 LUFS
+    Threshold: -22.3 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.5 dBFS
+
+== sfx/creature/velkor/hurt_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -13.3 LUFS
+    Threshold: -23.2 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.5 dBFS
+
+== sfx/creature/velkor/hurt_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.0 LUFS
+    Threshold: -22.0 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.5 dBFS
+
+== sfx/creature/velkor/impact_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.6 LUFS
+    Threshold: -21.6 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -1.5 dBFS
+
+== sfx/creature/velkor/impact_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.0 LUFS
+    Threshold: -22.0 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -1.6 dBFS
+
+== sfx/creature/velkor/impact_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -10.4 LUFS
+    Threshold: -20.4 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.0 dBFS
+
+== sfx/creature/velkor/roar_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.6 LUFS
+    Threshold: -21.6 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.4 dBFS
+
+== sfx/creature/velkor/roar_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -10.7 LUFS
+    Threshold: -20.7 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.2 dBFS
+
+== sfx/creature/velkor/roar_2.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -10.9 LUFS
+    Threshold: -20.9 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.5 dBFS
+
+== sfx/creature/velkor/special_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -11.2 LUFS
+    Threshold: -21.2 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.4 dBFS
+
+== sfx/creature/velkor/special_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -12.0 LUFS
+    Threshold: -22.0 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.3 dBFS
+
+== sfx/creature/velkor/whoosh_0.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -70.0 LUFS
+    Threshold:   0.0 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.2 dBFS
+
+== sfx/creature/velkor/whoosh_1.ogg
+Summary:
+
+  Integrated loudness:
+    I:         -70.0 LUFS
+    Threshold:   0.0 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -2.6 dBFS
+
 == sfx/forest/fog_reveal_0.ogg
 Summary:
 

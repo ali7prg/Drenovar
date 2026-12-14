@@ -122,7 +122,7 @@ static func dark_panel() -> StyleBox:
 
 ## Dark oak pill with a bronze rim (the HUD chips and the city's notices): the hint.
 static func hint_pill() -> StyleBox:
-	return UiKit.nine("kit_pill", Vector4(18, 12, 18, 12), Vector4(20, 7, 20, 8))
+	return UiKit.nine("kit_pill", Vector4(18, 12, 18, 12), Vector4(10, 6, 20, 7))
 
 ## Carved oak toast plate; room at the left for the tone medallion (UiKit.draw_tone).
 static func toast_plate() -> StyleBox:

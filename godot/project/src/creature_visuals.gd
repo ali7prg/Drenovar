@@ -1,4 +1,6 @@
 extends RefCounted
+const PcGraphics = preload("res://src/pc/pc_graphics.gd")   # PC: LOD1 kept further (1.0 on the phone)
+const Lang = preload("res://src/i18n/loc.gd")
 
 ## creatures-v2 visual binding (see godot/art/creatures-v2/README.md).
 ##
@@ -24,6 +26,13 @@ const V010 := {"idle": "Idle", "combat_idle": "Idle", "walk": "Walk", "run": "Ru
 const SPECIAL_EVENTS := ["antler_charge", "pounce", "tusk_sweep", "shockwave"]
 ## LOD1 <-> LOD2 hysteresis around the switch distance (fraction of it).
 const LOD_HYSTERESIS := 0.12
+## Species taken out of the game (owner, 2026-11-29: Горный Драгор is gone): a guardian or battle a
+## server published before the change is drawn as the species that took its place; the world map and
+## the city skip a retired species (it has no creatureModels row), so it is never drawn as itself.
+const RETIRED := {"dragor": "kornelom"}
+
+static func shown_species(species: String) -> String:
+	return str(RETIRED.get(species, species))
 
 static var _enabled := -1
 static var _registry := {}
@@ -48,7 +57,7 @@ static func set_enabled(on: bool) -> void:
 
 static func registry() -> Dictionary:
 	if _registry.is_empty() and FileAccess.file_exists(REGISTRY):
-		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(REGISTRY))
+		var parsed: Variant = JSON.parse_string(Lang.localize_json(FileAccess.get_file_as_string(REGISTRY)))
 		if parsed is Dictionary:
 			_registry = parsed
 	return _registry
@@ -114,6 +123,130 @@ static func clip_name(species: String, state: String) -> StringName:
 static func is_special(kind: String) -> bool:
 	return kind in SPECIAL_EVENTS
 
+## Build 1035: the name of each species' special attack, floated in gold over the creature when it strikes
+## (English: data/i18n/en.json, godot/runtime-audit-1032/GLOSSARY-EN.md).
+const SKILL_NAMES := {"tenerys": "Кровавый прыжок", "kamneklyk": "Размах клыков", "velkor": "Рогатый таран",
+	"kornelom": "Гнев корней"}
+
+static func skill_name(species: String) -> String:
+	return Lang.t(str(SKILL_NAMES.get(shown_species(species), "")))
+
+## Build 1035: a species' plain strikes, shown in turn for its server creature_attack events so its blows do
+## not all look the same (the first is the clip the manifest gives the event); the special keeps its own clip.
+const STRIKE_VARIANTS := {"tenerys": ["attack_bite", "attack_claw"], "kamneklyk": ["attack_tusk", "attack_stomp"]}
+
+## The authored clip (short name) the `index`-th plain strike shows: the species' STRIKE_VARIANTS in turn
+## (landscape.battle_timeline counts the fight's plain strikes in server order, from a start chosen by the fight
+## id, so every device, poll, replay and reconnect shows the same clip). "attack_a" (the manifest's Attack) for
+## a species without variants.
+static func strike_clip(species: String, index: int) -> String:
+	var variants: Array = STRIKE_VARIANTS.get(species, [])
+	if variants.is_empty():
+		return "attack_a"
+	return str(variants[posmod(index, variants.size())])
+
+## Build 1035: when (ms from the clip's start) the clip's manifest event `event` happens (contact, takeoff, land,
+## roots_tear, shockwave, dust, ground_contact...), `fallback` when the clip has no such event. The fight effects
+## read their timing here, so a new clip moves them with it.
+static func event_ms(species: String, state: String, event: String, fallback := -1.0) -> float:
+	var row := clip_row(species, short_name(species, state))
+	for e in row.get("events", []):
+		if str(e.get("event", "")) == event:
+			return float(e.get("time", float(e.get("frame", 0)) / float(row.get("fps", 30.0)))) * 1000.0
+	return fallback
+
+## The clip's active window (ms from its start, Vector2(begin, end)): the blow itself, from the manifest.
+static func active_ms(species: String, state: String) -> Vector2:
+	var row := clip_row(species, short_name(species, state))
+	var active: Array = row.get("windows", {}).get("active", [])
+	var fps := float(row.get("fps", 30.0))
+	if active.size() < 2:
+		var contact := float(row.get("contact_s", 0.5)) * 1000.0
+		return Vector2(contact - 120.0, contact + 120.0)
+	return Vector2(float(active[0]), float(active[1])) / fps * 1000.0
+
+## Round 3 (the final fight clips throw heads, paws, tusks, antlers and the oak's fist far forward at the contact):
+## the bones each strike lands with; the frontmost of them at the clip's contact frame is where the blow lands.
+const STRIKE_BONES := {
+	"tenerys": {"attack_bite": ["Nose", "Jaw"], "attack_claw": ["Toe_Front_L", "Toe_Front_R"],
+		"attack_pounce": ["Nose", "Jaw", "Toe_Front_L", "Toe_Front_R"]},
+	"kamneklyk": {"attack_tusk": ["Tusk_L", "Tusk_R"], "attack_stomp": ["Toe_Front_L", "Toe_Front_R"],
+		"attack_charge": ["Tusk_L", "Tusk_R", "Nose"]},
+	"velkor": {"attack_antler_sweep": ["Antler_L", "Antler_R", "Nose"], "attack_charge": ["Antler_L", "Antler_R", "Nose"]},
+	"kornelom": {"attack_slam": ["Arm_L_03", "Arm_R_03"], "attack_roots": ["Arm_L_03", "Arm_R_03"]},
+}
+static var _contacts := {}
+
+## Round 3: where the striking part (the frontmost of STRIKE_BONES) is at the clip's contact frame, in the actor's
+## own unscaled space (+X ahead, origin on the ground): the authored clip itself, sampled once per species and clip
+## (no pose is read from the playing model, so every frame, replay and device agrees). Vector3.INF when unknown.
+static func contact_offset(actor: Node3D, state: String) -> Vector3:
+	var species := species_of(actor)
+	var short := short_name(species, state)
+	if _contacts.has(species) and _contacts[species].has(short):
+		return _contacts[species][short]
+	var result := Vector3.INF
+	if not actor.is_inside_tree():
+		return result  # asked again once it is placed
+	var players := actor.find_children("*", "AnimationPlayer", true, false)
+	var skeletons := actor.find_children("*", "Skeleton3D", true, false)
+	var row := clip_row(species, short)
+	var bones: Array = STRIKE_BONES.get(species, {}).get(short, [])
+	if not players.is_empty() and not skeletons.is_empty() and not row.is_empty() and not bones.is_empty():
+		var anim := (players[0] as AnimationPlayer).get_animation(StringName("%s__%s" % [species, short]))
+		var skeleton := skeletons[0] as Skeleton3D
+		if anim != null:
+			var t := float(row.get("contact_s", 0.0))
+			var tracks := {}
+			for i in anim.get_track_count():
+				var bone := skeleton.find_bone(String(anim.track_get_path(i).get_concatenated_subnames()))
+				if bone >= 0:
+					if not tracks.has(bone):
+						tracks[bone] = {}
+					tracks[bone][anim.track_get_type(i)] = i
+			var poses := {}
+			var to_actor := actor.global_transform.affine_inverse() * skeleton.global_transform
+			for name in bones:
+				var bone := skeleton.find_bone(String(name))
+				if bone < 0:
+					continue
+				var at := to_actor * _bone_pose(skeleton, anim, tracks, poses, bone, t).origin
+				if result == Vector3.INF or at.x > result.x:
+					result = at
+	if not _contacts.has(species):
+		_contacts[species] = {}
+	_contacts[species][short] = result
+	return result
+
+## A bone's pose in skeleton space at time `t` of `anim` (its tracks, or its rest where it has none).
+static func _bone_pose(skeleton: Skeleton3D, anim: Animation, tracks: Dictionary, poses: Dictionary, bone: int, t: float) -> Transform3D:
+	if poses.has(bone):
+		return poses[bone]
+	var rest := skeleton.get_bone_rest(bone)
+	var pos := rest.origin
+	var rot := rest.basis.get_rotation_quaternion()
+	var scl := rest.basis.get_scale()
+	var own: Dictionary = tracks.get(bone, {})
+	if own.has(Animation.TYPE_POSITION_3D):
+		pos = anim.position_track_interpolate(own[Animation.TYPE_POSITION_3D], t)
+	if own.has(Animation.TYPE_ROTATION_3D):
+		rot = anim.rotation_track_interpolate(own[Animation.TYPE_ROTATION_3D], t)
+	if own.has(Animation.TYPE_SCALE_3D):
+		scl = anim.scale_track_interpolate(own[Animation.TYPE_SCALE_3D], t)
+	var local := Transform3D(Basis(rot) * Basis.from_scale(scl), pos)
+	var parent := skeleton.get_bone_parent(bone)
+	var pose := _bone_pose(skeleton, anim, tracks, poses, parent, t) * local if parent >= 0 else local
+	poses[bone] = pose
+	return pose
+
+## True when the clip carries its body itself (a manifest forward curve: pounce, charge).
+static func moves(species: String, state: String) -> bool:
+	var curve: Array = clip_row(species, short_name(species, state)).get("motion", {}).get("forward_m", [])
+	for value in curve:
+		if absf(float(value)) > 0.05:
+			return true
+	return false
+
 ## Contact (ms from clip start) and follow-through (ms after contact) of the clip that
 ## shows `state` (attack_a, attack_b or a server event kind).
 static func attack_window(species: String, state: String) -> Vector2:
@@ -141,6 +274,21 @@ static func motion_at(species: String, state: String, t: float) -> Vector2:
 			out.y = v
 	return out
 
+## Length (s) of the species' authored 45° turn clip, 0 when it has none (or no yaw curve for it).
+static func turn_step_s(species: String) -> float:
+	var row := clip_row(species, "turn_left")
+	return float(row.get("length_s", 0.0)) if not (row.get("motion", {}).get("yaw", []) as Array).is_empty() else 0.0
+
+## Controller yaw (rad, left positive) of a turn clip at time t (s): the manifest's per-frame curve.
+static func turn_yaw(species: String, state: String, t: float) -> float:
+	var row := clip_row(species, short_name(species, state))
+	var curve: Array = row.get("motion", {}).get("yaw", [])
+	if curve.is_empty():
+		return 0.0
+	var f := clampf(t * float(row.get("fps", 30.0)), 0.0, float(curve.size() - 1))
+	var i := int(floor(f))
+	return lerpf(float(curve[i]), float(curve[mini(i + 1, curve.size() - 1)]), f - float(i))
+
 ## Native ground speed (m/s at scale 1) of a locomotion clip, for tempo matching.
 static func clip_speed(species: String, state: String) -> float:
 	return float(clip_row(species, short_name(species, state)).get("speed_mps", 0.0))
@@ -153,13 +301,18 @@ static func _mask(path: String) -> Texture2D:
 static func _material(species: String, level: int, source: Material, group: String, lod: int) -> Material:
 	if not (source is BaseMaterial3D):
 		return source
-	var key := "%s:%d:%s:%d" % [species, level, group, source.get_instance_id()]
+	var src := source as BaseMaterial3D
+	var orm: Texture2D = src.roughness_texture if src.roughness_texture != null else src.ao_texture
+	if src is ORMMaterial3D:
+		orm = (src as ORMMaterial3D).orm_texture
+	# Reinstantiating a GLB changes the source material ID, even with identical shader inputs.
+	var key := [species, level, group, lod, src.albedo_texture, src.normal_texture, orm,
+		src.emission_texture if src.emission_enabled else null, src.normal_scale if src.normal_enabled else 1.0]
 	if _materials.has(key):
 		return _materials[key]
-	var src := source as BaseMaterial3D
 	var e := entry(species)
 	var lv: Dictionary = e.get("levels", {}).get(str(level), {}).duplicate()
-	# "groups": per material group overrides of the level (e.g. Dragor's skin creases glow less than plate seams)
+	# "groups": per material group overrides of the level (e.g. one material group glowing less than another)
 	var over = lv.get("groups", {}).get(group, {}) if lv.get("groups") is Dictionary else {}
 	if over is Dictionary:
 		lv.merge(over, true)
@@ -167,9 +320,6 @@ static func _material(species: String, level: int, source: Material, group: Stri
 	m.shader = SHADER
 	m.set_shader_parameter("albedo_tex", src.albedo_texture)
 	m.set_shader_parameter("normal_tex", src.normal_texture)
-	var orm: Texture2D = src.roughness_texture if src.roughness_texture != null else src.ao_texture
-	if src is ORMMaterial3D:
-		orm = (src as ORMMaterial3D).orm_texture
 	m.set_shader_parameter("orm_tex", orm)
 	m.set_shader_parameter("emission_tex", src.emission_texture if src.emission_enabled else null)
 	m.set_shader_parameter("variant_tex", _mask(str(e.get("variant_masks", {}).get(group, {}).get(str(lod), ""))))
@@ -190,7 +340,7 @@ static func install(actor: Node3D, species: String, level: int, actor_scale: flo
 		return
 	var e := entry(species)
 	level = clampi(level, 1, 3)
-	var lod_m := float(e.get("lod_switch_m", 50.0)) * actor_scale
+	var lod_m := float(e.get("lod_switch_m", 50.0)) * actor_scale * PcGraphics.creature_lod_scale
 	var meshes: Array = []
 	var parts: Array = []
 	for part: MeshInstance3D in actor.find_children("*", "MeshInstance3D", true, false):
@@ -264,6 +414,34 @@ static func owns(actor: Node3D) -> bool:
 
 static func species_of(actor: Node3D) -> String:
 	return str(actor.get_meta(META, {}).get("species", "")) if owns(actor) else ""
+
+## Build 1035: the colour a creature flushes with in its special attack, a = how strongly: the beasts blood-red,
+## the forest's guardians (Velkor, Kornelom) in their own glow colour, a little softer (their runes and veins
+## blaze as well).
+## (Kamneklyk's pale plates take colour far more than Tenerys' dark fur: a softer flush keeps them stone.)
+const RAGE := {"tenerys": Color(1.0, 0.141, 0.094, 1.0), "kamneklyk": Color(0.95, 0.14, 0.07, 0.62)}
+
+static func rage_colour(species: String) -> Color:
+	var shown := shown_species(species)
+	if RAGE.has(shown):
+		return RAGE[shown]
+	return Color(Color(str(entry(shown).get("emission_color", "#ff3020"))), 0.55)
+
+## Build 1035: the rage flush of the special attack (instance uniform, materials stay shared): rgb its colour,
+## a its strength 0..1; set only when it changes.
+static func set_rage(actor: Node3D, value: Color) -> void:
+	if not owns(actor):
+		return
+	var info: Dictionary = actor.get_meta(META)
+	var shown: Color = info.get("rage", Color(0, 0, 0, 0))
+	if value.a <= 0.001 and shown.a <= 0.001:
+		return
+	if shown.is_equal_approx(value):
+		return
+	info.rage = value
+	for part in info.get("meshes", []):
+		if is_instance_valid(part):
+			(part as GeometryInstance3D).set_instance_shader_parameter(&"rage", value if value.a > 0.001 else Color(0, 0, 0, 0))
 
 ## Emission of runes/veins/seams: 1 alive, 0 dead (instance uniform, materials stay shared).
 static func set_life(actor: Node3D, value: float) -> void:

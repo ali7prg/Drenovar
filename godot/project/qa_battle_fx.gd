@@ -62,15 +62,23 @@ func run() -> void:
 	check(shown(stage, "bar").size() == 1 and shown(stage, "plate").size() == 1, "Health plate not shown")
 	var expected_hp := max_hp
 	var recent_hits := 0
+	# Build 1035 (round 2): the troop's blows landing within 350 ms of the first of a group show as one number
+	# (landscape.VOLLEY_MS), so the numbers on screen are the volleys of the last 900 ms.
+	var volley_at := -INF
+	var volleys: Array = []
 	for e in events:
 		if e[1] == "soldier_attack" and float(e[0]) <= elapsed:
 			expected_hp = float(e[4])
-			if elapsed - float(e[0]) <= 900.0:
-				recent_hits += 1
+			if float(e[0]) - volley_at >= 350.0:
+				volley_at = float(e[0])
+				volleys.append(volley_at)
+	for volley in volleys:
+		if elapsed - float(volley) <= 900.0:
+			recent_hits += 1
 	var bar: MeshInstance3D = shown(stage, "bar")[0]
 	var ratio: float = bar.material_override.get_shader_parameter("ratio")
 	check(absf(ratio - expected_hp / max_hp) < 0.001, "Health ratio %.3f, expected %.3f" % [ratio, expected_hp / max_hp])
-	check(shown(stage, "number").size() == mini(recent_hits, stage.battle_fx.POOL.number), "Numbers %d for %d recent hits" % [shown(stage, "number").size(), recent_hits])
+	check(shown(stage, "number").size() == mini(recent_hits, stage.battle_fx.POOL.number), "Numbers %d for %d recent volleys" % [shown(stage, "number").size(), recent_hits])
 	for kind in stage.battle_fx.POOL:
 		check(stage.battle_fx.pools[kind].size() == stage.battle_fx.POOL[kind], "Pool grew: " + kind)
 	check(worst < 6.0, "Steady battle frame update took %.1f ms" % worst)

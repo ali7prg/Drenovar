@@ -21,12 +21,53 @@ func run() -> void:
 		await process_frame
 	if game.endpoint != "https://drenovar-game.ali069587.workers.dev": failures.append("unexpected game server")
 	if game.api.requests_total != 0: failures.append("fresh install must wait for account confirmation")
-	if not game.modal.visible or game.modal_title.text != "Аккаунт": failures.append("account entry missing")
+	# Build 1032: a fresh install opens in English (the default; «Language · Язык» in the menu switches it),
+	# with the English table and the story layer's Russian table packed.
+	var Lang = load("res://src/i18n/loc.gd")
+	if Lang.language != "en": failures.append("a fresh install must start in English")
+	if Lang.table.size() < 2000 or Lang.ru_table.is_empty() or Lang.patterns.is_empty(): failures.append("language tables missing from the pack")
+	var accounts = game.get("account_flow")
+	if accounts != null:
+		# Build 1033 (PC packs): a fresh install plays the intro first (its loading, then the story) with
+		# «Skip intro» and «Played before? Sign in»; the save window follows it. No device key exists and
+		# nothing reaches the server before a choice.
+		var first_deadline := Time.get_ticks_msec() + 60000
+		while not game.launch_done and Time.get_ticks_msec() < first_deadline:
+			await process_frame
+		await process_frame
+		if not accounts.first_launch: failures.append("a fresh PC install must start as a first launch")
+		if not str(game.session).is_empty(): failures.append("a device key exists before the account choice")
+		if root.find_child("FirstLaunchIntro", true, false) == null and game.story_flow.intro == null: failures.append("the intro must open a fresh PC install")
+		if game.api.requests_total != 0: failures.append("the first launch must send nothing before the choice")
+		if root.find_child("AlreadyPlayed", true, false) == null: failures.append("«Played before? Sign in» must be on the first screen")
+		if root.find_child("SignInGoogle", true, false) != null or root.find_child("LinkGoogle", true, false) != null: failures.append("no Google sign-in in the PC build")
+	elif not game.modal.visible or game.modal_title.text != Lang.t("Аккаунт"): failures.append("account entry missing")
 	if not is_instance_valid(game.stage.combat_view): failures.append("combat presentation missing from main game")
 	# Build 1021: data read at run time by the march lanes and the town plan.
 	for data_file in ["res://assets/environment/scenery-footprints.json", "res://assets/city/town_lots.json"]:
 		if not FileAccess.file_exists(data_file): failures.append("missing " + data_file)
 	if load("res://src/march_lanes.gd").footprint_table().size() < 70: failures.append("scenery footprints not loaded")
+	# Check the imported files through the release remaps, not the source tree.
+	for name in ["evergreen", "oak", "leafy"]:
+		var tree := load("res://assets/trees/owner/owner_%s.glb" % name) as PackedScene
+		if tree == null:
+			failures.append("missing owner tree " + name)
+			continue
+		var instance := tree.instantiate()
+		if instance.find_children("*", "MeshInstance3D", true, false).is_empty():
+			failures.append("empty owner tree " + name)
+		instance.free()
+	for species in ["tenerys", "kamneklyk", "velkor", "kornelom"]:
+		for asset in ["beast", "head", "scene"]:
+			if not load("res://assets/ui/creatures/%s_%s.webp" % [species, asset]) is Texture2D:
+				failures.append("missing creature art %s/%s" % [species, asset])
+		for cue in ["attack", "roar", "death"]:
+			var audio := load("res://assets/audio/sfx/creature/%s/%s_0.ogg" % [species, cue]) as AudioStream
+			if audio == null or audio.get_length() <= 0.0:
+				failures.append("missing voice %s/%s" % [species, cue])
+	for shader in ["fog/world_edge", "trees/owner_tree", "trees/owner_tree_card", "river/river_water", "fx_impact"]:
+		if not load("res://src/%s.gdshader" % shader) is Shader:
+			failures.append("missing shader " + shader)
 	var models := 0
 	var architecture := 0
 	for id in game.data.unitModels:
@@ -48,13 +89,55 @@ func run() -> void:
 			else: architecture += 1
 			model.free()
 	await game.show_scene("world")
+	if not game.stage.has_node("WorldEdgeClouds"): failures.append("world edge not instantiated")
 	if game.map_name != "world" or not is_instance_valid(game.stage.combat_view): failures.append("world combat presentation missing")
 	await game.show_scene("city")
 	# Build 1022: five-unit roster (ENG-01, 02, 03, 04, 06) x preview+field, plus the siege ram field model.
 	if models != 11 or architecture != 162: failures.append("model coverage changed")
 	for kept in ["ENG-01", "ENG-02", "ENG-03", "ENG-04", "ENG-06"]:
 		if not game.data.unitModels.has(kept): failures.append("missing unit model " + kept)
-	print(JSON.stringify({"entry":entry,"build":ProjectSettings.get_setting("application/config/build_number"),"models_loaded":models,"architecture":architecture,"failures":failures,"scope":"Linux exported game pack; no physical iPhone acceptance"}))
+	# Only the desktop account flow starts on a local town with an
+	# adventure. Fresh mobile installs wait at the login panel.
+	if accounts != null:
+		await verify_forest(game, failures)
+		print("Packed forest state=", game.stage.forest_attach_state, " requests=", game.api.requests_total)
+	if game.api.requests_total != 0: failures.append("first launch sent a request before account choice")
 	game.queue_free()
-	await process_frame
+	for i in 35:
+		await process_frame
+	# The autoload outlives the game. Stop it before shutting down
+	# the dummy mixer so that it releases the active Ogg streams.
+	var sound := root.get_node_or_null("Sound")
+	if sound != null:
+		sound.queue_free()
+	await create_timer(0.25).timeout
+	if is_instance_valid(game): failures.append("game scene was not freed")
+	print(JSON.stringify({"entry":entry,"build":ProjectSettings.get_setting("application/config/build_number"),"models_loaded":models,"architecture":architecture,"failures":failures,"scope":"Linux host, exported pack, no device acceptance"}))
 	quit(0 if failures.is_empty() else 1)
+
+
+func verify_forest(game, failures: Array[String]) -> void:
+	# The forest scripts compile off-thread. At a fresh account prompt we
+	# can reach this point before even the HUD has finished compiling.
+	# Exercise the packed fonts and controls before tearing the game down.
+	var forest_deadline := Time.get_ticks_msec() + 90000
+	while not is_instance_valid(game.forest_game) and Time.get_ticks_msec() < forest_deadline:
+		await process_frame
+	if not is_instance_valid(game.forest_game):
+		failures.append("forest startup timed out")
+	else:
+		var hud: Node = game.forest_game.hud
+		if not is_instance_valid(hud) or not hud.is_inside_tree() or not hud.has_method("build_toasts") \
+				or not hud.find_child("LockedCta", true, false) is Button \
+				or not hud.find_child("TargetArrow", true, false) is Control:
+			failures.append("forest HUD absent from exported game")
+		if not await game.forest_game.ensure_world(120000) or game.stage.forest_attach_state != "attached":
+			failures.append("packed forest world failed to attach")
+		else:
+			var fog = game.stage.forest_world.fog
+			var limit := Time.get_ticks_msec() + 45000
+			while fog.target_pending() and Time.get_ticks_msec() < limit:
+				await process_frame
+			if fog.target_pending():
+				failures.append("forest fog did not finish")
+	await create_timer(0.75).timeout

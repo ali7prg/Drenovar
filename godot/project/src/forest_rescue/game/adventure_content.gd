@@ -4,8 +4,10 @@ extends RefCounted
 ## forest_rescue/delivery/data (see SOURCE_SHA256SUMS.txt). Every user-facing string
 ## comes from ui.ru.json / unlock-intro.json / dialogue.ru.json / campaign.json;
 ## client.ru.json only adds HUD chrome captions that the delivery files do not contain.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const DATA_DIR := "res://data/forest_rescue/game/"
+const CreatureVisuals = preload("res://src/creature_visuals.gd")
 const RESOURCES := ["food", "wood", "stone", "iron", "coins"]
 const TASKS := ["discover", "recover_artifact", "defeat_guardian", "unlock_cage", "escort_home"]
 
@@ -27,7 +29,8 @@ var missing: Array[String] = []
 static func read_json(path: String) -> Variant:
 	if not FileAccess.file_exists(path):
 		return null
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	# 1032: the authored Russian texts in the chosen language (Loc's table).
+	var parsed: Variant = JSON.parse_string(Lang.localize_json(FileAccess.get_file_as_string(path)))
 	return parsed
 
 func load_all() -> bool:
@@ -101,8 +104,9 @@ func symbol_label(symbol: String) -> String:
 	return text("symbol." + symbol) if has_text("symbol." + symbol) else symbol
 
 func species_name(species: String) -> String:
+	species = CreatureVisuals.shown_species(species)
 	if species == "ancient_maw":
-		return String(campaign.get("boss", {}).get("displayName", "Пращур"))
+		return String(campaign.get("boss", {}).get("displayName", Lang.t("Пращур")))
 	return text("species." + species) if has_text("species." + species) else species
 
 func captive(id: String) -> Dictionary:
@@ -136,4 +140,4 @@ static func format_amount(value: int) -> String:
 		groups.insert(0, digits.right(3))
 		digits = digits.left(digits.length() - 3)
 	groups.insert(0, digits)
-	return ("-" if value < 0 else "") + " ".join(groups)
+	return ("-" if value < 0 else "") + ("," if Lang.english() else " ").join(groups)

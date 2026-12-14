@@ -8,6 +8,7 @@ extends Control
 ## Premium UI stage 4b (ui_premium/STAGE4B.md): the row is a linen task card, a carved oak
 ## reward strip, two bronze medallions («Маршрут», «Отряд») like the city's HUD actions and a
 ## gilded «Продолжить» plate; toasts, banner and cards use the same kit as the city.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 const Style = preload("res://src/forest_rescue/game/hud_style.gd")
@@ -34,6 +35,8 @@ var continue_button: Button
 var continue_caption: Label
 var hint: PanelContainer
 var hint_label: Label
+var hint_icon: Control
+var hint_emblem := "kit_emb_info"
 var toasts: VBoxContainer
 var banner: Control
 var banner_title: Label
@@ -381,15 +384,41 @@ func build_hint() -> void:
 	hint.add_theme_stylebox_override("panel", Style.hint_pill())
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hint)
-	hint_label = Style.label("", 17, Style.IVORY, false, 0)
+	# Build 1026: a bronze medallion with the eye of «осмотреть» at the left, the advice beside it in
+	# two lines at most (the long tactics of a guardian wrapped, not a screen-wide strip).
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 10)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint.add_child(line)
+	hint_icon = Control.new()
+	hint_icon.name = "HintIcon"
+	hint_icon.custom_minimum_size = Vector2(30, 30)
+	hint_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hint_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_icon.draw.connect(func():
+		var d := 30.0
+		var centre := hint_icon.size * 0.5
+		hint_icon.draw_texture_rect(UiKit.tex("kit_rail"), Rect2(centre - Vector2(d, d) * 0.5, Vector2(d, d)), false)
+		var side := d * 0.6
+		hint_icon.draw_texture_rect(UiKit.tex(hint_emblem), Rect2(centre - Vector2(side, side) * 0.5, Vector2(side, side)), false))
+	line.add_child(hint_icon)
+	hint_label = Style.label("", 16, Style.IVORY, false, 0)
 	hint_label.name = "HintLabel"
 	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint_label.max_lines_visible = 2
-	hint.add_child(hint_label)
+	hint_label.add_theme_constant_override("line_spacing", -1)
+	hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	line.add_child(hint_label)
 	hint.hide()
 
 func set_hint(value: String) -> void:
 	hint_label.text = value
+	# a guardian's tactics read as a warning (crossed swords), every other step as advice
+	var emblem := "kit_emb_sword" if game.client.battle().size() > 0 and String(game.client.battle().get("outcome", "pending")) == "pending" else "kit_emb_info"
+	if emblem != hint_emblem:
+		hint_emblem = emblem
+		hint_icon.queue_redraw()
 	hint.visible = not value.is_empty() and bar.visible
 	layout_hint()
 
@@ -578,7 +607,7 @@ func show_locked(reason: String) -> void:
 	else:
 		locked_body.text = text("forest.locked.body")
 		# Build 1025 (story chapters): the entrance names its condition, «Town Hall III».
-		locked_progress.text = "Условие: «Town Hall III» · " + text("forest.locked.progress", {"level":clampi(game.client.hall_level() if game.client.known else game.main.hall_level(), 1, 3)})
+		locked_progress.text = Lang.t("Условие: «Town Hall III» · ") + text("forest.locked.progress", {"level":clampi(game.client.hall_level() if game.client.known else game.main.hall_level(), 1, 3)})
 		locked_progress.show()
 		locked_cta.show()
 	locked_card.show()
@@ -678,6 +707,20 @@ func set_arrow(target: Vector3, caption: String) -> void:
 	arrow_label = caption
 	arrow.queue_redraw()
 
+## Screen rectangles of the HUD the world's name plates and the guide arrow's caption keep off:
+## the game's medallions, the task row and its hint, the battle header (grown by 4 px).
+var hud_rects: Array[Rect2] = []
+
+func collect_hud_rects() -> void:
+	hud_rects.clear()
+	var parts: Array = []
+	for key in game.main.nav_buttons:
+		parts.append(game.main.nav_buttons[key])
+	parts.append_array([bar, hint, battle_header])
+	for part: Variant in parts:
+		if part is Control and is_instance_valid(part) and (part as Control).is_visible_in_tree():
+			hud_rects.append((part as Control).get_global_rect().grow(4.0))
+
 func draw_tags(camera: Camera3D) -> void:
 	# Name plates over revealed places (site, Iskra, landmarks, boss) — readable from the top camera.
 	var font: Font = Style.TITLE_FONT
@@ -708,6 +751,8 @@ func draw_tags(camera: Camera3D) -> void:
 			var step := 27.0 * float(attempt / 2 + 1)
 			box.position.y = origin_y + (step if attempt % 2 == 0 else -step)
 		var blocked: bool = box.position.y > view.y - 118.0 or (game.mech.is_open() and box.position.x < 490.0)
+		for rect in hud_rects:
+			blocked = blocked or rect.intersects(box)
 		if blocked:
 			continue
 		placed.append(box)
@@ -724,6 +769,7 @@ func draw_arrow() -> void:
 	if not is_instance_valid(stage) or not game.client.unlocked() or not game.city_active():
 		return
 	var camera: Camera3D = stage.camera
+	collect_hud_rects()
 	if game.actors != null and not game.intro.presenting():
 		draw_tags(camera)
 	if arrow_target == Vector3.INF or not bar.visible:
@@ -732,7 +778,14 @@ func draw_arrow() -> void:
 		return
 	var at := camera.unproject_position(arrow_target)
 	var view := get_viewport_rect().size
-	var margin := Rect2(Vector2(70, 110), view - Vector2(140, 230))
+	# The tip stays above the bottom HUD (the medallions, the task row and its hint), with room for
+	# its caption, which is drawn 48 px back from the tip (QA 1032-pc3: «Пункт приёма у поселения»
+	# ran across «Строить», «Армия» and «Отчёты» while the people were led home).
+	var floor_y := view.y - 120.0
+	for rect in hud_rects:
+		if rect.position.y > view.y * 0.5:
+			floor_y = minf(floor_y, rect.position.y - 34.0)
+	var margin := Rect2(Vector2(70, 110), Vector2(view.x - 140.0, maxf(80.0, floor_y - 110.0)))
 	if margin.has_point(at):
 		return
 	var center := view * 0.5
@@ -828,8 +881,8 @@ func layout_hint() -> void:
 	if hint == null:
 		return
 	hint.reset_size()
-	var width := minf(640.0, bar.size.x)
-	hint_label.custom_minimum_size.x = width - 28.0
+	var width := minf(780.0, bar.size.x)
+	hint_label.custom_minimum_size.x = width - 30.0 - 40.0
 	hint.reset_size()
 	hint.position = Vector2(bar.position.x, bar.position.y - hint.get_combined_minimum_size().y - 8.0)
 

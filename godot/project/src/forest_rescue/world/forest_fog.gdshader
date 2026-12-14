@@ -1,46 +1,76 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, depth_test_default, cull_back, shadows_disabled, fog_disabled;
 
-// «Лес потерянных» exploration fog (lf_vfx_fog), v3 "luminous cumulus": ONE shell, no depth reads
-// (the Mobile renderer gives transparent passes no depth texture), overdraw 1, no particles.
+// «Лес потерянных» exploration fog, v6 "Viking Rise cloud deck" (build 1035): ONE terrain-following shell,
+// no depth reads (the Mobile renderer gives transparent passes no depth texture), overdraw 1, no particles,
+// all animation from uniforms (TIME × drift / churn speeds; reveal progress).
 //
-// Model. Inside unknown cells the fog is a height-limited volume that fills the forest up to a
-// billowing cloud top (art/07, art/18, art/01 map edge). The shell IS that cloud top (vertex-
-// displaced by the shared billow field), so it occludes correctly against trees by depth.
-//  * Colour: the cloud-top surface is lit like cumulus — a normal from the cloud-top height field
-//    (state top × billow) plus a world-space 3D-noise bump (vertically squashed puffs, slowly
-//    evolving) gives sunlit tops toward the sun, soft blue-grey shaded undersides, and darker
-//    valleys between billows (ambient occlusion from the billow height).
-//  * Density: the fragment marches the city camera's (fixed, orthographic) view ray from the
-//    cloud top down to the ground (heightmap); density detail is 3D noise in world space, so
-//    steep faces get puffs, never vertical streaks of a projected 2D texture.
-//  * Edge: signed distance to the explored edge + bounded noise lobes (≤ 1 m) that only push the
-//    soft 2.5 m blend band OUT into the fog cells (fogness = 0 on every revealed cell: no wisp
-//    sheet or haze bank over revealed ground); past the band the fog is opaque (density 0.9/m,
-//    the top rises to canopy height within ~10 m, capped on the camera-near side).
-//  * Known ground away from the squad / mare (outside the sight circles, never the town) is only
-//    darkened by dim_strength (ForestWorld.DIM_EXPLORED ≈ 9 %), a plain multiply — no haze colour.
-//  * Reveal (~2 s): previous→target blend per pixel with a noise delay; revealing fog thins out
-//    and brightens (luminous wisps dissolving), the top sinks.
-// Colours are sRGB inputs chosen through the inverse of the city FILMIC tonemap so that on
-// screen: valleys L*≈34, body L*≈47, lit tops L*≈60, C*≈10, h≈244° (art/07 / art/18 measures).
+// Look (the owner's Viking Rise reference): a deck of a few big soft cloud masses (~30–80 m) lying over the
+// unexplored forest — gradual sunlit cream-white and shaded blue-grey sides, broad soft troughs between them,
+// puffs on their sunlit tops, faint detail only close up, no outline; at the explored edge it thins into
+// translucent wisps (ground and trees show through, veiled like the ground, puffs spill a few metres over the
+// edge, the bank spills softly over a cliff) and casts faint cloud shadows on the ground there; deep inside it
+// is opaque; the deck drifts slowly, the puffs breathe.
+//
+// Model.
+//  * Coverage (2D, the gameplay edge): cover = 1 − exp(−(x / edge_scale)^1.6),
+//    x = edge_out − sdf + wisp·wisp_reach, sdf = signed distance to the explored edge (+ explored; state
+//    R/G, reveal blend with a noise delay), wisp ∈ [0, 1] = wind-blown noise that only pushes fog OUT over
+//    explored ground (≤ wisp_reach) (ForestFog.coverage_range mirrors it on the CPU).
+//  * Deck (geometry): the shell's height above the fog floor grows with the coverage there
+//    (ForestFog.deck_height: a 2.2 m layer of mist at the edge → 13.5 m where the cloud is thick), so every
+//    tree standing in cloud past ~0.6 coverage is under the deck and veiled by it exactly like the ground.
+//    Baked per cell by the CPU (state B/A, ForestFog.fog_tops): capped in front of explored ground and
+//    never falling away from the camera faster than the view, so the shell never folds over itself (one
+//    fragment per pixel). The receivers (forest_fog_receiver.gdshaderinc) rebuild this very surface (the
+//    same 4 m triangles) for their trees.
+//  * Alpha: the coverage of the ground point the pixel's view ray lands on (translucent edge, opaque deep
+//    fog): the fog lies over the land like Viking Rise's and follows the server's cells exactly; anything
+//    under the deck on that ray (a tree, a rock) is veiled exactly like the ground around it on screen. No
+//    march, so nothing depends on the shell's facets: no seams, no outlines. The landing is a bracketed
+//    search (stable on slopes steeper than the view). On a cliff or a gorge wall, and wherever the landing on
+//    the ground and on the ground blurred over ~8 m (heightmap B) part, the coverage is the blurred
+//    landing's: the bank spills softly over the edge instead of hanging down the wall as a sheet, and does
+//    not jump at a silhouette.
+//  * Light, one scale hierarchy (Viking Rise's): a height field of cloud masses (noise R+G, ~30–80 m, mip
+//    2.5) carrying most of the light and shade, ~16 m Worley puffs clumped on the masses' tops (soft on their
+//    shaded side, breathing with a slow 3D noise) and ~8 m detail that fades out as the camera zooms out
+//    (from the ortho size: z ≤ ~40 m textured, z ≥ ~88 m the masses alone). Its normal lights sun-facing
+//    sides warm-white and far sides cool; broad soft blue-grey troughs between the masses, a soft shadow
+//    beyond a mass toward the sun's far side, sunlit puff crowns. Mapped on q, where the pixel's view ray
+//    crosses y = 0 (the wisps too): world-fixed for the fixed camera, the same for every point of one ray
+//    (continuous across silhouettes, the same for a tree as for the ground behind it), never smeared on
+//    steep faces. Thin parts glow silver.
+//  * Cloud shadows: the ground near the edge (under thin fog and beside it) is darkened by the coverage a
+//    few metres toward the sun (same wisps, so the shadows drift with the cloud).
+//  * Reveal (~2 s): previous → target signed distance with a per-pixel delay (smooth value noise in full
+//    precision: an 8-bit texture's steps showed as a crosshatch in the thin fog); the hole opens from its
+//    middle behind a soft front with billowy lobes, the cloud rolls back into a brighter rim, its texture is
+//    pushed outward and churns faster (not its wisps: pushed, they stretched into rings). The deck stays up
+//    until the cloud has parted (deck_reveal), so a tree fades up with the coverage over it and never stands
+//    out of unparted cloud; the coverage never drops below its final value (no mist coming back); no cloud
+//    shadow on the opening until the reveal ends (never darker than final).
+//  * Known ground away from the squad / mare (outside the sight circles, never the town) is only darkened by
+//    dim_strength (ForestWorld.DIM_EXPLORED ≈ 9 %), a plain multiply — unchanged.
+// Colours are sRGB inputs chosen through the inverse of the city FILMIC tonemap (+ contrast 1.1, saturation
+// 0.9) so that on screen: lit puff tops ≈ #f0ece0, body ≈ #ced0d4, shaded flanks ≈ #a2aaba, hollows ≈ #7c879e,
+// thin silver ≈ #eeebe4 (warm white with cool shadows: the reference's palette moved to summer).
 //
 // State texture (70×70, 4 m cells over [-140,140)², atlas ±112 + an always-fogged ring):
 //   R/G = target/previous signed distance (0.5 + d/64, + inside explored ground),
-//   B/A = target/previous fog-top height (/height_range), capped on the camera-near side.
-// Heightmap: fog floor (6 m-neighbourhood max of the ground) on a 2 m grid over [-140,140].
+//   B/A = target/previous deck limit (/height_range; ForestFog.fog_tops; also read by the CPU tree cull).
+// Heightmap (2 m grid over [-140,140]): R fog floor (6 m-neighbourhood max of the ground), G the ground,
+// B the ground blurred over ~8 m.
+// Shared with forest_fog_receiver.gdshaderinc (fog_*): edge_cover_k, wisp_at, local_reveal, deck_reveal,
+// deck_at — keep in step; ForestFog.edge_cover (GDScript) mirrors edge_cover for the CPU (QA, coverage_range).
 
 uniform sampler2D state_tex : filter_linear, repeat_disable;
 uniform sampler2D height_tex : filter_linear, repeat_disable;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler3D noise3d : filter_linear, repeat_enable;
-// Painted mist (tools/build_fog_texture.py: quilted from art/07 + art/18 fog, pre-inverted through
-// the FILMIC tonemap) and cauliflower domes (inverted Worley F1, two octaves; ForestFog.make_dome).
-uniform sampler2D paint_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D dome_tex : filter_linear_mipmap, repeat_enable;
-uniform float paint_tile_a = 62.0;       // m per tile, layer A
-uniform float paint_tile_b = 41.0;       // m per tile, layer B (rotated, other drift)
-uniform float dome_tile = 84.0;          // m per dome tile (~13 m domes) + small domes at /2.3
+uniform float puff_tile = 96.0;          // m per Worley tile of the mid puffs (~16 m); fine detail at /2.1 (~8 m)
+uniform float mass_tile = 420.0;         // m per noise tile of the cloud masses (~30–80 m)
 uniform vec4 domain = vec4(-140.0, -140.0, 280.0, 280.0);
 uniform float height_range = 30.0;
 uniform float height_lo = -4.0;
@@ -48,24 +78,37 @@ uniform float height_span = 40.0;
 uniform float sdf_range = 64.0;
 uniform float reveal_t = 1.0;
 uniform float reveal_curl = 0.0;
-uniform float drift_speed = 0.45;        // m/s of the main billows (wind is unit length)
-uniform vec2 wind = vec2(0.83, 0.56);
-uniform float density = 0.90;            // extinction per metre inside the fog (opaque past the 2.5 m band)
-uniform float fog_top_abs = 17.0;
+uniform float drift_speed = 0.6;         // m/s of the deck (wind is unit length); 0 = reduced motion
+uniform float churn_speed = 0.02;        // puff breathing (3D-noise depths / s); 0 = reduced motion
+uniform vec2 wind = vec2(0.896, -0.443);   // toward screen-right, a little down (the city camera looks along −X−Z)
+uniform float edge_out = 3.0;            // coverage ramp: 0 at sdf ≥ edge_out, then 1 − exp(−(x / edge_scale)^1.6)
+uniform float edge_scale = 8.0;          //   with x = metres past edge_out into the fog (0.9 at ~13.5 m)
+uniform float wisp_reach = 2.5;          // wisps push the fog ≤ this far out over explored ground
 uniform float dim_strength = 0.0;        // explored but not in current sight
 uniform vec4 sights[8];
 uniform int sight_count = 0;
-uniform vec3 light_dir = vec3(0.45, 0.74, 0.5);
+uniform vec3 light_dir = vec3(-0.355, 0.743, 0.567);   // toward the sun (ForestWorld: −stage.shadow_direction)
 uniform vec3 view_dir = vec3(-0.5414, -0.5991, -0.5414);   // city camera: normalize(-(75, 83, 75))
-// sRGB inputs (see header): on screen ≈ #3a4d58 / #5a6d79 / #81939f / #98a5ac.
-uniform vec3 valley_color : source_color = vec3(0.180, 0.231, 0.262);
-uniform vec3 body_color : source_color = vec3(0.268, 0.322, 0.357);
-uniform vec3 lit_color : source_color = vec3(0.395, 0.452, 0.489);
-uniform vec3 sun_color : source_color = vec3(0.485, 0.515, 0.530);
-uniform vec3 haze_color : source_color = vec3(0.370, 0.418, 0.449);
+uniform int quality = 1;                 // 1 full, 0 light (a PC on «light»): no breathing tap, one puff scale
+uniform int debug_view = 0;              // QA: the fog's opacity as blue < 0.1, red < 0.5, yellow < 0.9, green (qa_fog_1035)
+// sRGB inputs (see header)
+uniform vec3 lit_color : source_color = vec3(0.814, 0.789, 0.721);
+uniform vec3 body_color : source_color = vec3(0.645, 0.655, 0.673);
+uniform vec3 shade_color : source_color = vec3(0.487, 0.515, 0.576);
+uniform vec3 hollow_color : source_color = vec3(0.376, 0.409, 0.485);
+uniform vec3 silver_color : source_color = vec3(0.801, 0.783, 0.743);
+uniform vec3 shadow_color : source_color = vec3(0.070, 0.090, 0.130);
+uniform float shadow_strength = 0.24;
 uniform vec3 veil_color : source_color = vec3(0.012, 0.016, 0.02);   // explored dim: plain darkening
-uniform float time_offset = 0.0;
-const int STEPS = 8;
+
+const float LOBES = 1.0;                 // a reveal's wisp lobes grow by this × reveal_curl
+const float FRONT = 0.2;                 // … behind a front sharpened by this × opening
+// Relief of the deck's top (metres; only its slopes are lit): one scale hierarchy, Viking Rise's — the
+// masses carry most of the light and shade, the puffs sit clumped on their tops, the fine detail is faint
+// and fades out as the camera zooms out.
+const float MASS_H = 9.0;                // ~30–80 m cloud masses, broad soft troughs between them
+const float PUFF_H = 2.4;                // ~16 m puffs (on a mass's top; ×0.12 in a trough, ×0.5 close up)
+const float FINE_H = 1.2;                // ~8 m detail (zoom ≤ ~40 m; gone past ~88 m)
 
 varying vec3 world;
 
@@ -77,207 +120,338 @@ float ground(vec2 p) {
 	return height_lo + texture(height_tex, state_uv(p)).r * height_span;
 }
 
-vec4 cubic_weights(float v) {
-	vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v;
-	vec4 s = n * n * n;
-	float x = s.x;
-	float y = s.y - 4.0 * s.x;
-	float z = s.z - 4.0 * s.y + 6.0 * s.x;
-	float w = 6.0 - x - y - z;
-	return vec4(x, y, z, w) * (1.0 / 6.0);
+// The ground itself (the floor above is a 6 m-neighbourhood max): where a pixel's view ray lands.
+float ground_true(vec2 p) {
+	return height_lo + texture(height_tex, state_uv(p)).g * height_span;
 }
 
-// Cubic B-spline filtered state (4 bilinear taps): rounded domes instead of planar facets.
-vec4 state_smooth(vec2 p) {
-	vec2 size = vec2(textureSize(state_tex, 0));
-	vec2 px = state_uv(p) * size - 0.5;
-	vec2 f = fract(px);
-	px -= f;
-	vec4 xc = cubic_weights(f.x);
-	vec4 yc = cubic_weights(f.y);
-	vec4 c = px.xxyy + vec2(-0.5, 1.5).xyxy;
-	vec4 sw = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
-	vec4 offset = (c + vec4(xc.yw, yc.yw) / sw) / size.xxyy;
-	vec4 s0 = texture(state_tex, offset.xz);
-	vec4 s1 = texture(state_tex, offset.yz);
-	vec4 s2 = texture(state_tex, offset.xw);
-	vec4 s3 = texture(state_tex, offset.yw);
-	float sx = sw.x / (sw.x + sw.y);
-	float sy = sw.z / (sw.z + sw.w);
-	return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
+// The ground blurred over ~8 m: where the ray lands instead on a cliff or a gorge wall.
+float ground_blur(vec2 p) {
+	return height_lo + texture(height_tex, state_uv(p)).b * height_span;
 }
 
-vec2 drift_of(float time) {
-	return wind * (time * drift_speed + time_offset);
+// How much of a cliff or a gorge wall p is (the ground far from its blur), 0..1.
+float steep_at(vec2 p) {
+	vec2 gb = texture(height_tex, state_uv(p)).gb;
+	return smoothstep(1.2, 3.5, abs(gb.x - gb.y) * height_span);
 }
 
-// Billow field 0..1 (large banks + mid lumps): defines the cloud-top height. Shared with
-// forest_fog_receiver.gdshaderinc (fog_billow) — keep both identical.
-float billow(vec2 p, vec2 drift) {
-	float big = texture(noise_tex, (p + drift) / 92.0).r;
-	float mid = texture(noise_tex, (p - drift * 1.6) / 33.0 + vec2(0.37, 0.11)).g;
-	return big * 0.66 + mid * 0.34;
+// ---- shared fields (forest_fog_receiver.gdshaderinc mirrors these) ---------------------------------------
+
+// Coverage of the edge ramp (0 clear … 1 opaque) for a signed distance and a wisp value in [0, 1].
+float edge_cover(float sdf, float wisp) {
+	float x = max(edge_out - sdf + wisp * wisp_reach, 0.0) / edge_scale;
+	return 1.0 - exp(-pow(x, 1.6));
 }
 
-// World-space 3D puffs (vertically squashed), slowly evolving; 0..1. The 3D texture repeats every
-// 56 m horizontally / 14 m vertically with ~4 features per repeat: puffs ≈ 14 m wide, 7 m tall.
-float puffs(vec3 p, vec2 drift, float time) {
-	vec3 q = vec3((p.x + drift.x * 0.8) / 56.0, p.y / 14.0 + time * drift_speed * 0.009, (p.z + drift.y * 0.8) / 56.0);
-	float a = texture(noise3d, q).r;
-	float b = texture(noise3d, q * 2.03 + vec3(0.31, 0.17, 0.59)).r;
-	return a * 0.8 + b * 0.2;
+// The same ramp sharpened by `k` < 1 (a reveal's parting front; k = 1 is edge_cover).
+float edge_cover_k(float sdf, float wisp, float k) {
+	float x = max(edge_out - sdf + wisp * wisp_reach, 0.0) / (edge_scale * k);
+	return 1.0 - exp(-pow(x, 1.6));
 }
 
-// Cloud-top relief 0..1: cauliflower domes (two Worley octaves) + low-frequency swell. Shared with
-// forest_fog_receiver.gdshaderinc (fog_domes) — keep both identical.
-float domes(vec2 p, vec2 drift) {
-	float a = textureLod(dome_tex, (p + drift * 0.5) / dome_tile, 1.5).r;
-	float b = textureLod(dome_tex, (p - drift * 0.35) / (dome_tile / 2.3) + vec2(0.31, 0.67), 1.0).g;
-	float swell = texture(noise_tex, (p + drift * 0.2) / 170.0 + vec2(0.55, 0.15)).r;
-	return clamp(a * 0.55 + b * 0.2 + swell * 0.4 - 0.08, 0.0, 1.0);
-}
-
-float cloud_height(float top, vec2 p, vec2 drift) {
-	return top * (0.86 + 0.28 * domes(p, drift));
-}
-
-vec3 painted(vec2 p, float time) {
-	vec2 da = wind * time * drift_speed * 0.8;
-	vec2 db = vec2(-wind.y, wind.x) * time * drift_speed * 0.35 + wind * time * drift_speed * 0.5;
-	vec3 a = texture(paint_tex, (p - da) / paint_tile_a).rgb;
-	mat2 rot = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
-	vec3 b = texture(paint_tex, (rot * p - db) / paint_tile_b + vec2(0.37, 0.71)).rgb;
-	vec3 m = a * 0.6 + b * 0.4;
-	// restore the contrast lost by averaging two independent layers; slightly desaturate
-	vec3 mean = vec3(0.30, 0.355, 0.40);
-	m = max(mean + (m - mean) * 1.3, vec3(0.0));
-	float lum = dot(m, vec3(0.3, 0.55, 0.15));
-	return mix(vec3(lum), m, 0.72);
-}
-
-// Edge lobes / wind tendrils ≥ 0 (same as forest_fog_receiver.gdshaderinc fog_edge_offset) and
-// the edge profile: 0 on explored ground (sdf ≥ 0) → 1 over the first ~2.5 m (+ lobes) of fog.
-float edge_offset(vec2 p, vec2 drift, float b) {
+// Wind-blown wisps 0..1: soft streaks along the wind (moving with it) + drifting puffs.
+float wisp_at(vec2 p, vec2 drift) {
 	vec2 wn = normalize(wind);
-	vec2 along = vec2(dot(p, wn), dot(p, vec2(-wn.y, wn.x)));
-	float t1 = texture(noise_tex, vec2(along.x / 38.0, along.y / 9.0) - vec2(drift.x * 0.03, 0.0) + vec2(0.13, 0.57)).r;
-	float t2 = texture(noise_tex, vec2(along.x / 17.0, along.y / 5.0) - vec2(drift.x * 0.05, 0.0) + vec2(0.61, 0.21)).g;
-	return 1.0 * clamp(b * 0.35 + t1 * 0.45 + t2 * 0.2, 0.0, 1.0) + reveal_curl * 1.0 * t2;
+	vec2 along = vec2(dot(p - drift * 1.25, wn), dot(p, vec2(-wn.y, wn.x)));
+	float streak = texture(noise_tex, vec2(along.x / 31.0, along.y / 14.0) + vec2(0.13, 0.57)).r;
+	float puff = texture(noise_tex, (p - drift * 0.9) / 17.0 + vec2(0.61, 0.21)).g;
+	return smoothstep(0.30, 0.72, streak * 0.5 + puff * 0.5);
 }
 
-float edge_fogness(float sdf, float offset) {
-	return 1.0 - smoothstep(-2.5, 0.0, sdf + offset);
+// Smooth value noise 0..1 in full float precision (integer hash, quintic fade).
+float hash21(vec2 i) {
+	uvec2 u = uvec2(ivec2(i) + ivec2(4096));
+	uint h = (u.x * 73856093u) ^ (u.y * 19349663u);
+	h ^= h >> 13u;
+	h *= 1274126177u;
+	h ^= h >> 16u;
+	return float(h & 65535u) / 65535.0;
+}
+
+float value_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = p - i;
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0)), u.x), u.y);
+}
+
+// A reveal's per-point delay 0..1 (~4 m blobs, mostly mid-range: the parting starts over a short span). Computed, not read from the 8-bit noise texture: the delay
+// moves the edge by up to the whole sdf range, so the texture's 1/255 steps showed as a fine crosshatch
+// (its texel grid) in a reveal's thin fog.
+float reveal_delay(vec2 p) {
+	vec2 r = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
+	return value_noise(p / 6.0) * 0.65 + value_noise(r / 2.9 + vec2(17.3, 5.1)) * 0.35;
+}
+
+float local_reveal(vec2 p) {
+	if (reveal_t >= 1.0) {
+		return 1.0;
+	}
+	float delay = reveal_delay(p);
+	return smoothstep(delay * 0.5, delay * 0.5 + 0.5, reveal_t);
+}
+
+float sdf_blend(vec4 s, float t) {
+	return (mix(s.g, s.r, t) - 0.5) * sdf_range;
+}
+
+// The opening of a reveal at a state texel (the target clears faster than the previous state), 0..1.
+float opening_of(vec4 s) {
+	return clamp((s.r - s.g) * sdf_range / 12.0, 0.0, 1.0) * reveal_curl;
+}
+
+// Coverage at p with the reveal's lobes and front (s = the state there, lt = its local reveal progress).
+float cover_at(vec2 p, vec4 s, float lt, vec2 drift, vec2 push) {
+	float opening = opening_of(s);
+	float w = wisp_at(p - push, drift);
+	return edge_cover_k(sdf_blend(s, lt), min(1.0, w * (1.0 + reveal_curl * LOBES)), 1.0 - FRONT * opening);
+}
+
+// The coverage of the ground at p seen through wisps w (a reveal's lobes and front): never clearer during a
+// reveal than it will end (no mist coming back).
+float cover_seen(vec2 p, float w) {
+	vec4 s = texture(state_tex, state_uv(p));
+	float c = edge_cover_k(sdf_blend(s, local_reveal(p)), min(1.0, w * (1.0 + reveal_curl * LOBES)), 1.0 - FRONT * opening_of(s));
+	if (s.r > s.g) {
+		c = max(c, edge_cover((s.r - 0.5) * sdf_range, w));
+	}
+	return c;
+}
+
+// A reveal keeps the previous (higher) deck until the cloud has parted, then lets it sink in one smooth
+// step: one weight for the whole shell (a blend of two fold-free decks stays fold-free), so a tree is
+// under the deck — veiled by the coverage itself, which thins with the per-pixel delay — until its cloud
+// is gone, never a crown standing out of a cloud that has not parted yet.
+float deck_reveal() {
+	return smoothstep(0.6, 1.0, reveal_t);
+}
+
+// The deck above the fog floor at p (the shell's vertices; the receivers interpolate the same values): the
+// CPU's deck limits (ForestFog.fog_tops: ForestFog.deck_height of the coverage, capped in front of explored ground,
+// never falling away from the camera faster than the view).
+float deck_at(vec2 p) {
+	vec4 s = texture(state_tex, state_uv(p));
+	return max(mix(s.a, s.b, deck_reveal()) * height_range, 0.3);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+
+// The deck's relief at a view-projected point (see header): the cloud masses 0..1 (noise R+G, drifting
+// slowest), the ~16 m puffs and the ~8 m detail (Worley caps, dome_tex R / G).
+float mass_at(vec2 q, vec2 drift) {
+	// mip 2.5 (~9 m texels): only the noise's large octaves, no small specks in the masses' light and shade
+	vec4 m = textureLod(noise_tex, (q - drift * 0.55) / mass_tile + vec2(0.37, 0.11), 2.5);
+	return smoothstep(0.26, 0.74, m.r * 0.6 + m.g * 0.4);
+}
+
+float puff_at(vec2 q, vec2 drift) {
+	return textureLod(dome_tex, (q - drift * 0.85) / puff_tile, 1.8).r;
+}
+
+float fine_at(vec2 q, vec2 drift) {
+	return textureLod(dome_tex, (q - drift * 1.05) / (puff_tile / 2.1) + vec2(0.31, 0.67), 1.3).g;
+}
+
+// The puffs' height over a point: clumped on the masses' tops, few in the troughs (more close up: `close`);
+// `breath` (slow 3D noise) swells and shrinks them.
+float puff_amp(float mass, float breath, float close) {
+	return PUFF_H * mix(mix(0.12, 0.5, close), 1.0, smoothstep(0.3, 0.85, mass)) * (0.75 + 0.5 * breath);
 }
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vec4 s = texture(state_tex, state_uv(world.xz));
-	vec4 sm = state_smooth(world.xz);
-	float top = mix(sm.a, sm.b, reveal_t) * height_range;
-	float cloud = cloud_height(top, world.xz, drift_of(TIME));
-	world.y += max(cloud, 0.3);
+	world.y += deck_at(world.xz);
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(world, 1.0)).xyz;
 }
 
 void fragment() {
 	float time = TIME;
-	vec2 drift = drift_of(time);
+	vec2 drift = wind * time * drift_speed;
+	float churn = time * churn_speed;
 	vec3 entry = world;
 	vec4 s_in = texture(state_tex, state_uv(entry.xz));
-	// Where the view ray from this point meets the fog floor (2 refinements).
-	float t_hit = max(0.0, (entry.y - ground(entry.xz)) / -view_dir.y);
-	for (int k = 0; k < 2; k++) {
-		vec3 q = entry + view_dir * t_hit;
-		t_hit = max(0.0, (entry.y - ground(q.xz)) / -view_dir.y);
+	// how far inside explored ground this point is (both the previous and the target state)
+	float sdf_lo = (min(s_in.r, s_in.g) - 0.5) * sdf_range;
+	float reach = wisp_reach + edge_out + 8.0;            // wisps + cloud shadows reach this far over explored ground
+	// Far inside explored ground, unless this pixel's view ray may still land in the fog: from a deck over a
+	// cliff's top it can travel tens of metres down into a gorge (cutting the shell there left a saw-tooth
+	// edge down the gorge wall). If the ray is under the ground `d` further along, it lands within `d` of
+	// here, so its landing is explored at least sdf_lo − d = reach deep (the sdf is a distance).
+	// (The landing is capped at 60 m along the ray, so past reach + 60·|view_dir.xz| no test is needed.)
+	float travel = 60.0 * length(view_dir.xz);
+	bool far_clear = sdf_lo > reach + travel;
+	if (sdf_lo > reach && !far_clear) {
+		float d = sdf_lo - reach;
+		vec3 ahead = entry + view_dir * (d / length(view_dir.xz));
+		far_clear = ahead.y < ground_true(ahead.xz);
+	}
+	if (far_clear && dim_strength <= 0.0 && debug_view == 0) {
+		discard;
+	}
+	// Where the view ray from the deck top meets the ground: step down by the height above the ground while
+	// still above it (monotone), then regula falsi once the ground is bracketed. (The plain fixed-point step
+	// overshoots on slopes steeper than the view, ~38°: on a gorge wall it jumped between the cliff's top and
+	// foot — streaks down the wall.)
+	float vy = -view_dir.y;
+	float t_lo = 0.0;
+	float h_lo = max(entry.y - ground_true(entry.xz), 0.0);
+	float t_hi = -1.0;
+	float h_hi = 0.0;
+	float t_hit = h_lo / vy;
+	for (int k = 0; k < 3; k++) {
+		vec3 at = entry + view_dir * t_hit;
+		float h = at.y - ground_true(at.xz);
+		if (h >= 0.0) {
+			t_lo = t_hit;
+			h_lo = h;
+		} else {
+			t_hi = t_hit;
+			h_hi = h;
+		}
+		t_hit = t_hi < 0.0 ? t_lo + h_lo / vy : t_lo + (t_hi - t_lo) * h_lo / max(h_lo - h_hi, 1e-4);
 	}
 	t_hit = min(t_hit, 60.0);
 	vec3 surface = entry + view_dir * t_hit;
-	vec4 s_out = texture(state_tex, state_uv(surface.xz));
-	float sdf_entry = (mix(s_in.g, s_in.r, reveal_t) - 0.5) * sdf_range;
-	float sdf_min = (min(min(s_in.r, s_in.g), min(s_out.r, s_out.g)) - 0.5) * sdf_range;
-	if (dim_strength <= 0.0 && sdf_min > 2.5) {
-		discard;
+	// where this pixel's view ray crosses y = 0: the same point for everything on the ray (see header)
+	vec2 q_ray = entry.xz + view_dir.xz * (entry.y / vy);
+
+	vec3 color = vec3(0.0);
+	float alpha = 0.0;
+	float cover_alpha = 0.0;
+	if (!far_clear) {
+		// reveal: where the target clears faster than the previous state the cloud texture is pushed away
+		// from the opening (clouds rolling back) and churns faster
+		float opening = opening_of(s_in);
+		vec2 push = vec2(0.0);
+		if (opening > 0.001) {
+			vec2 e = vec2(2.0, 0.0);
+			float gx = texture(state_tex, state_uv(entry.xz + e.xy)).r - texture(state_tex, state_uv(entry.xz - e.xy)).r;
+			float gz = texture(state_tex, state_uv(entry.xz + e.yx)).r - texture(state_tex, state_uv(entry.xz - e.yx)).r;
+			vec2 g = vec2(gx, gz);
+			push = -g / max(length(g), 1e-4) * opening * 6.0;
+		}
+		float churn_p = churn + opening * 0.06;
+
+		// ---- opacity: the coverage of the ground point this pixel looks at (the ray's landing). The fog lies
+		// over the land like Viking Rise's: a pixel shows the cloud over the ground it sees, so the edge
+		// follows the server's cells exactly, and anything under the deck on that ray (a tree, a rock) is
+		// veiled exactly like the ground around it on screen. No march: nothing depends on the shell's
+		// facets, there are no seams or outlines. ---------------------------------------------------------
+		vec4 s_l = texture(state_tex, state_uv(surface.xz));
+		// the wisps are mapped on the ray's q too: never stretched down a steep slope, and the same for a tree
+		// as for the ground behind it (forest_fog_receiver.gdshaderinc). Not pushed by a reveal: the push
+		// fades out across the opening's rim, and a pushed wisp pattern stretched into rings there.
+		float w_l = wisp_at(q_ray, drift);
+		float c_l = cover_seen(surface.xz, w_l);
+		// The same ray on the blurred ground (the bracketed search again, two steps: a blurred gorge wall is
+		// still steeper than the view, but smooth).
+		float b_lo = 0.0;
+		float hb_lo = max(entry.y - ground_blur(entry.xz), 0.0);
+		float b_hi = -1.0;
+		float hb_hi = 0.0;
+		float t_blur = hb_lo / vy;
+		for (int k = 0; k < 2; k++) {
+			vec3 at = entry + view_dir * t_blur;
+			float h = at.y - ground_blur(at.xz);
+			if (h >= 0.0) {
+				b_lo = t_blur;
+				hb_lo = h;
+			} else {
+				b_hi = t_blur;
+				hb_hi = h;
+			}
+			t_blur = b_hi < 0.0 ? b_lo + hb_lo / vy : b_lo + (b_hi - b_lo) * hb_lo / max(hb_lo - hb_hi, 1e-4);
+		}
+		vec2 land_blur = (entry + view_dir * min(t_blur, 60.0)).xz;
+		// On a cliff or a gorge wall the coverage is the one where the ray lands on the blurred ground: the
+		// cloud bank spills softly over the edge (the true landing jumps from the cliff's top to its foot along
+		// the cliff's silhouette, and stays on one cell all the way down a wall: a vertical sheet). Weighted
+		// at both landings, and wherever the two landings part (any silhouette, a small ridge's too: on its
+		// near side they agree), so the coverage does not jump at a silhouette either.
+		float steep = max(max(steep_at(surface.xz), steep_at(land_blur)), smoothstep(1.5, 5.0, abs(t_hit - t_blur)));
+		if (steep > 0.0) {
+			c_l = mix(c_l, cover_seen(land_blur, w_l), steep);
+		}
+		// the cloud rolls back into a brighter rim ahead of the parting front
+		float rim = opening * 4.0 * c_l * (1.0 - c_l);
+		// thin parts break into wisps (full density once the cloud is thick)
+		float tau = -log(1.0 - min(c_l, 0.9995)) * mix(0.6 + 0.8 * w_l, 1.0, c_l * c_l);
+		alpha = 1.0 - exp(-tau);
+
+		// ---- the deck's relief, mapped on q (see header): masses → puffs → detail --------------------------
+		vec2 q = q_ray - push;
+		float breath = 0.5;
+		if (quality > 0) {
+			breath = smoothstep(0.3, 0.7, texture(noise3d, vec3((q - drift * 0.5) / 64.0, churn_p)).r);
+		}
+		// the camera's zoom (ortho size, m): fine detail close up only, a far view is the masses alone
+		float zoom_m = PROJECTION_MATRIX[3][3] > 0.5 ? 2.0 / PROJECTION_MATRIX[1][1] : 60.0;
+		float fine_k = quality > 0 ? 1.0 - smoothstep(36.0, 88.0, zoom_m) : 0.0;
+		float mid_k = 1.0 - 0.4 * smoothstep(60.0, 115.0, zoom_m);
+		float close = 1.0 - smoothstep(30.0, 70.0, zoom_m);
+		vec3 l = normalize(light_dir);
+		vec2 lxz = normalize(l.xz);
+		float m0 = mass_at(q, drift);
+		float mx = mass_at(q + vec2(5.0, 0.0), drift);
+		float mz = mass_at(q + vec2(0.0, 5.0), drift);
+		float a0 = puff_at(q, drift);
+		float ax = puff_at(q + vec2(2.0, 0.0), drift);
+		float az = puff_at(q + vec2(0.0, 2.0), drift);
+		vec2 grad = vec2(mx - m0, mz - m0) / 5.0 * MASS_H;
+		// the puffs show on the masses' sunlit tops and flanks; on the shaded side they are soft
+		float mass_lit = smoothstep(0.6, 0.85, dot(normalize(vec3(-grad.x, 1.0, -grad.y)), l));
+		float amp = puff_amp(m0, breath, close) * mid_k * mix(0.45, 1.0, mass_lit);
+		float on_top = smoothstep(0.35, 0.85, m0);
+		grad += vec2(ax - a0, az - a0) / 2.0 * amp;
+		if (fine_k > 0.0) {
+			float f0 = fine_at(q, drift);
+			float fx = fine_at(q + vec2(1.5, 0.0), drift);
+			float fz = fine_at(q + vec2(0.0, 1.5), drift);
+			grad += vec2(fx - f0, fz - f0) / 1.5 * FINE_H * fine_k * mix(0.6, 1.0, on_top);
+		}
+		// relief only where the cloud is thick enough to billow; the thin edge is a flat veil
+		vec2 slope = -grad * smoothstep(0.25, 0.85, c_l);
+		slope *= min(1.0, 1.1 / max(length(slope), 1e-4));
+		vec3 n = normalize(vec3(slope.x, 1.0, slope.y));
+		float ndl = dot(n, l);
+		float lit = smoothstep(0.62, 0.97, ndl);
+		float shaded = 1.0 - smoothstep(0.30, 0.74, ndl);
+		vec3 col = mix(body_color, lit_color, lit);
+		col = mix(col, shade_color, shaded * 0.75);
+		float thick = smoothstep(0.3, 0.85, c_l);
+		// broad soft troughs between the masses: cool blue-grey (wide, never specks)
+		float trough = 1.0 - smoothstep(0.08, 0.55, m0);
+		col = mix(col, hollow_color, trough * 0.36 * thick);
+		// shallow dips between the puffs on a mass
+		col = mix(col, shade_color, (1.0 - smoothstep(0.08, 0.5, a0)) * on_top * 0.12 * thick);
+		// the soft shadow beyond a mass or puff (its neighbour toward the sun stands higher)
+		vec2 qs = q + lxz * 7.0;
+		float ms = mass_at(qs, drift);
+		float rise = ms * MASS_H + puff_at(qs, drift) * puff_amp(ms, breath, close) * mid_k * mix(0.45, 1.0, mass_lit) - (m0 * MASS_H + a0 * amp);
+		col = mix(col, shade_color * 0.96, smoothstep(0.4, 3.0, rise) * thick * 0.3);
+		// sunlit puff crowns on the masses' tops
+		col = mix(col, lit_color, smoothstep(0.5, 0.85, a0) * on_top * smoothstep(0.66, 0.95, ndl) * 0.5);
+		cover_alpha = alpha;
+		// silver lining: where the cloud thins it glows warm-white (light through thin vapour); the parting
+		// edge of a reveal glows too
+		float thin = 1.0 - smoothstep(0.2, 0.95, alpha);
+		col = mix(col, silver_color, clamp(thin * (0.55 + 0.25 * w_l) + rim * 0.3, 0.0, 1.0));
+		color = col;
+
+		// ---- cloud shadows on the ground under thin fog / beside it; none on a reveal's opening until the
+		// reveal ends (the opened ground never shows darker than its final state) -------------------------
+		vec2 sp = surface.xz + lxz * 6.5;
+		vec4 ss = texture(state_tex, state_uv(sp));
+		float sh = edge_cover(sdf_blend(ss, local_reveal(sp)), w_l);
+		float opened = clamp((s_l.r - s_l.g) * sdf_range / 6.0, 0.0, 1.0) * (1.0 - reveal_t);
+		sh *= shadow_strength * (1.0 - alpha) * (1.0 - opened);
+		float total = 1.0 - (1.0 - alpha) * (1.0 - sh);
+		color = (color * alpha + shadow_color * (1.0 - alpha) * sh) / max(total, 1e-4);
+		alpha = total;
 	}
 
-	// ---- soft painted shading at the cloud top (entry) --------------------------------------
-	vec4 sm_in = state_smooth(entry.xz);
-	float top_e = mix(sm_in.a, sm_in.b, reveal_t) * height_range;
-	float e = 3.0;
-	vec4 s_x = state_smooth(entry.xz + vec2(e, 0.0));
-	vec4 s_z = state_smooth(entry.xz + vec2(0.0, e));
-	float h0 = cloud_height(top_e, entry.xz, drift);
-	float hx = cloud_height(mix(s_x.a, s_x.b, reveal_t) * height_range, entry.xz + vec2(e, 0.0), drift);
-	float hz = cloud_height(mix(s_z.a, s_z.b, reveal_t) * height_range, entry.xz + vec2(0.0, e), drift);
-	vec2 slope = vec2(h0 - hx, h0 - hz) / e;
-	slope *= min(1.0, 0.45 / max(length(slope), 1e-4));        // ≤ ~24° tilt: no hard terminators
-	vec3 n = normalize(vec3(slope.x, 1.0, slope.y));
-	vec3 l = normalize(light_dir);
-	float half_lambert = dot(n, l) * 0.5 + 0.5;                   // wrap lighting
-	float ndv = abs(dot(n, -view_dir));
-	vec3 albedo = painted(entry.xz, time);
-	// gentle form from the domes: lit dome tops, soft shaded flanks (wrap lighting, never black)
-	vec3 shade = albedo * mix(0.82, 1.16, half_lambert * half_lambert);
-	// sunlit dome tops (cumulus highlights)
-	float dome_top = smoothstep(0.55, 0.95, domes(entry.xz, drift));
-	shade = mix(shade, sun_color, dome_top * smoothstep(0.55, 0.95, half_lambert) * 0.45);
-	// silver lining: thin / grazing parts of the billows catch the light
-	float rim = (1.0 - smoothstep(0.35, 0.85, ndv)) * smoothstep(0.45, 0.9, half_lambert);
-	shade = mix(shade, sun_color, rim * 0.35);
-	// grazing angles and silhouettes melt into the haze (no outlines)
-	shade = mix(shade, haze_color, (1.0 - smoothstep(0.25, 0.7, ndv)) * 0.55);
-
-	// ---- volume march: density (3D puffs), thin fog reads as light haze --------------------
-	float trans = 1.0;
-	vec3 acc = vec3(0.0);
-	float step_len = t_hit / float(STEPS);
-	// No march from entries well inside explored ground: without a depth buffer it would paint far
-	// banks over the revealed trees in front.
-	int steps = sdf_entry > 2.0 ? 0 : STEPS;
-	for (int i = 0; i < steps; i++) {
-		vec3 p = entry + view_dir * (t_hit * (float(i) + 0.5) / float(STEPS));
-		vec4 s = texture(state_tex, state_uv(p.xz));
-		float delay = texture(noise_tex, p.xz / 41.0).a;
-		float local_t = smoothstep(delay * 0.5, delay * 0.5 + 0.5, reveal_t);
-		float sdf = (mix(s.g, s.r, local_t) - 0.5) * sdf_range;
-		float b = billow(p.xz, drift);
-		float fogness = edge_fogness(sdf, edge_offset(p.xz, drift, b));
-		if (fogness < 0.004) {
-			continue;
-		}
-		vec4 smp = state_smooth(p.xz);
-		float top = mix(smp.a, smp.b, local_t) * height_range;
-		float g = ground(p.xz);
-		// the faceted shell may sit slightly above the analytic cloud top: count the first metres
-		// below the entry as inside the cloud (no facet creases in density/haze)
-		float cloud_top = max(cloud_height(top, p.xz, drift), (entry.y - g) * step(0.5, top) - 0.4);
-		float y = max(0.0, p.y - g);
-		float body = 1.0 - smoothstep(cloud_top - 3.0, cloud_top + 0.6, y);
-		float detail = 0.75 + 0.25 * smoothstep(0.25, 0.75, puffs(p, drift, time));
-		// revealing fog thins out and brightens (luminous dissolve)
-		float revealing = clamp((s.r - s.g) * sdf_range / 10.0, 0.0, 1.0) * reveal_curl;
-		float d = density * fogness * body * detail * (1.0 - 0.6 * revealing);
-		if (d <= 0.0005) {
-			continue;
-		}
-		float a = 1.0 - exp(-d * step_len);
-		// the visible colour is the cumulus surface shade, a touch darker deeper inside
-		float near_top = smoothstep(cloud_top - 7.0, cloud_top - 0.5, y);
-		vec3 col = shade * mix(0.95, 1.0, near_top);
-		// the first metres of fog at the edge are translucent light mist
-		float thin = 1.0 - smoothstep(0.15, 0.7, fogness * body);
-		col = mix(col, mix(haze_color, sun_color, 0.35), thin * 0.85);
-		col = mix(col, sun_color, revealing * 0.55);
-		acc += trans * a * col;
-		trans *= 1.0 - a;
-		if (trans < 0.02) {
-			break;
-		}
-	}
-	float alpha = 1.0 - trans;
-	vec3 color = alpha > 0.0001 ? acc / alpha : shade;
-
-	// ---- explored but not currently watched: optional ground-level dim (ForestWorld keeps it at 0:
-	// revealed cells render exactly like the base) ---------------------------------------------
+	// ---- explored but not currently watched: ground-level dim (unchanged) --------------------------------
 	if (dim_strength > 0.0) {
 		vec4 s = texture(state_tex, state_uv(surface.xz));
 		float sight = 0.0;
@@ -287,11 +461,17 @@ void fragment() {
 			sight = max(sight, (1.0 - smoothstep(c.z, c.z * 1.4, distance(c.xy, surface.xz))) * c.w);
 		}
 		float outside = smoothstep(56.0, 66.0, max(abs(surface.x), abs(surface.z)));
-		float explored = smoothstep(0.0, 3.0, (mix(s.g, s.r, reveal_t) - 0.5) * sdf_range);
+		float explored = smoothstep(0.0, 3.0, sdf_blend(s, reveal_t));
 		float veil = dim_strength * explored * outside * (1.0 - sight);
 		float total = 1.0 - (1.0 - alpha) * (1.0 - veil);
 		color = (color * alpha + (1.0 - alpha) * veil * veil_color) / max(total, 1e-4);
 		alpha = total;
+	}
+	if (debug_view != 0) {
+		// QA: the fog's own opacity (no cloud shadow, no dim) in four saturated classes the tonemap cannot blur
+		color = cover_alpha < 0.1 ? vec3(0.0, 0.0, 1.0) : (cover_alpha < 0.5 ? vec3(1.0, 0.0, 0.0)
+			: (cover_alpha < 0.9 ? vec3(1.0, 1.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+		alpha = 1.0;
 	}
 	if (alpha < 0.003) {
 		discard;

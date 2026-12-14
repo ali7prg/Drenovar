@@ -6,6 +6,9 @@ uniform vec4 tint : source_color = vec4(1.0, 0.7, 0.3, 1.0);
 uniform float progress = 0.0;
 uniform float size = 1.4;
 uniform float seed = 0.0;
+// 0: the soft flash of a parried swing (as before); 1: a blow landing on a creature, a white-hot core and
+// bright rays drawn over the bodies (build 1035).
+uniform float hot = 0.0;
 
 void vertex() {
 	VERTEX.xy *= size * (0.6 + progress * 0.8);
@@ -21,6 +24,6 @@ void fragment() {
 	float ray = rays * (1.0 - smoothstep(reach * 0.4, reach, r)) * smoothstep(0.02, 0.1, r);
 	float core = exp(-r * r * 30.0) * (1.0 - progress);
 	float fade = 1.0 - progress;
-	ALBEDO = tint.rgb;
-	ALPHA = min(0.72, (ray * 0.7 + core * 0.35) * fade);
+	ALBEDO = mix(tint.rgb, vec3(1.0, 0.98, 0.92), clamp(core * 2.0, 0.0, 1.0) * hot);
+	ALPHA = min(mix(0.72, 0.95, hot), (ray * mix(0.7, 1.0, hot) + core * mix(0.35, 1.1, hot)) * fade);
 }

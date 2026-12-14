@@ -13,6 +13,7 @@ extends RefCounted
 ## margin below is in canvas units and the pixels stay crisp on the phone.
 ## preload_async() starts decoding them on worker threads at launch; the first window
 ## that needs one only waits if the worker has not finished.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const DIR := "res://assets/ui/premium/"
 const TITLE_FONT := preload("res://assets/ui/fonts/RuslanDisplay-Regular.ttf")
@@ -59,13 +60,30 @@ static var themes := {}
 
 # ------------------------------------------------------------------ textures
 
-## Starts decoding every kit texture on worker threads (non-blocking).
+## Decode on workers with a graphics driver. Godot 4.6.3's headless dummy
+## storage can lose a texture RID when workers and the font atlas allocate
+## concurrently. Load the same complete kit serially on that backend.
 static func preload_async() -> void:
+	var serial := DisplayServer.get_name() == "headless"
 	for name: String in TEXTURES:
 		var path: String = DIR + name + ".res"
 		if not textures.has(name) and not requested.has(name) and ResourceLoader.exists(path):
-			if ResourceLoader.load_threaded_request(path, "Texture2D") == OK:
+			if serial:
+				tex(name)
+			elif ResourceLoader.load_threaded_request(path, "Texture2D") == OK:
 				requested[name] = path
+
+## Collect the kit textures that were decoded but never shown. Complete each worker
+## request on shutdown or a language reload, preserving the cache for the next scene.
+static func finish_preload() -> void:
+	for name: String in requested.keys():
+		var path: String = requested[name]
+		requested.erase(name)
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			continue
+		var texture := ResourceLoader.load_threaded_get(path) as Texture2D
+		if texture != null and not textures.has(name):
+			textures[name] = texture
 
 static func tex(name: String) -> Texture2D:
 	if textures.has(name):
@@ -215,8 +233,8 @@ static func close_button(action: Callable) -> Button:
 	var control := Button.new()
 	control.text = "×"
 	control.set_meta("sfx", "close")
-	control.tooltip_text = "Закрыть"
-	control.accessibility_name = "Закрыть"
+	control.tooltip_text = Lang.t("Закрыть")
+	control.accessibility_name = Lang.t("Закрыть")
 	control.custom_minimum_size = Vector2(56, 56)
 	control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var normal := nine("kit_close", Vector4.ZERO, Vector4.ZERO)
@@ -325,6 +343,15 @@ static func label(parent: Node, text: String, size := 18, colour := INK, font: F
 	if parent != null:
 		parent.add_child(item)
 	return item
+
+## The largest font size from `size` down to `smallest` at which `text` fits `width` on one line.
+static func fit_size(font: Font, text: String, width: float, size: int, smallest: int) -> int:
+	if font == null or width <= 0.0:
+		return size
+	var fitted := size
+	while fitted > smallest and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fitted).x > width:
+		fitted -= 1
+	return fitted
 
 ## Vector marks drawn with Polygon2D. The kit fonts have no arrows, ticks or hourglass, and
 ## a missing glyph sends every shaping pass to the system font fallback (~2.5 ms per label).
@@ -441,7 +468,7 @@ static func cost_strip(parent: Node, cost: Dictionary, icons: Dictionary, stock:
 		value.add_theme_constant_override("outline_size", 4)
 		value.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		item.add_child(value)
-		tips.append("%s: %d%s" % [names.get(resource, resource), amount, " — не хватает" if short else ""])
+		tips.append("%s: %d%s" % [names.get(resource, resource), amount, Lang.t(" — не хватает") if short else ""])
 	plate.tooltip_text = "\n".join(tips)
 	if parent != null:
 		parent.add_child(plate)
@@ -459,7 +486,7 @@ static func compact(value: int) -> String:
 		return String.num(value / 1000.0, 1).trim_suffix(".0") + "K"
 	var digits := str(value)
 	if digits.length() > 3:
-		return digits.left(-3) + " " + digits.right(3)
+		return digits.left(-3) + ("," if Lang.english() else " ") + digits.right(3)
 	return digits
 
 ## Hourglass pill: caption on the left, time in gold on the right. Returns the time label
@@ -557,7 +584,7 @@ static func tier_card(tier: int, title: String, count_text: String, art: Texture
 	card.name = "KitTier%d" % card.tier
 	card.custom_minimum_size = Vector2(112, 156)
 	card.tooltip_text = title
-	card.accessibility_name = title + (" · закрыто" if closed else "")
+	card.accessibility_name = title + (Lang.t(" · закрыто") if closed else "")
 	card.art = art
 	card.count_text = count_text
 	card.selected = selected
@@ -785,7 +812,7 @@ static func need_chip(art: Texture2D, text: String, met: bool) -> BaseButton:
 	control.met = met
 	control.disabled = met
 	control.pill = flat(Color("#2b1f16f2") if not met else Color("#2b1f16c8"), Color("#c59a4f") if not met else Color("#c59a4f88"), 20, Vector2.ZERO, 2 if not met else 1)
-	control.tooltip_text = text + (" · выполнено" if met else " · не выполнено, перейти к зданию")
+	control.tooltip_text = text + (Lang.t(" · выполнено") if met else Lang.t(" · не выполнено, перейти к зданию"))
 	control.accessibility_name = control.tooltip_text
 	var width := ceilf(KitText.line(text, LABEL_FONT, 17).get_size().x)
 	control.custom_minimum_size = Vector2(width + 100, 42)
@@ -1293,6 +1320,12 @@ static func ground_shadow() -> GradientTexture2D:
 
 ## Every glyph the windows' Russian text uses.
 const WARM_GLYPHS := "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789 .,:;!?·—–-+×/%()«»…IVX"
+## Every glyph the windows' English text uses (build 1032).
+const WARM_GLYPHS_EN := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;!?·—–-+×/%()'’\"“”…&"
+
+## The glyph set of the chosen language.
+static func warm_glyphs() -> String:
+	return WARM_GLYPHS_EN if Lang.english() else WARM_GLYPHS
 
 ## Renders the glyphs of the windows' fonts at the sizes (and outlines) they use, a little
 ## per frame after launch, from a node out of sight: the first window then opens as fast as
@@ -1323,8 +1356,9 @@ class KitWarm extends Control:
 		if step >= combos.size() * 2:
 			return
 		var combo: Array = combos[step / 2]
-		var half := WARM_GLYPHS.length() / 2
-		var text := WARM_GLYPHS.substr(0, half) if step % 2 == 0 else WARM_GLYPHS.substr(half)
+		var glyphs: String = WARM_GLYPHS_EN if Lang.english() else WARM_GLYPHS
+		var half := glyphs.length() / 2
+		var text := glyphs.substr(0, half) if step % 2 == 0 else glyphs.substr(half)
 		step += 1
 		var font: Font = combo[0]
 		if int(combo[2]) > 0:

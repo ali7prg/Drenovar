@@ -53,6 +53,7 @@ var link_half := 0.9
 var link_own := -1
 var link_body := PackedInt32Array()
 var link_yard := PackedInt32Array()
+var footprints := PackedInt32Array()
 var ground_cells := PackedByteArray()
 var ground_cache := {}
 var sample_bound := INF
@@ -88,11 +89,25 @@ static func corridors(values: Array) -> Array:
 # buildings: [{id, type, level, x, z, hall}] already on their plots (no wall gate).
 # gates: [[inner: Vector2, outer: Vector2], ...], main gate first (may be empty).
 # all_plots: every plot position (Vector2), for the corridors.
-func plan(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, obstacles: Array, ok: Callable) -> void:
-	# Streets depend only on where buildings stand: an upgrade only restyles the yards.
-	var key := JSON.stringify([buildings.map(func(b): return [b.id, b.type, b.x, b.z, b.get("hall", false)]),
+## Streets depend only on where buildings stand: an upgrade only restyles the yards.
+static func key_for(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, obstacles: Array) -> String:
+	return JSON.stringify([buildings.map(func(b): return [b.id, b.type, b.x, b.z, b.get("hall", false)]),
 		gates.map(func(g): return [g[0].x, g[0].y, g[1].x, g[1].y]), obstacles.map(func(r: Rect2): return [r.position.x, r.position.y, r.size.x, r.size.y]),
 		all_plots.size(), table.size()])
+
+## True when plan() would lay the streets out anew (not a restyle of the same layout, not the
+## plan kept on the device): the slow path (0.3-0.4 s on a desktop for a large town).
+func needs_layout(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, obstacles: Array) -> bool:
+	var key := key_for(buildings, table, gates, all_plots, obstacles)
+	if key == layout_key and lots.size() == buildings.size():
+		return false
+	if not FileAccess.file_exists(CACHE_PATH):
+		return true
+	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(CACHE_PATH))
+	return not (saved is Dictionary and saved.get("version") == CACHE_VERSION and saved.get("key") == key)
+
+func plan(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, obstacles: Array, ok: Callable) -> void:
+	var key := key_for(buildings, table, gates, all_plots, obstacles)
 	if key == layout_key and lots.size() == buildings.size():
 		for i in buildings.size():
 			var b: Dictionary = buildings[i]
@@ -104,6 +119,7 @@ func plan(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, o
 	layout_key = key
 	ground_cache.clear()
 	grids.clear()
+	footprints.clear()
 	ground_cells.resize((GRID_SIZE >> 1) * (GRID_SIZE >> 1))
 	ground_cells.fill(0)
 	lots.clear()
@@ -208,7 +224,7 @@ func plan(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, o
 # change between launches while no building is built or moved: the last plan is kept
 # on the device and the next launch only paints it (build 1021).
 const CACHE_PATH := "user://town-plan.json"
-const CACHE_VERSION := "town-plan-1"
+const CACHE_VERSION := "town-plan-3"
 
 func save_cached(key: String) -> void:
 	var file := FileAccess.open(CACHE_PATH, FileAccess.WRITE)
@@ -349,6 +365,12 @@ func network_targets(from: Vector2) -> Array:
 	for edge: Array in attach:
 		var q := Geometry2D.get_closest_point_to_segment(from, edge[0], edge[1])
 		targets.append([from.distance_squared_to(q), q])
+		# A neighbouring building can cover the closest corner of the plaza.
+		# The gate avenue can still reach the opposite side without crossing
+		# the hall. Include both ends before ranking unique approaches.
+		if edge[0] != edge[1]:
+			for endpoint: Vector2 in edge:
+				targets.append([from.distance_squared_to(endpoint), endpoint])
 	# Joints too: a street end is often the open way in.
 	for s: Dictionary in segments:
 		if not s.gate:
@@ -400,7 +422,18 @@ func add_shape(shape: Array, width: float, paved: bool) -> void:
 # they all cross a yard or a building, shapes that go round it (for the nearest pairs).
 func cheapest(pairs: Array, width: float, own: int) -> Array:
 	pairs.sort_custom(func(x, y): return absf(x[1].x - x[0].x) + absf(x[1].y - x[0].y) + x[2] < absf(y[1].x - y[0].x) + absf(y[1].y - y[0].y) + y[2])
-	pairs = pairs.slice(0, 6)
+	# Several street ends can coincide. Do not let duplicates crowd the
+	# only accessible entrance out of the six nearest choices.
+	var seen := {}
+	var candidates := []
+	for pair: Array in pairs:
+		var key := Vector4(pair[0].x, pair[0].y, pair[1].x, pair[1].y)
+		if not seen.has(key):
+			seen[key] = true
+			candidates.append(pair)
+			if candidates.size() == 6:
+				break
+	pairs = candidates
 	link_half = width * 0.5
 	link_own = own
 	link_grid = grid_for(link_half)
@@ -548,6 +581,13 @@ func grid_for(half: float) -> Dictionary:
 	var key := snappedf(half, 0.01)
 	if grids.has(key):
 		return grids[key]
+	# A narrow gap can put both routes inside the paved clearance. Preserve
+	# the distinction between an encroaching verge and a centre line through
+	# a building, even when two padded areas overlap in the body grid.
+	if footprints.is_empty():
+		footprints.resize(GRID_SIZE * GRID_SIZE)
+		for i in lots.size():
+			raster(footprints, lots[i].reach, i + 1)
 	var body := PackedInt32Array()
 	var yard := PackedInt32Array()
 	body.resize(GRID_SIZE * GRID_SIZE)
@@ -587,6 +627,8 @@ func penalty_at(p: Vector2, start: Vector2) -> float:
 	var lot := link_body[i]
 	if lot != 0 and not exempt(lot, p, start):
 		total += BODY_COST
+		if footprints[i] != 0 and not exempt(footprints[i], p, start):
+			total += BODY_COST * 10.0
 	lot = link_yard[i]
 	if lot != 0 and not exempt(lot, p, start):
 		total += YARD_COST

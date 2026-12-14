@@ -1,5 +1,6 @@
 class_name ActionRing
 extends Control
+const Lang = preload("res://src/i18n/loc.gd")
 
 # Round action buttons that open in an arc above a tapped building, with its name
 # and level on an oak plate. The ring follows the building while the camera moves and
@@ -71,7 +72,7 @@ func open(id: String, title: String, at: Vector3, view: Camera3D, actions: Array
 		control.custom_minimum_size = Vector2(BUTTON, BUTTON + 24)
 		control.size = control.custom_minimum_size
 		control.tooltip_text = action[0]
-		control.accessibility_name = action[0] + (" · скоро" if options.get("soon", false) else "")
+		control.accessibility_name = action[0] + (Lang.t(" · скоро") if options.get("soon", false) else "")
 		control.focus_mode = Control.FOCUS_NONE
 		for state in ["normal", "hover", "pressed", "focus", "disabled"]:
 			control.add_theme_stylebox_override(state, StyleBoxEmpty.new())

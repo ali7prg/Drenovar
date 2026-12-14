@@ -1,4 +1,7 @@
 extends Node3D
+const Lang = preload("res://src/i18n/loc.gd")
+
+const CombatV010 = preload("res://combat_v010/runtime/combat_v010_presenter.gd")
 
 # Offline, synthetic audit fixtures. Uses the shipped renderer and presentation
 # clock at wall-clock speed. No account, API client or network request exists here.
@@ -24,7 +27,7 @@ var captured := false
 var selector := OptionButton.new()
 
 static func load_game_data() -> Dictionary:
-	var result: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/game.json"))
+	var result: Dictionary=JSON.parse_string(Lang.localize_json(FileAccess.get_file_as_string("res://assets/game.json")))
 	# Same manifest merge as the current main.gd entry (including levels VI–XI).
 	var art: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/city/architecture-v6/manifest.json"))
 	for type: String in art.get("levels",{}):
@@ -59,13 +62,13 @@ func _ready() -> void:
 	)
 	var buttons := HBoxContainer.new(); column.add_child(buttons)
 	for label in ["Предыдущий","Пауза","Следующий","Опоры","Звук"]:
-		var button := Button.new(); button.text=label; button.custom_minimum_size=Vector2(130,48);button.size_flags_horizontal=Control.SIZE_EXPAND_FILL;buttons.add_child(button)
+		var button := Button.new(); button.text=Lang.t(label); button.custom_minimum_size=Vector2(130,48);button.size_flags_horizontal=Control.SIZE_EXPAND_FILL;buttons.add_child(button)
 		button.pressed.connect(func():
 			if loading: return
 			match label:
 				"Звук":
 					stage.combat_audio.enabled=not stage.combat_audio.enabled
-					button.text="Звук: вкл" if stage.combat_audio.enabled else "Звук: выкл"
+					button.text=Lang.t("Звук: вкл") if stage.combat_audio.enabled else Lang.t("Звук: выкл")
 				"Предыдущий": begin(posmod(index-1,cases.size()))
 				"Следующий": begin((index+1)%cases.size())
 				"Пауза":
@@ -83,7 +86,7 @@ func begin(which: int) -> void:
 	loading=true;index=which;paused=false;captured=false
 	selector.select(which)
 	var c: Dictionary=cases[index]
-	title.text="Загрузка · автономная лаборатория 1009"
+	title.text=Lang.t("Загрузка · автономная лаборатория 1009")
 	if stage == null or stage.map_name != c.map:
 		if stage != null: stage.queue_free();await get_tree().process_frame
 		stage=load("res://src/landscape.gd").new();add_child(stage)
@@ -93,6 +96,18 @@ func begin(which: int) -> void:
 	var target: Dictionary=rows.filter(func(e):return e.id==c.target)[0]
 	stage.target=stage.ground_point(stage.point(target.position))+Vector3(-3,2,-3)
 	stage.zoom=23.0 if c.map=="city" else 42.0;stage.update_camera(0,true)
+	# Build 1028 (QA №5): a case starts inside its battle, and the clock used to start while the
+	# case's troop models and combat libraries were still loading (the first case of a fresh
+	# process showed damage around an empty field). The clock now starts when they are loaded.
+	var wanted: Array=c.units.keys().filter(func(id):return data.unitModels.has(id))
+	stage.prewarm_troops(wanted)
+	var waited:=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-waited<20000:
+		var pending:=false
+		for id in wanted:
+			if not stage.model_ready(str(data.unitModels[id].field)) or not CombatV010.ready_for("troop",id):pending=true
+		if not pending:break
+		await get_tree().process_frame
 	# Every new fixture has its own monotonic clock and event generation.
 	stage.combat_view=load("res://src/combat_presentation.gd").new()
 	started=Time.get_ticks_msec();next_packet=-INF;last_frame=0;samples.clear();updates.clear();loading=false
@@ -143,7 +158,7 @@ func _process(delta: float) -> void:
 	updates.append((Time.get_ticks_usec()-t0)/1000.0)
 	if last_frame>0: samples.append(float(tick-last_frame))
 	last_frame=tick
-	title.text="1009 · %s · %s · %.1f c · запись аудита / 1×"%[c.name,JSON.stringify(c.units),elapsed/1000.0]
+	title.text=Lang.t("1009 · %s · %s · %.1f c · запись аудита / 1×")%[c.name,JSON.stringify(c.units),elapsed/1000.0]
 	if not captured and elapsed>=float(c.first_hit)+1800.0 and not output.is_empty():
 		captured=true;save_frame(c.name)
 	var final_state: Dictionary=c.snapshots[-1].state

@@ -1,0 +1,155 @@
+name: Windows measurement of DRENOVAR (1032 pc5 vs 1033)
+
+# Before/after measurement on a Windows machine (GitHub's windows-2022, 4 cores, no graphics card:
+# the Microsoft Basic Render Driver draws on the processor). Each entry of qa/windows-1033/request.json
+# names a published Windows archive; its own DRENOVAR.exe plays qa_perf_1033.gd (camera in the
+# settlement and on the world map, HUD windows, an upgrade and its cancel on the server) against the
+# TEST server drenovar-game-test (synthetic realm, its QA account; never production), in a rendered
+# run and a headless one (the main thread's own work without drawing). Optional: a screen recording.
+on:
+  push:
+    branches: ['claude/epic-mayer-dah2rd']
+    paths: [qa/windows-1033/request.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: windows-2022
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [before, after, video]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /qa/windows-1033/
+            /godot/project/qa_perf_1033.gd
+      - name: Read the request
+        id: req
+        shell: python
+        run: |
+          import json, os
+          r = json.load(open('qa/windows-1033/request.json'))
+          entry = r.get('${{ matrix.build }}') or {}
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f"url={entry.get('url', '')}\n")
+              out.write(f"sha256={entry.get('sha256', '')}\n")
+              out.write(f"record={str(entry.get('record', False)).lower()}\n")
+              out.write(f"routes={','.join(entry.get('routes', r.get('routes', ['rendered', 'headless'])))}\n")
+      - name: Machine
+        if: steps.req.outputs.url != ''
+        run: |
+          Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed
+          Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution
+          Get-CimInstance Win32_ComputerSystem | Format-List TotalPhysicalMemory
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { Write-Host "Set-DisplayResolution: $_" }
+      - name: Download and unpack the archive
+        if: steps.req.outputs.url != ''
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'game.zip'
+          curl.exe --fail --location --retry 4 '${{ steps.req.outputs.url }}' -o $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          Write-Host "sha256 $hash"
+          if ('${{ steps.req.outputs.sha256 }}' -ne '' -and $hash -ne '${{ steps.req.outputs.sha256 }}') { throw 'unexpected SHA-256' }
+          Expand-Archive $zip "$env:RUNNER_TEMP\game"
+          Get-ChildItem -Recurse "$env:RUNNER_TEMP\game" | Select-Object -First 12 FullName,Length
+      - name: ffmpeg for the recording
+        if: steps.req.outputs.url != '' && steps.req.outputs.record == 'true'
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile "$env:RUNNER_TEMP\ffmpeg.zip"
+          Expand-Archive -Path "$env:RUNNER_TEMP\ffmpeg.zip" -DestinationPath "$env:RUNNER_TEMP\ffmpeg"
+          $bin = (Get-ChildItem -Path "$env:RUNNER_TEMP\ffmpeg" -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+      - name: Play the measurement route
+        if: steps.req.outputs.url != ''
+        shell: python
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          import hashlib, json, os, pathlib, subprocess, time, urllib.request, zipfile
+          temp = pathlib.Path(os.environ['RUNNER_TEMP'])
+          exe = next((temp / 'game').rglob('DRENOVAR.exe'))
+          # The release exe runs the script itself (-s); if it does not (no PERF line within a few
+          # minutes), the Godot 4.6.3 Windows editor plays the same pack (--main-pack) with the PC renderer.
+          launcher = [str(exe)]
+          probe = temp / 'probe.log'
+          try:
+              subprocess.run([str(exe), '--headless', '--log-file', str(probe), '-s', str(pathlib.Path('godot/project/qa_perf_1033.gd').resolve()), '--', '--probe-only'],
+                             timeout=300, env={**os.environ, 'APPDATA': str(temp / 'probe-appdata')})
+          except subprocess.TimeoutExpired:
+              pass
+          text = probe.read_text('utf-8', errors='replace') if probe.exists() else ''
+          print('PROBE', 'PERF_PROBE' in text, text[-600:], flush=True)
+          if 'PERF_PROBE' not in text:
+              editor_zip = temp / 'editor.zip'
+              urllib.request.urlretrieve('https://github.com/godotengine/godot/releases/download/4.6.3-stable/Godot_v4.6.3-stable_win64.exe.zip', editor_zip)
+              zipfile.ZipFile(editor_zip).extractall(temp / 'editor')
+              editor = next((temp / 'editor').rglob('Godot_v4.6.3-stable_win64.exe'))
+              launcher = [str(editor), '--main-pack', str(exe.with_suffix('.pck')), '--rendering-method', 'forward_plus']
+              os.environ['DRENOVAR_PC'] = '1'
+              print('LAUNCHER editor + --main-pack', flush=True)
+          script = pathlib.Path('godot/project/qa_perf_1033.gd').resolve()
+          out = temp / 'perf'
+          out.mkdir()
+          # The QA account of the TEST realm only (synthetic data on drenovar-game-test).
+          secret = out / 'qa.secret'
+          secret.write_text(hashlib.sha256(b'drenovar-qa-perf-1033-test-realm').hexdigest())
+          routes = '${{ steps.req.outputs.routes }}'.split(',')
+          record = '${{ steps.req.outputs.record }}' == 'true'
+          summary = []
+          for route in routes:
+              folder = out / route
+              folder.mkdir()
+              env = {**os.environ, 'APPDATA': str(folder / 'appdata'), 'DRENOVAR_PC_WINDOW': 'keep', 'DRENOVAR_PC_BACKGROUND_FPS': '0'}
+              args = [*launcher, '--log-file', str(folder / 'godot.log')]
+              if route == 'headless':
+                  args += ['--headless']
+              elif route == 'video':
+                  # Movie Maker: every frame of 1/30 s of game time is written, however long it takes to draw
+                  # on this machine, so the video shows the game's own motion (not this machine's frame rate).
+                  args += ['--write-movie', str(folder / 'video.avi'), '--fixed-fps', '30', '--resolution', '1280x720', '--position', '40,40']
+              else:
+                  args += ['--resolution', '1600x900', '--position', '40,40']
+              args += ['-s', str(script), '--', '--server=https://drenovar-game-test.ali069587.workers.dev',
+                       '--secret-file=' + str(secret), '--out=' + str(folder / 'perf.json'), '--label=${{ matrix.build }}-' + route]
+              if route == 'video':
+                  args.append('--video')
+              recorder = None
+              if record and route not in ('headless', 'video'):
+                  recorder = subprocess.Popen(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-f', 'gdigrab', '-framerate', '10',
+                      '-offset_x', '40', '-offset_y', '40', '-video_size', '1600x900', '-i', 'desktop', '-c:v', 'libx264', '-preset', 'veryfast',
+                      '-crf', '28', '-pix_fmt', 'yuv420p', str(folder / 'screen.mp4')], stdin=subprocess.PIPE)
+              started = time.time()
+              try:
+                  code = subprocess.run(args, env=env, timeout=4800).returncode
+              except subprocess.TimeoutExpired:
+                  code = 'timeout'
+              if recorder:
+                  recorder.communicate(b'q', timeout=60)
+              if route == 'video' and (folder / 'video.avi').exists():
+                  subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(folder / 'video.avi'), '-c:v', 'libx264', '-preset', 'slow',
+                                  '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', str(folder / 'video.mp4')])
+                  (folder / 'video.avi').unlink()
+              summary.append({'route': route, 'exit': code, 'seconds': round(time.time() - started, 1), 'report': (folder / 'perf.json').exists()})
+              print('ROUTE', json.dumps(summary[-1]), flush=True)
+          (out / 'summary.json').write_text(json.dumps(summary, indent=2))
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.req.outputs.url != ''
+        with:
+          name: windows-perf-${{ matrix.build }}
+          path: |
+            ${{ runner.temp }}/perf/summary.json
+            ${{ runner.temp }}/perf/*/perf.json
+            ${{ runner.temp }}/perf/*/godot.log
+            ${{ runner.temp }}/perf/*/screen.mp4
+            ${{ runner.temp }}/perf/*/video.mp4
+          retention-days: 14

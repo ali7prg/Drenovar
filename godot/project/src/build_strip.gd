@@ -458,6 +458,20 @@ class Swipe extends Control:
 	func _input(event: InputEvent) -> void:
 		if not is_visible_in_tree():
 			return
+		# Mouse wheel over the strip (PC): one card per notch, gliding to the card's edge.
+		if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,
+				MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT] and get_global_rect().has_point(event.position):
+			var forward: bool = event.button_index in [MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_RIGHT]
+			var from: float = settle_target if moving else offset
+			var target := clampf(nearest_stop(from) + (pitch() if forward else -pitch()), 0.0, max_offset())
+			settle_from = offset
+			settle_velocity = 0.0
+			settle_target = target
+			settle_started = Time.get_ticks_usec()
+			moving = true
+			set_process(true)
+			get_viewport().set_input_as_handled()
+			return
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed and get_global_rect().has_point(event.position):
 				mouse_down = true

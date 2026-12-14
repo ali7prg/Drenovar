@@ -1,0 +1,61 @@
+# Exit of the game scene, Linux Godot 4.6.3 --headless --verbose (QA 1033 pc7, item 2)
+
+== pc7 (b25dee59): DRENOVAR_PC=1 --quit-after 3000 -- --server=http://127.0.0.1:8419 --hosted (clean first launch, local accounts server)
+     28 Resource still in use: res://assets/forest_rescue/humans/lf_story_clips.glb (Animation)
+      1 WARNING: ObjectDB instances leaked at exit (run with --verbose for details).
+      1 Resource still in use: res://src/world_cards.gd (GDScript)
+      1 Resource still in use: res://src/v6_services.gd (GDScript)
+      1 Resource still in use: res://src/v6_recruit.gd (GDScript)
+      1 Resource still in use: res://src/v6_queues.gd (GDScript)
+      1 Resource still in use: res://src/v6_panels.gd (GDScript)
+      1 Resource still in use: res://src/v6_menu.gd (GDScript)
+      1 Resource still in use: res://src/v6_economy.gd (GDScript)
+      1 Resource still in use: res://src/v6_build.gd (GDScript)
+      1 Resource still in use: res://src/v6_army.gd (GDScript)
+      1 Resource still in use: res://src/report_row.gd (GDScript)
+      1 Resource still in use: res://assets/forest_rescue/humans/lf_story_clips_lf_civilian_miller_color.jpg (CompressedTexture2D)
+      1 Resource still in use: res://assets/forest_rescue/humans/lf_story_clips.glb (StandardMaterial3D)
+      1 Resource still in use: res://assets/forest_rescue/humans/lf_story_clips.glb (Skin)
+      1 Resource still in use: res://assets/forest_rescue/humans/lf_story_clips.glb (ArrayMesh)
+      1 Resource still in use: res://assets/forest_rescue/humans/lf_story_clips.glb (AnimationLibrary)
+      1 ERROR: 43 resources still in use at exit.
+      1 ERROR: 3 RID allocations of type 'N17RendererSceneCull8InstanceE' were leaked at exit.
+      1 ERROR: 3 RID allocations of type 'N13RendererDummy9DummyMeshE' were leaked at exit.
+      1 ERROR: 3 RID allocations of type 'N13RendererDummy15MaterialStorage13DummyMaterialE' were leaked at exit.
+      1 ERROR: 1 RID allocations of type 'PN13RendererDummy14TextureStorage12DummyTextureE' were leaked at exit.
+      1 ERROR: 1 RID allocations of type 'N13RendererDummy15MaterialStorage11DummyShaderE' were leaked at exit.
+leaked instances: 166
+    101 Leaked instance: RefCounted - Reference count: 0
+     28 Leaked instance: Animation - Reference count: 2
+     10 Leaked instance: GDScript - Reference count: 1
+      3 WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+      3 Leaked instance: StandardMaterial3D - Reference count: 1
+      3 Leaked instance: Node3D - Node path: 
+      3 Leaked instance: MeshInstance3D - Node path: 
+      2 Leaked instance: RefCounted - Reference count: 1
+
+== fixed (final code): DRENOVAR_PC=1 --quit-after 3000 -- --server=http://127.0.0.1:8419 --hosted (clean first launch, local accounts server)
+      1 WARNING: ObjectDB instances leaked at exit (run with --verbose for details).
+leaked instances: 103
+    102 Leaked instance: RefCounted - Reference count: 0
+      1 Hint: Leaked instances typically happen when nodes are removed from the scene tree (with `remove_child()`) but not freed (with `free()` or `queue_free()`).
+
+== pc7: qa_panels_reopen_1033.gd on the V6 fixture (10 windows opened twice, the scene freed, a new scene, the windows again; --verbose exit)
+FAIL the scene's panels, construction strip and 7 windows are freed with it (still alive: panels (refs 10), construction strip (refs 3), menu_view (refs 3), economy_view (refs 3), queue_view (refs 3), army_view (refs 3), service_view (refs 3), world_view (refs 3), recruit (refs 3))
+QA_PANELS_REOPEN checks=43 failures=1
+Leaked instance: RefCounted:922337212876ERROR: 18 resources still in use at exit.
+Resource still in use: res://src/v6_build.gd (GDScript)
+Resource still in use: res://src/v6_panels.gd (GDScript)
+Resource still in use: res://src/v6_recruit.gd (GDScript)
+Resource still in use: res://src/v6_menu.gd (GDScript)
+Resource still in use: res://src/v6_queues.gd (GDScript)
+Resource still in use: res://src/v6_services.gd (GDScript)
+Resource still in use: res://src/v6_army.gd (GDScript)
+Resource still in use: res://src/v6_economy.gd (GDScript)
+Resource still in use: res://src/world_cards.gd (GDScript)
+Resource still in use: res://src/report_row.gd (GDScript)
+
+== fixed: qa_panels_reopen_1033.gd on the V6 fixture (10 windows opened twice, the scene freed, a new scene, the windows again; --verbose exit)
+PASS the scene's panels, construction strip and 7 windows are freed with it (still alive: )
+QA_PANELS_REOPEN checks=43 failures=0
+

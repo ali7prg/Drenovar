@@ -62,7 +62,25 @@ static func set_override(value: int) -> void:
 const GAME_LAYER_SCRIPT := "res://src/forest_rescue/game/forest_game.gd"
 const WORLD_LAYER_SCRIPT := "res://src/forest_rescue/world/forest_world.gd"
 
-const GAME_LAYER := [
+# Both layers use WallGuard, which needs the same terrain, trees and lanes as city marches.
+# Landscape normally has these cached, but either layer must also load independently.
+const SHARED_LAYER := [
+	"res://src/i18n/loc.gd",
+	"res://src/pc/pc_graphics.gd",
+	"res://src/river/river_shape.gd",
+	"res://src/trees/yard_rule.gd",
+	"res://src/beasts/beast_glades.gd",
+	"res://src/field_march/field_rules.gd",
+	"res://src/trees/owner_tree.gdshader",
+	"res://src/trees/owner_tree_card.gdshader",
+	"res://src/trees/owner_trees.gd",
+	"res://src/march_lanes.gd",
+	"res://src/forest_rescue/game/wall_guard.gd",
+]
+
+static var GAME_LAYER := SHARED_LAYER + [
+	"res://src/creature_v2.gdshader",
+	"res://src/creature_visuals.gd",
 	"res://src/forest_rescue/game/adventure_content.gd",
 	"res://src/forest_rescue/game/adventure_client.gd",
 	"res://assets/ui/NotoSerif-Regular.ttf",
@@ -75,14 +93,13 @@ const GAME_LAYER := [
 	"res://src/forest_rescue/game/hud_style.gd",
 	"res://src/forest_rescue/game/hud_art.gd",
 	"res://src/forest_rescue/game/adventure_hud.gd",
+	"res://src/beast_card.gd",
 	"res://src/forest_rescue/game/adventure_panels.gd",
 	"res://src/forest_rescue/game/mechanism_ui.gd",
 	"res://src/forest_rescue/game/intro_director.gd",
 	"res://src/forest_rescue/world/forest_wind.gdshader",
 	"res://src/forest_rescue/world/forest_wind_cutout.gdshader",
 	"res://src/forest_rescue/world/forest_kit.gd",
-	"res://src/creature_v2.gdshader",
-	"res://src/creature_visuals.gd",
 	"res://src/forest_rescue/game/actor_rig.gd",
 	"res://src/forest_rescue/game/path_motion.gd",
 	"res://src/forest_rescue/game/boss_telegraphs.gd",
@@ -92,7 +109,7 @@ const GAME_LAYER := [
 	GAME_LAYER_SCRIPT,
 ]
 
-const WORLD_LAYER := [
+static var WORLD_LAYER := SHARED_LAYER + [
 	"res://src/forest_rescue/world/forest_masks.gd",
 	"res://src/forest_rescue/world/forest_atlas.gd",
 	"res://src/forest_rescue/world/forest_terrain.gd",
@@ -116,6 +133,7 @@ const WORLD_LAYER := [
 	"res://src/forest_rescue/world/forest_ground.gdshader",
 	"res://src/forest_rescue/world/forest_path.gdshader",
 	"res://src/forest_rescue/world/forest_river.gdshader",
+	"res://src/beasts/beast_fight_fade.gd",
 	WORLD_LAYER_SCRIPT,
 ]
 
@@ -135,6 +153,19 @@ static func set_eager(value: int) -> void:
 	_eager_override = value
 
 
+# Wake the loader even if there will be no next frame. During tree_exiting
+# Godot still has the scripts needed by the compiler on the worker thread.
+class PendingLoad:
+	signal finished(active: bool)
+
+	func poll(path: String) -> void:
+		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			finished.emit(true)
+
+	func stop() -> void:
+		finished.emit(false)
+
+
 ## Loads `paths` in order, each on a worker thread (a threaded ResourceLoader request, one at a time,
 ## leaves first): the main thread never compiles a forest script or parses a shader, so the city keeps
 ## its frame rate and the load goes on while the player touches the screen (1023). Up to 1022 each
@@ -143,7 +174,8 @@ static func set_eager(value: int) -> void:
 ## adventure from loading at all (the real client on staging: 90 s of panning, nothing loaded; the
 ## layers were ready 6 s after the finger lifted). `_gate` is no longer used.
 ## `layer` names the list in `progress` (done, total) for the loading indicator.
-static func load_staged(paths: Array, tree: SceneTree, _gate := Callable(), layer := "") -> void:
+static func load_staged(paths: Array, host: Node, _gate := Callable(), layer := "") -> bool:
+	var tree := host.get_tree()
 	if not layer.is_empty():
 		progress[layer] = Vector2i(0, paths.size())
 	var done := 0
@@ -151,15 +183,27 @@ static func load_staged(paths: Array, tree: SceneTree, _gate := Callable(), laye
 		if not ResourceLoader.has_cached(path):
 			staged_last = path
 			if ResourceLoader.load_threaded_request(path) == OK:
-				while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-					await tree.process_frame
+				# Each accepted request gets exactly one matching get, even when
+				# two layers are waiting on the same resource during a reload.
+				var active := true
+				if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+					var request := PendingLoad.new()
+					var poll := request.poll.bind(path)
+					tree.process_frame.connect(poll)
+					host.tree_exiting.connect(request.stop)
+					active = await request.finished
+					tree.process_frame.disconnect(poll)
+					host.tree_exiting.disconnect(request.stop)
 				ResourceLoader.load_threaded_get(path)
+				if not active:
+					return false
 			else:
 				load(path)
 		done += 1
 		if not layer.is_empty():
 			progress[layer] = Vector2i(done, paths.size())
 	staged_last = ""
+	return true
 
 
 ## Per layer ("game", "world"): resources loaded / in the list, for main.gd's loading indicator.
@@ -168,5 +212,5 @@ static var progress: Dictionary = {}
 
 ## Starts the world layer's scripts on a worker as soon as the game layer starts (1023): both lists
 ## compile side by side instead of one after the other; attach_forest_world then finds them cached.
-static func prefetch(paths: Array, tree: SceneTree) -> void:
-	await load_staged(paths, tree, Callable(), "world")
+static func prefetch(paths: Array, host: Node) -> void:
+	await load_staged(paths, host, Callable(), "world")

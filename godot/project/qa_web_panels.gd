@@ -27,6 +27,21 @@ func settle_and_capture(name: String) -> void:
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(capture_dir.path_join(name + ".png"))
 
+# PC 1035 (e6a809a) replaced both docked target sheets with a card to the
+# left of the centred beast. Check rendered bounds including the raised art.
+func check_beast_card(game: Node, scene: String) -> void:
+	var card: Control = game.modal_tools.find_child("BeastCard", true, false)
+	var bounds: Rect2 = game.modal.get_global_rect()
+	var viewport := root.get_visible_rect()
+	check(game.modal_layout == "beast" and game.map_name == scene and card != null, scene + ": beast card missing")
+	check(bounds.end.x < viewport.get_center().x, scene + ": target card covers the creature")
+	check(game.dimmer.color.a == 0.0 and not game.modal_header.visible, scene + ": card hides the map or has the old window header")
+	if card != null:
+		var art := card.find_child("BeastArt", true, false) as TextureRect
+		var rise: float = card.call("overflow")
+		check(art != null and art.texture != null and rise > 40.0, scene + ": missing raised creature art")
+		check(viewport.encloses(bounds.grow_individual(0, rise, 0, 0)), scene + ": art is clipped")
+
 func check_safe(game: Node) -> void:
 	var bounds := Rect2(Vector2.ZERO, root.get_visible_rect().size)
 	check(bounds.encloses(game.modal.get_global_rect()), "Panel went outside the viewport: " + game.modal_title.text)
@@ -111,7 +126,7 @@ func run() -> void:
 	var target: Dictionary = game.state.encounters[0]
 	game.inspect_encounter(target)
 	await settle_and_capture("city-target")
-	check(game.modal.anchor_left == 0 and game.modal.anchor_right < 0.5, "City target is not docked on the left")
+	check_beast_card(game, "city")
 	check(find_button(game.modal_footer, "Атаковать") != null, "City attack action missing")
 	check_safe(game)
 	find_button(game.modal_footer, "Атаковать").pressed.emit()
@@ -129,7 +144,7 @@ func run() -> void:
 	await game.show_scene("world")
 	game.inspect_encounter(game.state.world.encounters[0])
 	await settle_and_capture("world-target")
-	check(game.modal.anchor_left > 0.5, "World target is not docked on the right")
+	check_beast_card(game, "world")
 	check(find_button(game.modal_footer, "Собрать отряд") != null, "Missing assemble action")
 	check_safe(game)
 	find_button(game.modal_footer, "Собрать отряд").pressed.emit()

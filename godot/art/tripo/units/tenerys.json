@@ -1,0 +1,88 @@
+{
+ "src": "Fantasy_Wolf",
+ "old": "../.orig/tenerys_runtime.gltf",
+ "kind": "quad",
+ "landmarks": "../landmarks/Fantasy_Wolf.json",
+ "prefix": "tenerys",
+ "texdir_name": "tenerys_textures",
+ "material": "M_Tenerys_Body",
+ "scale": 3.9,
+ "recenter": {
+  "landmark": "spine2",
+  "bone": "Spine_02"
+ },
+ "lods": {
+  "lod1": {
+   "tris": 24000,
+   "tex": 2048
+  },
+  "lod2": {
+   "tris": 7000,
+   "tex": 1024
+  }
+ },
+ "runtime": {
+  "file": "tenerys_runtime",
+  "mesh": "TENERYS_Body",
+  "material": "M_Tenerys_Body",
+  "roughness": 0.9,
+  "emission": {
+   "rule": "blue",
+   "t": 0.06,
+   "gain": 1.8
+  },
+  "mask_g": "fur"
+ },
+ "weights": "heat",
+ "visibility": true,
+ "old_far": 0.12,
+ "smooth": 2,
+ "quad_regions": {
+  "leg_radius_top": 0.34,
+  "leg_radius_low": 0.34,
+  "tail_radius": 0.45,
+  "jaw_radius": 0.22,
+  "jaw_below": 0.08,
+  "max_hops": 2,
+  "ear_radius": 0.18
+ },
+ "ground": {
+  "clip": "tenerys__idle",
+  "joints": [
+   "Toe_Front_L",
+   "Toe_Front_R",
+   "Toe_Hind_L",
+   "Toe_Hind_R"
+  ],
+  "target_y": "bind"
+ },
+ "retarget": "delta",
+ "delta_ref_clip": "tenerys__idle",
+ "no_deform": [
+  "finger",
+  "MotionRoot",
+  "Tongue",
+  "Cheek"
+ ],
+ "voxel": 0.03,
+ "ground_clips": [
+  "death",
+  "rest"
+ ],
+ "unsplay": {
+  "clips": [
+   "death",
+   "rest"
+  ],
+  "from": 0.12,
+  "to": 0.5,
+  "bones_prefix": [
+   "Shoulder_",
+   "UpperLeg_",
+   "LowerLeg_",
+   "Foot_",
+   "Toe_",
+   "Hip_"
+  ]
+ }
+}

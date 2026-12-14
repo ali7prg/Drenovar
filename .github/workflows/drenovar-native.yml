@@ -15,6 +15,10 @@ concurrency:
 
 env:
   GODOT_VERSION: 4.6.3
+  # Build 1032: the game opens in English by default; the regression suites check the Russian
+  # captions they were written against, so they run with the Russian language (src/i18n/loc.gd).
+  # qa_lang_1032.gd checks the English game separately.
+  DRENOVAR_LANGUAGE: ru
 
 jobs:
   headless-qa:
@@ -45,7 +49,8 @@ jobs:
           # (297 states) and qa_building_services.gd with v6/tests/buildings-ui-local.mjs.
           for scenario in qa_camera_hud qa_runtime qa_batch_parity qa_optimization qa_warriors qa_web_panels \
               qa_city_parity qa_stability qa_panel_latency qa_diagnostics qa_gait qa_network qa_camera_fling qa_idempotency qa_troops06 \
-              qa_api_pool qa_touch_buttons qa_prewarm qa_battle_fx qa_action_ring qa_session_store qa_server_clock qa_build_menu qa_instant_start qa_city_works qa_single_scene qa_hunt qa_world_hunt qa_creatures_v2 qa_creatures_v2_lifecycle qa_workers qa_speedups qa_town_plan qa_legacy_build; do
+              qa_api_pool qa_touch_buttons qa_prewarm qa_battle_fx qa_action_ring qa_session_store qa_server_clock qa_build_menu qa_instant_start qa_city_works qa_single_scene qa_hunt qa_world_hunt qa_creatures_v2 qa_creatures_v2_lifecycle qa_workers qa_speedups qa_town_plan qa_legacy_build \
+              qa_field_turn_1036 qa_edge_lifetime_1036 qa_forest_cancel_1036; do
             if timeout 300 "$GODOT_BIN" --headless --path . -s "$scenario.gd" > "$RUNNER_TEMP/qa/$scenario.log" 2>&1; then
               echo "PASS $scenario: $(grep -E '^QA_[A-Z_]+ ' "$RUNNER_TEMP/qa/$scenario.log" | grep -v REPORT | tail -1)"
             else
@@ -70,10 +75,12 @@ jobs:
           # 1022: «Лес потерянных» world, flow and captives suites (--fixed-fps 30, as recorded).
           # Server-backed: qa_net_1022.gd and qa_forest_v6.gd with godot/tools/qa-v6-1022-server.mjs;
           # 1023: qa_net_1023.gd and qa_safe_area.gd with the same fixture at DRENOVAR_QA_HALL=3.
+          # 1028: qa_anim_1028.gd — the forest and story animation defects of the 1027 QA report
+          # (boss phases, guardian pounce, squad after a fight, march to the cage, the pack's return).
           status=0
-          for scenario in qa_forest_world qa_forest_flow qa_forest_captives; do
+          for scenario in qa_forest_world qa_forest_flow qa_forest_captives qa_anim_1028; do
             if timeout 900 "$GODOT_BIN" --headless --path . --fixed-fps 30 -s "$scenario.gd" > "$RUNNER_TEMP/qa/$scenario.log" 2>&1; then
-              echo "PASS $scenario: $(grep -E '^QA_FOREST[A-Z_]* ' "$RUNNER_TEMP/qa/$scenario.log" | tail -1)"
+              echo "PASS $scenario: $(grep -E '^QA_(FOREST|ANIM)[A-Z0-9_]* ' "$RUNNER_TEMP/qa/$scenario.log" | tail -1)"
             else
               status=1
               echo "::error::FAIL $scenario"

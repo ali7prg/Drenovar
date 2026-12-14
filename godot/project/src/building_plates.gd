@@ -1,4 +1,5 @@
 extends Control
+const Lang = preload("res://src/i18n/loc.gd")
 
 # Name plates over the city buildings: the building name with an outline and a
 # round level badge under it, and a progress bar with the remaining time over the
@@ -128,7 +129,7 @@ func _draw() -> void:
 		if ring_subject != "" and str(building.get("id", "")) == ring_subject:
 			# The open ring carries this building's name and level on its own plate.
 			continue
-		var title: String = "Стены" if marker.kind == "wall" else titles.get(building.type, "")
+		var title: String = Lang.t("Стены") if marker.kind == "wall" else titles.get(building.type, "")
 		if title.is_empty():
 			title = game.building_title(building.type).get_slice("/", 0)
 			titles[building.type] = title
@@ -149,7 +150,7 @@ func _draw() -> void:
 			var at := camera.unproject_position(stage.array_point(tree.p) + Vector3.UP * 7.5)
 			if camera.is_position_behind(stage.array_point(tree.p)):
 				continue
-			draw_name(at, "Рубка", alpha)
+			draw_name(at, Lang.t("Рубка"), alpha)
 			draw_progress(at + Vector2(0, 8), job, alpha)
 	# Plots of new buildings under construction (no building yet).
 	for site in sites:
@@ -201,7 +202,7 @@ func draw_progress(at: Vector2, work: Dictionary, alpha: float) -> void:
 		if bar_floor.size() > 32:
 			bar_floor.clear()
 		bar_floor[key] = fraction
-	var label := "Отправляем…"
+	var label := Lang.t("Отправляем…")
 	if confirmed:
 		label = game.clock_text(ceili((ends - now) / 1000.0)) if now < ends else game.timer_end_label()
 	# An oak pill in a bronze rim: the hourglass, the time in gold, a gold line filling along

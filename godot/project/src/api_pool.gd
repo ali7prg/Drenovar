@@ -1,5 +1,6 @@
 class_name ApiPool
 extends Node
+const Lang = preload("res://src/i18n/loc.gd")
 
 # Keep-alive HTTP(S) connections to the game server.
 #
@@ -496,7 +497,8 @@ func _run(id: int, job: Dictionary) -> void:
 	var parsed: Variant = null
 	if job.parse_json and int(result[0]) == HTTPRequest.RESULT_SUCCESS and not (result[3] as PackedByteArray).is_empty():
 		var json := JSON.new()
-		if json.parse((result[3] as PackedByteArray).get_string_from_utf8()) == OK:
+		# 1032: the server's Russian texts in the chosen language (here, off the frame).
+		if json.parse(Lang.localize_json((result[3] as PackedByteArray).get_string_from_utf8())) == OK:
 			parsed = json.data
 	result.append(parsed)
 	_finished.emit.call_deferred(id, result)

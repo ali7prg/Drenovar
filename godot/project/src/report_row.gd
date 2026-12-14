@@ -2,6 +2,7 @@ extends Button
 ## A battle report in the chronicle (premium UI stage 4a, ui_premium/STAGE4A.md), one drawn
 ## node: the outcome medallion, an enamel badge (Победа / Поражение / Разведка), the
 ## opponent and its level, when it was, the losses and the spoils with resource icons.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 
@@ -27,10 +28,10 @@ func _init() -> void:
 static func badge_of(value: String) -> Array:
 	match value:
 		"victory":
-			return ["Победа", Color("#2e7a32"), "kit_emb_sword"]
+			return [Lang.t("Победа"), Color("#2e7a32"), "kit_emb_sword"]
 		"scout":
-			return ["Разведка", Color("#2f6aa8"), "kit_emb_map"]
-	return ["Поражение", Color("#a8231d"), "kit_emb_shield"]
+			return [Lang.t("Разведка"), Color("#2f6aa8"), "kit_emb_map"]
+	return [Lang.t("Поражение"), Color("#a8231d"), "kit_emb_shield"]
 
 func _draw() -> void:
 	var mode := get_draw_mode()

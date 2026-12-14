@@ -85,15 +85,48 @@ class Counters(ctypes.Structure):
                                           'unpaged', 'pagefile', 'peak_pagefile', 'private')]
 
 
+def resize_window(pid, target):
+    # The game clamps a saved window to the desktop at startup. Test a manual
+    # resize as well, including a larger client area on a small CI desktop.
+    from ctypes import wintypes as w
+    api = ctypes.WinDLL('user32', use_last_error=True)
+    handle = w.HWND
+    rect_p = ctypes.POINTER(w.RECT)
+    api.GetWindowThreadProcessId.argtypes = [handle, ctypes.POINTER(w.DWORD)]
+    api.IsWindowVisible.argtypes = [handle]
+    api.GetClientRect.argtypes = api.GetWindowRect.argtypes = [handle, rect_p]
+    api.SetWindowPos.argtypes = [handle, handle, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]
+    callback = ctypes.WINFUNCTYPE(w.BOOL, handle, w.LPARAM)
+
+    @callback
+    def visit(hwnd, _):
+        owner, client, outer = w.DWORD(), w.RECT(), w.RECT()
+        api.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and api.IsWindowVisible(hwnd) and api.GetClientRect(hwnd, ctypes.byref(client)):
+            if client.right >= 1024 and client.bottom >= 600 and (client.right, client.bottom) != target:
+                if api.GetWindowRect(hwnd, ctypes.byref(outer)):
+                    width = target[0] + outer.right - outer.left - client.right
+                    height = target[1] + outer.bottom - outer.top - client.bottom
+                    # Asynchronous request. Never block the watchdog on a first shader compile.
+                    api.SetWindowPos(hwnd, None, 0, 0, width, height, 0x4000 | 0x0010 | 0x0004)
+        return True
+
+    api.EnumWindows(visit, 0)
+
+
 def monitor(proc):
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     handle = ctypes.c_void_p(int(proc._handle))
     start = time.monotonic()
     samples = []
     timed_out = False
+    next_resize = 3.0
     while True:
         wall = time.monotonic() - start
         done = proc.poll() is not None
+        if not done and wall >= next_resize and (TOUR or QHD):
+            resize_window(proc.pid, (1280, 720) if TOUR else (2560, 1440))
+            next_resize = wall + 5.0
         times = (ctypes.c_uint64 * 4)()
         io = (ctypes.c_uint64 * 6)()
         mem = Counters()
@@ -187,6 +220,11 @@ def measure(name, spec):
                '--autoplay=accounts', '--autoplay-step=first', '--autoplay-skip-at=20']
     if TOUR or QHD:
         env['DRENOVAR_LANGUAGE'] = 'ru'
+        del env['DRENOVAR_PC_WINDOW']
+        profile = Path(env['APPDATA']) / 'Godot' / 'app_userdata' / 'DRENOVAR'
+        profile.mkdir(parents=True, exist_ok=True)
+        size = '1280, 720' if TOUR else '2560, 1440'
+        (profile / 'pc_display.cfg').write_text('[window]\nfullscreen=false\nsize=Vector2i(' + size + ')\n', 'utf-8')
         resolution = '1280x720' if TOUR else '2560x1440'
         command[command.index('--resolution') + 1] = resolution
         command.insert(1, '--windowed')
@@ -235,6 +273,7 @@ def measure(name, spec):
     if TOUR or QHD:
         result['requested_size'] = resolution
         result['ok'] = result['ok'] and result['platform'].get('window') == ('(1280, 720)' if TOUR else '(2560, 1440)')
+        result['ok'] = result['ok'] and all(f"{shot['width']}x{shot['height']}" == resolution for shot in shots.values())
     print('Checks', result['checks'], result['failed_check_indexes'], 'shots', list(shots), flush=True)
     (dest / 'samples.json').write_text(json.dumps(samples, indent=2), encoding='utf-8')
     (dest / 'summary.json').write_text(json.dumps(result, indent=2), encoding='utf-8')

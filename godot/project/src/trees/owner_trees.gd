@@ -362,9 +362,13 @@ static func batch_city_forest(stage: Node3D, group: Node3D, entries: Array, fell
 ## The world map's trees (landscape.build_world_scenery): per species a near batch (LOD3), a far batch
 ## (crossed cards, no shadows) and, for the trees that had one, an overview silhouette batch.
 ## items: data.environment entries whose id is in WORLD_TREES; specs: data.environmentModels.
-static func batch_world_trees(stage: Node3D, parent: Node3D, items: Array, specs: Dictionary, tilt: float) -> int:
+static func batch_world_trees(stage: Node3D, parent: Node3D, items: Array, specs: Dictionary, tilt: float, slice_started := -1) -> int:
 	var groups := {}         # "species:canopy" -> [transforms]
+	var processed := 0
 	for item: Dictionary in items:
+		processed += 1
+		if slice_started >= 0 and processed % 256 == 0:
+			slice_started = await stage.setup_slice(slice_started)
 		var mapped: Array = WORLD_TREES.get(String(item.id), [LEAFY, 4.0])
 		var spec: Dictionary = specs.get(String(item.id), {})
 		var canopy: Variant = spec.get("canopy")
@@ -385,11 +389,17 @@ static func batch_world_trees(stage: Node3D, parent: Node3D, items: Array, specs
 		if meshes.is_empty():
 			continue
 		count += transforms.size()
+		if slice_started >= 0:
+			slice_started = await stage.setup_slice(slice_started)
 		stage.batch_mesh(parent, meshes[3], Transform3D.IDENTITY, cells, transforms.size(), lit_material(species),
 			{"far": false, "tree": true, "detail": false, "resource": false, "canopy": silhouette, "owner_tree": species})
+		if slice_started >= 0:
+			slice_started = await stage.setup_slice(slice_started)
 		stage.batch_mesh(parent, card_mesh(species), Transform3D.IDENTITY, cells, transforms.size(), card_material(),
 			{"far": true, "tree": true, "detail": false, "resource": false, "canopy": silhouette, "owner_tree": species})
 		if silhouette:
+			if slice_started >= 0:
+				slice_started = await stage.setup_slice(slice_started)
 			stage.batch_mesh(parent, top_mesh(species, tilt), Transform3D.IDENTITY, cells, transforms.size(), card_material(),
 				{"far": true, "tree": true, "detail": false, "resource": false, "silhouette": true, "canopy": true, "owner_tree": species})
 	return count

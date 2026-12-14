@@ -362,6 +362,7 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 		await preload("res://src/fog/world_edge.gd").build(self)
 		await yield_frame()
 		build_world_roads()
+		await WorldAim.prepare_floor(self)
 	if not saved_view.is_empty():
 		target = saved_view.target
 		zoom = saved_view.zoom
@@ -1379,7 +1380,7 @@ func build_world_scenery() -> void:
 				distant_canopies[key] = []
 			distant_canopies[key].append(model_transform(item.x, item.y, item.z, 0.0, item.scale * canopy.scale))
 	if not owner_trees.is_empty():
-		OwnerTrees.batch_world_trees(self, scenery, owner_trees, data.environmentModels, WORLD_CAMERA_TILT)
+		await OwnerTrees.batch_world_trees(self, scenery, owner_trees, data.environmentModels, WORLD_CAMERA_TILT, slice_started)
 		slice_started = await setup_slice(slice_started)
 	for key in distant_canopies:
 		var transforms: Array = distant_canopies[key]
@@ -1548,13 +1549,16 @@ func build_towns() -> void:
 	group.name = "Settlements"
 	add_child(group)
 	var batches := {"hall":[], "house":[]}
+	var started := Time.get_ticks_usec()
 	for site in data.sites:
+		started = await setup_slice(started)
 		for part in site.parts:
 			batches[part.key].append(model_transform(float(part.x), float(part.y), float(part.z),
 				float(part.rotation), float(part.scale)))
 	for key in batches:
 		var transforms: Array = batches[key]
 		var cells := group_placements(transforms, 6.0)
+		started = await setup_slice(started)
 		var layer := {"town":true, "far":false, "tree":false, "detail":false, "resource":false}
 		var first_batch := render_batches.size()
 		batch_model(group, data.models[key].path, transforms, null, layer, cells)

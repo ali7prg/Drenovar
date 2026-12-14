@@ -5,6 +5,23 @@ extends SceneTree
 # It does not measure GPU time or iPhone memory; it detects main-thread stalls
 # and leaks that are platform-independent.
 
+const WorldAim = preload("res://src/beasts/world_aim.gd")
+
+# Landscape.setup calls present() before its first update_camera(). Observe that
+# boundary so floor_aim's synchronous fallback cannot mask a missing preparation.
+class FloorProbe:
+	extends "res://src/combat_presentation.gd"
+	var first := true
+	var stage_id := 0
+	var grid := PackedFloat32Array()
+
+	func frame(state: Dictionary, now: float, map_name: String) -> Dictionary:
+		if first and map_name == "world":
+			first = false
+			stage_id = WorldAim._floor_of
+			grid = WorldAim.floor_grid
+		return super.frame(state, now, map_name)
+
 var failures: Array[String] = []
 var checks := 0
 var worst_frame_ms := 0.0
@@ -30,6 +47,19 @@ func _process(_delta: float) -> bool:
 func memory_mb() -> float:
 	return Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
 
+func check_floor(stage: Node3D, probe: FloorProbe) -> Dictionary:
+	var values := probe.grid.size()
+	var prepared := probe.stage_id == stage.get_instance_id() and values == 241 * 193
+	check(prepared, "World floor was not ready before the first camera pose (%d values)" % values)
+	var reused := is_same(probe.grid, WorldAim.floor_grid)
+	check(reused, "The first camera pose rebuilt the prepared floor")
+	# Run the reference pass outside the switch timer. Compare every float bit for bit.
+	var before := probe.grid.to_byte_array()
+	var identical := WorldAim.build_floor(stage) and before == WorldAim.floor_grid.to_byte_array()
+	check(identical, "Sliced and synchronous world floors differ")
+	probe.grid = PackedFloat32Array()
+	return {"values": values, "prepared": prepared, "reused": reused, "identical": identical}
+
 func measure_switch(game: Node, scene: String) -> Dictionary:
 	worst_frame_ms = 0.0
 	last_frame_us = 0
@@ -52,7 +82,15 @@ func run() -> void:
 	await process_frame
 	var report := {"boot_ms": Time.get_ticks_msec() - boot, "boot_memory_mb": snappedf(memory_mb(), 0.1), "cycles": []}
 	game.smoke = true
+	var landscape: Script = game.stage.get_script()
+	var probe := FloorProbe.new()
+	var observe_world := func(child: Node):
+		if child.get_script() == landscape:
+			child.combat_view = probe
+	game.child_entered_tree.connect(observe_world)
 	var first_world := await measure_switch(game, "world")
+	game.child_entered_tree.disconnect(observe_world)
+	report.world_floor = check_floor(game.stage, probe)
 	report.first_world = first_world
 	# Desktop CPU budget; the world build is time-sliced (0.5.9: ~70-105 ms frames).
 	check(first_world.worst_frame_ms < 60.0, "World load frame spike: %.1f ms" % first_world.worst_frame_ms)

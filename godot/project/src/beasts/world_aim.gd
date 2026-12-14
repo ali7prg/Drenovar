@@ -217,14 +217,50 @@ static func floor_at(x: float, z: float) -> float:
 ## Builds `floor_grid` for this stage's world map: the land (world_heights), every tree's top (OwnerTrees.WORLD_TREES
 ## heights × scale, a crown of 0.3 of it) and every solid model's (its mesh box × scale; grass, flowers and other
 ## details left out), EYE_CLEAR above, then slope-limited (a cone of FLOOR_SLOPE under every point).
+static func prepare_floor(stage: Node3D) -> void:
+	# Keep the grid private until both passes have finished. A world prewarm
+	# may yield to the active settlement for several frames.
+	var heights: PackedFloat32Array = stage.world_heights
+	if not BeastGlades.enabled or not floor_on or heights.size() != GRID_W * GRID_H:
+		return
+	var g := heights.duplicate()
+	var items: Array = stage.data.get("environment", [])
+	var specs: Dictionary = stage.data.get("environmentModels", {})
+	var started := Time.get_ticks_usec()
+	for first in range(0, items.size(), 128):
+		_raise_obstacles(g, specs, items, first, mini(first + 128, items.size()))
+		started = await stage.setup_slice(started)
+	_add_clearance(g)
+	for first in range(0, GRID_H, 16):
+		_forward(g, first, mini(first + 16, GRID_H))
+		started = await stage.setup_slice(started)
+	for first in range(GRID_H - 1, -1, -16):
+		_backward(g, first, maxi(first - 16, -1))
+		started = await stage.setup_slice(started)
+	floor_grid = g
+	_floor_of = stage.get_instance_id()
+
+
+# Synchronous fallback for callers outside landscape.setup, e.g. another stage
+# has since replaced the cached grid. Same order and bounds as the sliced pass.
 static func build_floor(stage: Node3D) -> bool:
 	var heights: PackedFloat32Array = stage.world_heights
 	if heights.size() != GRID_W * GRID_H:
 		return false
 	var g := heights.duplicate()
-	var data: Dictionary = stage.data
-	var specs: Dictionary = data.get("environmentModels", {})
-	for item: Dictionary in data.get("environment", []):
+	var items: Array = stage.data.get("environment", [])
+	_raise_obstacles(g, stage.data.get("environmentModels", {}), items, 0, items.size())
+	_add_clearance(g)
+	_forward(g, 0, GRID_H)
+	_backward(g, GRID_H - 1, -1)
+	floor_grid = g
+	_floor_of = stage.get_instance_id()
+	return true
+
+
+static func _raise_obstacles(g: PackedFloat32Array, specs: Dictionary, items: Array, first: int, stop: int) -> void:
+	for index in range(first, stop):
+		var item: Dictionary = items[index]
 		var id := String(item.get("id", ""))
 		var spec: Dictionary = specs.get(id, {})
 		if spec.is_empty() or (spec.get("detail", false) and not spec.get("tree", false)):
@@ -249,12 +285,18 @@ static func build_floor(stage: Node3D) -> bool:
 				if dx * dx + dz * dz <= (reach + GRID_STEP) * (reach + GRID_STEP):
 					var k := j * GRID_W + i
 					g[k] = maxf(g[k], y)
+
+
+static func _add_clearance(g: PackedFloat32Array) -> void:
 	for k in g.size():
 		g[k] += EYE_CLEAR
-	# two passes of a max-plus chamfer transform: g(p) ≥ g(q) − FLOOR_SLOPE · d(p, q)
+
+
+# Two passes of a max-plus chamfer transform: g(p) ≥ g(q) − FLOOR_SLOPE · d(p, q).
+static func _forward(g: PackedFloat32Array, first: int, stop: int) -> void:
 	var a := FLOOR_SLOPE * GRID_STEP
 	var b := a * 1.41421356
-	for j in GRID_H:
+	for j in range(first, stop):
 		for i in GRID_W:
 			var k := j * GRID_W + i
 			var v := g[k]
@@ -264,7 +306,12 @@ static func build_floor(stage: Node3D) -> bool:
 				if i > 0: v = maxf(v, g[k - GRID_W - 1] - b)
 				if i < GRID_W - 1: v = maxf(v, g[k - GRID_W + 1] - b)
 			g[k] = v
-	for j in range(GRID_H - 1, -1, -1):
+
+
+static func _backward(g: PackedFloat32Array, first: int, stop: int) -> void:
+	var a := FLOOR_SLOPE * GRID_STEP
+	var b := a * 1.41421356
+	for j in range(first, stop, -1):
 		for i in range(GRID_W - 1, -1, -1):
 			var k := j * GRID_W + i
 			var v := g[k]
@@ -274,9 +321,6 @@ static func build_floor(stage: Node3D) -> bool:
 				if i < GRID_W - 1: v = maxf(v, g[k + GRID_W + 1] - b)
 				if i > 0: v = maxf(v, g[k + GRID_W - 1] - b)
 			g[k] = v
-	floor_grid = g
-	_floor_of = stage.get_instance_id()
-	return true
 
 
 static func _model_box(path: String, id: String) -> AABB:

@@ -198,6 +198,12 @@ def measure(name, spec):
     text = log.read_text(encoding='utf-8', errors='replace') if log.exists() else ''
     result['script_errors'] = text.count('SCRIPT ERROR:')
     result['engine_errors'] = text.count('ERROR:')
+    # First launch with a clean local profile. Keep the failure reason
+    # while omitting anything that could carry a URL or account data.
+    errors = [line for line in text.splitlines() if 'ERROR:' in line]
+    result['error_lines'] = sorted({line[:240] for line in errors
+                                    if not re.search(r'(?i)://(?!/)|@|token|secret|session|password|authorization|bearer|[a-z0-9_-]{48}', line)})[:20]
+    print('First launch', result['platform'], 'engine errors', len(errors), result['error_lines'], flush=True)
     result['ok'] = bool(result['game_passed'] and not process['timeout'] and process['exit_code'] == 0
                         and report.get('build') == spec['build'] and report.get('accounts_step') == 'first'
                         and result['platform']['os'] == 'Windows' and result['all_frames'].get('frames', 0)

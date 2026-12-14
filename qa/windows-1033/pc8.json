@@ -1,0 +1,18 @@
+{
+  "note": "Windows check of the published 1034 pc1 against 1033 pc9 on windows-2022 (TEST server drenovar-game-test, quests-1034): skip intro, exit, gpu route (graphics «Auto»). qa/windows-1033/pc8_check.py",
+  "new": "desktop-v0.6.0-b1034-pc1",
+  "old": "desktop-v0.6.0-b1033-pc9",
+  "server": "https://drenovar-game-test.ali069587.workers.dev",
+  "skip_at": 20,
+  "login_at": [
+    1,
+    6,
+    20
+  ],
+  "gpu_views": "city-70",
+  "scenarios": [
+    "skip",
+    "exit",
+    "gpu"
+  ]
+}

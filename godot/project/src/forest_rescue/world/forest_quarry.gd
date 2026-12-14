@@ -2,7 +2,8 @@ extends Node3D
 ## Layout pass 4 (art/01 SW quarry): clean terraced limestone ledges round the quarry pit — flat lit tops,
 ## vertical shaded faces, warm cream limestone (the kit limestone texture through the painted `limestone`
 ## look: noise compressed, strata) — and a tall timber crane with a boom over the pit. Client visuals only:
-## the terraces stay off every trail, glade 05 and the mine mouth; hidden under unexplored fog like every
+## the terraces stay off every trail, every glade (build 1026: the ledges ran through the cage and the
+## fight of «Шёпот елей», 4 m from its centre) and the mine mouth; hidden under unexplored fog like every
 ## forest visual (update_view).
 
 const ForestKit = preload("res://src/forest_rescue/world/forest_kit.gd")
@@ -17,14 +18,21 @@ const SEG_DEG := 3.0
 const TRAIL_KEEP := 3.4          # m: no ledge within this of a trail centre line
 const MINE_KEEP := 5.2           # m: the mine mouth stays open
 const LIGHT_MIX := 0.42
+## Build 1026: a glade keeps its clearing plus this margin free of ledges (the squad, the guardian and
+## the fight ring stand round the cage), the crane keeps a little more.
+const GLADE_KEEP := 3.0
+const CRANE_GLADE_KEEP := 6.0
 
 var items: Array = []            # [{node, center: Vector2, radius}]
 
 
 ## center / axis: quarry pit centre and the direction (rad) toward the mine and the cliff arc.
 ## route_dist: Callable(x, z) -> distance to the nearest trail centre line.
+## glades: [[Vector2 centre, float clearing radius], ...] of every place (kept free of ledges and the crane).
 func build(center: Vector2, axis: float, mine: Vector2, glade: Vector2, glade_r: float, height_fn: Callable,
-		route_dist: Callable) -> void:
+		route_dist: Callable, glades: Array = []) -> void:
+	var keep: Array = glades.duplicate()
+	keep.append([glade, glade_r])
 	var h0: float = height_fn.call(center.x, center.y)
 	var r0 := maxf(11.5, center.distance_to(mine) + 2.6)
 	var st := SurfaceTool.new()
@@ -35,24 +43,30 @@ func build(center: Vector2, axis: float, mine: Vector2, glade: Vector2, glade_r:
 		var top_base := h0 + (k + 1) * TIER_RISE
 		var half := deg_to_rad(float(HALF_SPAN[k]))
 		var n := int(ceil(rad_to_deg(2.0 * half) / SEG_DEG))
-		var keep: Array[bool] = []
+		var kept: Array[bool] = []
 		for i in n:
 			var a := axis - half + 2.0 * half * (i + 0.5) / n
 			var mid := center + Vector2(cos(a), sin(a)) * (r_in + TIER_DEPTH * 0.5)
 			var face := center + Vector2(cos(a), sin(a)) * r_in
 			var ok: bool = float(route_dist.call(mid.x, mid.y)) > TRAIL_KEEP and float(route_dist.call(face.x, face.y)) > TRAIL_KEEP
-			ok = ok and mid.distance_to(glade) > glade_r + 2.0 and face.distance_to(mine) > MINE_KEEP and mid.distance_to(mine) > MINE_KEEP
-			keep.append(ok)
+			ok = ok and face.distance_to(mine) > MINE_KEEP and mid.distance_to(mine) > MINE_KEEP
+			# every glade: the ledge's face, middle and back (with the last tier's slope) stay outside
+			var back := center + Vector2(cos(a), sin(a)) * (r_in + TIER_DEPTH + (3.2 if k == TIERS - 1 else 0.0))
+			for spot: Array in keep:
+				var g: Vector2 = spot[0]
+				var clear: float = float(spot[1]) + GLADE_KEEP + 0.5 * SEG_DEG * PI / 180.0 * r_in
+				ok = ok and face.distance_to(g) > clear and mid.distance_to(g) > clear and back.distance_to(g) > clear
+			kept.append(ok)
 		# drop isolated short runs (they read as loose boxes between trails)
 		var run_start := 0
 		for i in n + 1:
-			if i == n or not keep[i]:
+			if i == n or not kept[i]:
 				if i - run_start < 4:
 					for j in range(run_start, i):
-						keep[j] = false
+						kept[j] = false
 				run_start = i + 1
 		for i in n:
-			if not keep[i]:
+			if not kept[i]:
 				continue
 			var a0 := axis - half + 2.0 * half * i / n
 			var a1 := axis - half + 2.0 * half * (i + 1) / n
@@ -75,9 +89,9 @@ func build(center: Vector2, axis: float, mine: Vector2, glade: Vector2, glade_r:
 			_quad(st, Vector3(i0.x, b0, i0.y), Vector3(i0.x, top, i0.y), Vector3(i1.x, top, i1.y), Vector3(i1.x, b1, i1.y),
 				nrm, 0.62, false)
 			# side caps where the ledge ends
-			if i == 0 or not keep[i - 1]:
+			if i == 0 or not kept[i - 1]:
 				_side(st, i0, o0, top, height_fn, Vector3(sin(a0), 0, -cos(a0)))
-			if i == n - 1 or not keep[i + 1]:
+			if i == n - 1 or not kept[i + 1]:
 				_side(st, i1, o1, top, height_fn, Vector3(-sin(a1), 0, cos(a1)))
 			# the last ledge slopes back down into the ground
 			if k == TIERS - 1:
@@ -97,7 +111,6 @@ func build(center: Vector2, axis: float, mine: Vector2, glade: Vector2, glade_r:
 		material.set_shader_parameter("albedo_color", Color(1.12, 1.02, 0.84))     # warm cream (art/01 quarry)
 		material.set_shader_parameter("limestone_base_y", h0)
 		material.set_shader_parameter("ao_floor", 0.3)
-		material.set_shader_parameter("vertex_wind", false)
 	mesh.surface_set_material(0, material)
 	var node := MeshInstance3D.new()
 	node.name = "QuarryTerraces"
@@ -105,7 +118,7 @@ func build(center: Vector2, axis: float, mine: Vector2, glade: Vector2, glade_r:
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	add_child(node)
 	items.append({"node": node, "center": center, "radius": r0 + TIERS * TIER_DEPTH + 3.0})
-	_build_crane(center, axis, mine, r0, h0, height_fn, route_dist)
+	_build_crane(center, axis, mine, r0, h0, height_fn, route_dist, keep)
 	print("ForestQuarry: ", items.size(), " items (terraces + crane) r0=", snappedf(r0, 0.1))
 
 
@@ -135,14 +148,17 @@ func _side(st: SurfaceTool, inner: Vector2, outer: Vector2, top: float, height_f
 const CRANE_SCALE := 1.8
 
 func _build_crane(center: Vector2, axis: float, mine: Vector2, r0: float, h0: float, height_fn: Callable,
-		route_dist: Callable) -> void:
+		route_dist: Callable, keep: Array = []) -> void:
 	var spot := Vector2.INF
 	for clearance: Array in [[4.5 + 2.6 * (CRANE_SCALE - 1.0), 6.5 + 3.0 * (CRANE_SCALE - 1.0)], [4.5, 6.5]]:
 		for side: float in [1.0, -1.0]:
 			for off: float in [52.0, 62.0, 42.0, 72.0]:
 				var a: float = axis + side * deg_to_rad(off)
 				var p := center + Vector2(cos(a), sin(a)) * (r0 + TIER_DEPTH * 1.5)
-				if float(route_dist.call(p.x, p.y)) > float(clearance[0]) and p.distance_to(mine) > float(clearance[1]):
+				var off_glades := true
+				for g: Array in keep:
+					off_glades = off_glades and p.distance_to(g[0]) > float(g[1]) + CRANE_GLADE_KEEP + 2.0 * CRANE_SCALE
+				if float(route_dist.call(p.x, p.y)) > float(clearance[0]) and p.distance_to(mine) > float(clearance[1]) and off_glades:
 					spot = p
 					break
 			if spot != Vector2.INF:

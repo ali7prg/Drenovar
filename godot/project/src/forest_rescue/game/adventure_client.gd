@@ -6,6 +6,7 @@ extends RefCounted
 ##   key and the SAME body, so the server can only apply it once.
 ## * Events of a command response are deduplicated by revision + type (+ identity fields).
 ## * The client never sends success flags, rewards, positions, time or revision.
+const Lang = preload("res://src/i18n/loc.gd")
 
 signal state_changed(adv: Dictionary, previous: Dictionary)
 signal events_arrived(events: Array)
@@ -264,9 +265,9 @@ func classify(response: Dictionary) -> String:
 				or response.get("unreadable", false):
 			return "uncertain"
 		return "definitive"
-	if code == LOCAL_BUSY:
+	if code == Lang.t(LOCAL_BUSY):
 		return "busy"
-	if code in TRANSPORT_ERRORS or code.begins_with("Сервер вернул неожиданный ответ"):
+	if code in TRANSPORT_ERRORS.map(func(e: String) -> String: return Lang.t(e)) or code.begins_with(Lang.t("Сервер вернул неожиданный ответ")):
 		return "uncertain"
 	return "definitive"
 

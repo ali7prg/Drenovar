@@ -12,3 +12,4 @@
 **/node_modules/
 **/*.blend1
 godot/project/.qa_tmp/
+godot/art/tripo/.orig/

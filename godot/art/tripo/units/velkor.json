@@ -1,0 +1,94 @@
+{
+ "src": "Forest_Spirit",
+ "old": "../.orig/velkor_runtime.gltf",
+ "kind": "quad",
+ "landmarks": "../landmarks/Forest_Spirit.json",
+ "prefix": "velkor",
+ "texdir_name": "velkor_textures",
+ "material": "M_Velkor_Body",
+ "scale": 3.8,
+ "recenter": {
+  "landmark": "spine2",
+  "bone": "Spine_02"
+ },
+ "lods": {
+  "lod1": {
+   "tris": 26000,
+   "tex": 2048
+  },
+  "lod2": {
+   "tris": 8000,
+   "tex": 1024
+  }
+ },
+ "runtime": {
+  "file": "velkor_runtime",
+  "mesh": "VELKOR_Body",
+  "material": "M_Velkor_Body",
+  "roughness": 0.9,
+  "emission": {
+   "rule": "green",
+   "t": 0.1,
+   "gain": 2.0
+  },
+  "mask_g": "moss"
+ },
+ "quad_regions": {
+  "leg_radius_top": 0.36,
+  "leg_radius_low": 0.3,
+  "tail_radius": 0.4,
+  "jaw_radius": 0.2,
+  "ear_radius": 0.14,
+  "ruff_margin": 0.15,
+  "max_hops": 2,
+  "antler_back": 0.5
+ },
+ "ground": {
+  "clip": "velkor__idle",
+  "joints": [
+   "Toe_Front_L",
+   "Toe_Front_R",
+   "Toe_Hind_L",
+   "Toe_Hind_R"
+  ],
+  "target_y": "bind"
+ },
+ "retarget": "delta",
+ "delta_ref_clip": "velkor__idle",
+ "weights": "heat",
+ "no_deform": [
+  "finger",
+  "MotionRoot",
+  "Tongue",
+  "Cheek"
+ ],
+ "voxel": 0.03,
+ "smooth": 2,
+ "delta_scale": {
+  "Tail_": 0.35,
+  "UpperLeg_Hind": 0.7,
+  "Hip_": 0.7
+ },
+ "ground_clips": [
+  "death",
+  "rest"
+ ],
+ "unsplay": {
+  "clips": [
+   "death",
+   "rest"
+  ],
+  "from": 0.12,
+  "to": 0.5,
+  "bones_prefix": [
+   "Shoulder_",
+   "UpperLeg_",
+   "LowerLeg_",
+   "Foot_",
+   "Toe_",
+   "Hip_"
+  ]
+ },
+ "ground_pct": 4.0,
+ "ground_sink": 0.04
+}

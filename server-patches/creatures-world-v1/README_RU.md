@@ -1,10 +1,12 @@
-# creatures-world-v1 — Камнеклык и Горный Драгор на общей карте (предложение, не применено)
+# creatures-world-v1 — Камнеклык и Горный Драгор на общей карте
 
-**Статус:** патч подготовлен и проверен локально, **в `ali7prg/drenovar-server` не внесён и никуда не
-выложен**. Он меняет оригинальный файл v92 `gameplay37/server/world62.mjs`; по правилам репозитория
-сервера такую правку одобряет владелец (новый SHA-256 вносится в
-`PATCHES/approved-original-modifications.json` только после ревью). Клиент из этой же ветки работает
-и без патча: на карте тогда, как и сейчас, только `velkor-1..3`.
+**Статус:** одобрен владельцем 29.11.2026 и **выложен** на боевой Worker `drenovar-game` 29.11.2026 в 09:11 UTC,
+вместе с `kornelom-world-v1`. Версия `614b474d`, коммит выкладки `b335795`. Применён в `ali7prg/drenovar-server`, ветка
+`claude/festive-tesla-20848f-live` (коммит `921d96f`), поверх боевого кода `174a310` (`08db61a`). Журнал:
+`v6/runtime-evidence-1027/production-deployment.json` там же.
+
+Патч готовили на `c6dbdb4`, на боевую базу он лёг без изменений. Ветка `claude/festive-tesla-20848f`
+(коммит `b4c53bd`) устарела.
 
 База: `drenovar-server` ветка `codex/combat-live-repair-20261116`, коммит `c6dbdb4`
 (в ней работающий сейчас V6 runtime `e5062aa`). Патч применяется без конфликтов (`git apply --check`).
@@ -26,16 +28,14 @@ dragor-1 (−72.5, −87.5), dragor-2 (70, −95), dragor-3 (−102.5, −97.5).
 * `node --test v6/tests/*.test.mjs` — **75/75** (включая 5 новых).
 * `python3 tools/run_original_tests.py` — **12/12** оригинальных файлов тестов.
 * `node cloudflare_transfer/tests/*.mjs` — **4/4**.
-* `python3 DEPLOYMENT/verify_current_sources.py` ожидаемо отметит изменённый `world62.mjs`, пока владелец
-  не одобрит и не закрепит его хеш.
 
-## Как применить после ревью
+## Как применить на чистую базу
 
 ```bash
 cd drenovar-server && git checkout -b feature/creatures-world-v1 c6dbdb4
-git apply ../Drenovar/server-patches/creatures-world-v1/creatures-world-v1.patch
+git apply PATCHES/creatures-world-v1.patch   # в этом репозитории: server-patches/creatures-world-v1/
 sha256sum DRENOVAR-Server-v92/gameplay37/server/world62.mjs   # ожидается 5130268e9f3ae797244234bac030e04d72078341bff30cf5e128ef5a88a85745
-# после одобрения: внести этот хеш в PATCHES/approved-original-modifications.json, затем полный набор проверок
+# этот хеш закреплён в PATCHES/approved-original-modifications.json
 ```
 
 SHA-256 файла патча: `a83129e7adbff537982399f1f115241bce445764958c43a8e0b0b0510155a9ec`.

@@ -21,7 +21,27 @@ func run() -> void:
 		await process_frame
 	if game.endpoint != "https://drenovar-game.ali069587.workers.dev": failures.append("unexpected game server")
 	if game.api.requests_total != 0: failures.append("fresh install must wait for account confirmation")
-	if not game.modal.visible or game.modal_title.text != "Аккаунт": failures.append("account entry missing")
+	# Build 1032: a fresh install opens in English (the default; «Language · Язык» in the menu switches it),
+	# with the English table and the story layer's Russian table packed.
+	var Lang = load("res://src/i18n/loc.gd")
+	if Lang.language != "en": failures.append("a fresh install must start in English")
+	if Lang.table.size() < 2000 or Lang.ru_table.is_empty() or Lang.patterns.is_empty(): failures.append("language tables missing from the pack")
+	var accounts = game.get("account_flow")
+	if accounts != null:
+		# Build 1033 (PC packs): a fresh install plays the intro first (its loading, then the story) with
+		# «Skip intro» and «Played before? Sign in»; the save window follows it. No device key exists and
+		# nothing reaches the server before a choice.
+		var first_deadline := Time.get_ticks_msec() + 60000
+		while not game.launch_done and Time.get_ticks_msec() < first_deadline:
+			await process_frame
+		await process_frame
+		if not accounts.first_launch: failures.append("a fresh PC install must start as a first launch")
+		if not str(game.session).is_empty(): failures.append("a device key exists before the account choice")
+		if root.find_child("FirstLaunchIntro", true, false) == null and game.story_flow.intro == null: failures.append("the intro must open a fresh PC install")
+		if game.api.requests_total != 0: failures.append("the first launch must send nothing before the choice")
+		if root.find_child("AlreadyPlayed", true, false) == null: failures.append("«Played before? Sign in» must be on the first screen")
+		if root.find_child("SignInGoogle", true, false) != null or root.find_child("LinkGoogle", true, false) != null: failures.append("no Google sign-in in the PC build")
+	elif not game.modal.visible or game.modal_title.text != Lang.t("Аккаунт"): failures.append("account entry missing")
 	if not is_instance_valid(game.stage.combat_view): failures.append("combat presentation missing from main game")
 	# Build 1021: data read at run time by the march lanes and the town plan.
 	for data_file in ["res://assets/environment/scenery-footprints.json", "res://assets/city/town_lots.json"]:

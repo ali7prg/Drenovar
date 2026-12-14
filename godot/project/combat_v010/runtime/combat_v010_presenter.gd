@@ -114,6 +114,23 @@ static func ready(kind: String, key: String) -> bool:
 	_libraries[path] = ResourceLoader.load_threaded_get(path) if status == ResourceLoader.THREAD_LOAD_LOADED else null
 	return true
 
+# The library, now (a fight shown without its soldiers, see landscape.present_armies): waits for
+# the background load in progress instead of creating the soldier late or on the legacy clips.
+static func ready_now(kind: String, key: String) -> void:
+	if not enabled():
+		return
+	var path := library_path(kind, key)
+	if _libraries.has(path):
+		return
+	if not ResourceLoader.exists(path):
+		_libraries[path] = null
+		return
+	if _requests.has(path):
+		_requests.erase(path)
+		_libraries[path] = ResourceLoader.load_threaded_get(path)
+	else:
+		_libraries[path] = load(path)
+
 static func prewarm(kind: String, keys: Array) -> void:
 	if enabled():
 		for key in keys:
@@ -213,6 +230,11 @@ static func _install_v2(model: Node3D, key: String) -> bool:
 			_warn("creature %s: clip for %s missing" % [key, clip])
 			return false
 		clips[StringName(clip)] = name
+	# The authored 45° turns (a patrol's turn-about, landscape.present_creatures), where the species has them.
+	for clip in ["turn_left", "turn_right"]:
+		var name := CreatureVisuals.clip_name(species, clip)
+		if name != &"" and player.has_animation(name):
+			clips[StringName(clip)] = name
 	var info := {"kind": "creature", "key": key, "generation": generation, "player": player, "clip": &"",
 		"until": 0.0, "clips": clips, "species": species}
 	model.set_meta(META, info)
@@ -347,7 +369,7 @@ static func attack_clip(member_key: String, strike: float) -> StringName:
 # Loops: started once (blended), then left running; `tempo` scales walk/run.
 # One-shots: `time_s` is derived from server time; the clip plays naturally and
 # is re-seeked only when it drifts, so blends survive and snapshots never restart it.
-static func drive(model: Node3D, clip: StringName, time_s := -1.0, tempo := 1.0, start_fraction := 0.0) -> void:
+static func drive(model: Node3D, clip: StringName, time_s := -1.0, tempo := 1.0, start_fraction := 0.0, exact := false) -> void:
 	var i := info(model)
 	var player: AnimationPlayer = i.get("player")
 	if not is_instance_valid(player):
@@ -355,6 +377,18 @@ static func drive(model: Node3D, clip: StringName, time_s := -1.0, tempo := 1.0,
 	var name := animation_name(i, clip)
 	var anim := player.get_animation(name)
 	if anim == null:
+		return
+	if exact and time_s >= 0.0:
+		# A pose that must match a motion driven by the same clock (the patrol's stepped turn: the body's
+		# yaw follows the clip's own yaw curve frame for frame). The player neither runs on its own clock
+		# (it drifted up to DRIFT_S, and its own update could add a frame) nor crossfades in: with the body
+		# already turning, a pose 1-2 frames off or blended moved the planted paws (QA 1032-pc3: 4.5 cm).
+		if player.assigned_animation != name:
+			player.play(name, 0.0)
+		player.speed_scale = 1.0
+		player.pause()
+		player.seek(clampf(time_s, 0.0, anim.length), true)
+		i.clip = clip
 		return
 	player.speed_scale = tempo if time_s < 0.0 else 1.0
 	# No blend for the very first clip after hand-over (nothing of ours to blend from).

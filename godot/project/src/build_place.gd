@@ -4,6 +4,7 @@ extends Control
 ## glowing plot opens a compact floating confirm over it (src/v6_build.gd pick_plot): the
 ## plot, the cost with icons (red where the stock is short), the time and «Построить», which
 ## turns on once the server has quoted the build on that plot.
+const Lang = preload("res://src/i18n/loc.gd")
 
 const UiKit = preload("res://src/ui_kit.gd")
 
@@ -20,6 +21,8 @@ var go: Button
 var anchor := Vector3.INF
 var cost := {}
 var appear: Tween
+var list_button: Button
+var clock_icon: TextureRect
 
 func _ready() -> void:
 	name = "BuildPlace"
@@ -46,15 +49,16 @@ func make_banner() -> void:
 	banner_info = label(words, "", UiKit.LABEL_FONT, 16, UiKit.IVORY)
 	var list := Button.new()
 	list.name = "PlacementList"
-	list.text = "Списком"
+	list.text = Lang.t("Списком")
 	UiKit.style_button(list, "tertiary", 18)
 	list.custom_minimum_size = Vector2(132, 46)
 	list.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	list.pressed.connect(func(): build.plot_list())
 	row.add_child(list)
+	list_button = list
 	var cancel := Button.new()
 	cancel.name = "PlacementCancel"
-	cancel.text = "Отмена"
+	cancel.text = Lang.t("Отмена")
 	UiKit.style_button(cancel, "secondary", 18)
 	cancel.custom_minimum_size = Vector2(124, 46)
 	cancel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -133,11 +137,12 @@ func make_bubble() -> void:
 	clock.modulate = Color(0.55, 0.4, 0.2)
 	clock.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	foot.add_child(clock)
+	clock_icon = clock
 	time_label = label(foot, "", UiKit.LABEL_FONT, 18, UiKit.BRONZE)
 	time_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	go = Button.new()
 	go.name = "PlacementBuild"
-	go.text = "Построить"
+	go.text = Lang.t("Построить")
 	UiKit.style_button(go, "primary", 19)
 	go.custom_minimum_size = Vector2(168, 48)
 	go.pressed.connect(func(): build.confirm_build())
@@ -170,7 +175,55 @@ func label(parent: Node, text: String, font: Font, size: int, colour: Color) -> 
 
 func begin(title: String, count: int) -> void:
 	banner_title.text = title
-	banner_info.text = "Коснитесь светящегося участка · подходит %d" % count
+	banner_info.text = Lang.t("Коснитесь светящегося участка · подходит %d") % count
+	list_button.show()
+	cost_row.show()
+	clock_icon.show()
+	go.text = Lang.t("Построить")
+	slide_in()
+
+## 1034: moving a building. `mouse`: the ghost follows the pointer and a click places it.
+func begin_move(title: String, count: int, mouse: bool) -> void:
+	banner_title.text = Lang.t("Перемещение: %s") % title
+	move_count = count
+	move_mouse = mouse
+	banner_info.text = move_line("")
+	list_button.hide()
+	slide_in()
+
+var move_count := 0
+var move_mouse := false
+
+func move_line(plot_title: String) -> String:
+	if not plot_title.is_empty():
+		return Lang.t("Нажмите, чтобы поставить здание: %s") % plot_title
+	if move_mouse:
+		return Lang.t("Ведите здание мышью к светящемуся участку · свободно %d") % move_count
+	return Lang.t("Коснитесь светящегося участка · свободно %d") % move_count
+
+## The banner's line follows the plot under the mouse.
+func show_move_hint(_plot_id: String, plot_title: String) -> void:
+	var line := move_line(plot_title)
+	if banner_info.text != line:
+		banner_info.text = line
+		banner.size = banner.get_combined_minimum_size()
+		banner.position.x = roundf((get_viewport_rect().size.x - banner.size.x) * 0.5)
+
+## Touch screens: the floating confirm over the chosen plot (free and instant: no cost, no time).
+func show_move_offer(at: Vector3, plot_title: String) -> void:
+	anchor = at
+	bubble_title.text = plot_title
+	fill_cost({})
+	cost_row.hide()
+	clock_icon.hide()
+	time_label.text = Lang.t("Бесплатно и сразу")
+	problem.hide()
+	go.disabled = false
+	go.text = Lang.t("Переместить сюда")
+	bubble.show()
+	bubble.size = bubble.get_combined_minimum_size()
+
+func slide_in() -> void:
 	bubble.hide()
 	anchor = Vector3.INF
 	show()
@@ -191,7 +244,7 @@ func show_offer(at: Vector3, price: Dictionary, time_text: String, plot_title: S
 	time_label.text = time_text
 	problem.hide()
 	go.disabled = true
-	go.text = "Расчёт…"
+	go.text = Lang.t("Расчёт…")
 	bubble.show()
 	bubble.size = bubble.get_combined_minimum_size()
 	bubble.pivot_offset = Vector2(0.0, bubble.size.y * 0.5)
@@ -204,7 +257,7 @@ func show_offer(at: Vector3, price: Dictionary, time_text: String, plot_title: S
 func show_quote(price: Dictionary, time_text: String, failure: String) -> void:
 	fill_cost(price)
 	time_label.text = time_text
-	go.text = "Построить"
+	go.text = Lang.t("Построить")
 	go.disabled = not failure.is_empty()
 	problem.text = failure
 	problem.visible = not failure.is_empty()

@@ -1,0 +1,81 @@
+{
+ "src": "Armored_Boar",
+ "old": "../.orig/kamneklyk_runtime.gltf",
+ "kind": "quad",
+ "landmarks": "../landmarks/Armored_Boar.json",
+ "prefix": "kamneklyk",
+ "texdir_name": "kamneklyk_textures",
+ "material": "M_Kamneklyk_Body",
+ "scale": 3.3,
+ "recenter": {
+  "landmark": "spine2",
+  "bone": "Spine_02"
+ },
+ "lods": {
+  "lod1": {
+   "tris": 24000,
+   "tex": 2048
+  },
+  "lod2": {
+   "tris": 7000,
+   "tex": 1024
+  }
+ },
+ "runtime": {
+  "file": "kamneklyk_runtime",
+  "mesh": "KAMNEKLYK_Body",
+  "material": "M_Kamneklyk_Body",
+  "roughness": 0.88,
+  "mask_g": "cool"
+ },
+ "quad_regions": {
+  "leg_radius_top": 0.36,
+  "leg_radius_low": 0.3,
+  "tail_radius": 0.3,
+  "jaw_radius": 0.0,
+  "tusk_radius": 0.3,
+  "ear_radius": 0.15,
+  "max_hops": 2
+ },
+ "ground": {
+  "clip": "kamneklyk__idle",
+  "joints": [
+   "Toe_Front_L",
+   "Toe_Front_R",
+   "Toe_Hind_L",
+   "Toe_Hind_R"
+  ],
+  "target_y": "bind"
+ },
+ "retarget": "delta",
+ "delta_ref_clip": "kamneklyk__idle",
+ "weights": "heat",
+ "no_deform": [
+  "finger",
+  "MotionRoot",
+  "Tongue",
+  "Cheek"
+ ],
+ "voxel": 0.03,
+ "smooth": 2,
+ "ground_clips": [
+  "death",
+  "rest"
+ ],
+ "unsplay": {
+  "clips": [
+   "death",
+   "rest"
+  ],
+  "from": 0.12,
+  "to": 0.5,
+  "bones_prefix": [
+   "Shoulder_",
+   "UpperLeg_",
+   "LowerLeg_",
+   "Foot_",
+   "Toe_",
+   "Hip_"
+  ]
+ }
+}

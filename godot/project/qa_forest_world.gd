@@ -276,7 +276,8 @@ func run() -> void:
 	for section in ["resourceRemap", "innerRemap"]:
 		for id in layout[section]:
 			var e: Array = layout[section][id]
-			var species: int = Rules.RESOURCE_SPECIES.get(String(woods[id].name), Rules.PINE)
+			# build 1035: the owner tree plan carries each tree's species (Rules 6..8) and height
+			var species: int = int(e[5]) if e.size() > 5 else Rules.RESOURCE_SPECIES.get(String(woods[id].name), Rules.PINE)
 			var cap := Rules.crown_capsule(float(e[0]), float(e[1]), species, int(e[3]) % Rules.GREEN_VARIANT_BASE, float(e[4]), float(woods[id].angle))
 			if hides.call(cap, false):
 				hiding_resource += 1
@@ -288,7 +289,7 @@ func run() -> void:
 	for section in ["resourceRemap"]:
 		for id in layout[section]:
 			var e: Array = layout[section][id]
-			var species: int = Rules.RESOURCE_SPECIES.get(String(woods[id].name), Rules.PINE)
+			var species: int = int(e[5]) if e.size() > 5 else Rules.RESOURCE_SPECIES.get(String(woods[id].name), Rules.PINE)
 			caps.append(Rules.crown_capsule(float(e[0]), float(e[1]), species, int(e[3]) % Rules.GREEN_VARIANT_BASE, float(e[4]), float(woods[id].angle)))
 	var cap_grid := {}
 	for i in caps.size():

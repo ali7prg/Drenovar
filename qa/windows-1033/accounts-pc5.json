@@ -1,0 +1,76 @@
+{
+  "note": "Email-code accounts of the delivered 1033 pc7 archive with its own DRENOVAR.exe on windows-2022: ru and en against the PRODUCTION server with real email (test settlements only), upgrade from 1032 pc5 against the TEST server.",
+  "archive": {
+    "url": "https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1033-pc7/DRENOVAR-Windows-x64.zip",
+    "sha256": "4be6eaa7ac4e8c7c7f82893eed2b7e72c164c96c7d031167587c17b56cf81381"
+  },
+  "old": {
+    "url": "https://github.com/ali7prg/Drenovar/releases/download/desktop-v0.6.0-b1032-pc5/DRENOVAR-Windows-x64.zip",
+    "sha256": "3bd2b6125c24504ea815fb73aa118008cdfe529b21b3bd387bf9e2ae40d091f1"
+  },
+  "server": "https://drenovar-game.ali069587.workers.dev",
+  "test_server": "https://drenovar-game-test.ali069587.workers.dev",
+  "plans": {
+    "ru": [
+      [
+        "X",
+        "first"
+      ],
+      [
+        "X",
+        "save"
+      ],
+      [
+        "X",
+        "restart"
+      ],
+      [
+        "Y",
+        "fresh-login"
+      ],
+      [
+        "Z",
+        "codes"
+      ],
+      [
+        "V",
+        "expired"
+      ],
+      [
+        "W",
+        "occupied"
+      ],
+      [
+        "W",
+        "switch"
+      ],
+      [
+        "W",
+        "logout"
+      ]
+    ],
+    "en": [
+      [
+        "X",
+        "first"
+      ],
+      [
+        "X",
+        "later"
+      ],
+      [
+        "X",
+        "restart"
+      ],
+      [
+        "Y",
+        "fresh-login"
+      ]
+    ]
+  },
+  "scenarios": [
+    "ru",
+    "en",
+    "upgrade"
+  ]
+}

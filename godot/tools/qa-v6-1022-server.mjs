@@ -13,7 +13,7 @@
 // fixed synthetic device session to requests without one, so V6 device auth applies.
 //
 // QA controls (POST, JSON):
-//   /qa/requests            log of API requests (no secrets; receipts are hashed)
+//   /qa/requests            log of API requests (no secrets; receipts are hashed; handler ms, answer bytes)
 //   /qa/fault  {kind,count,mode}  next <count> commands of <kind> ('*' = any): mode 'drop'
 //                           (committed, then the connection is cut: a lost answer), '503'
 //                           (HTML 503 before the server sees it) or 'timeout' (no answer for 15 s)
@@ -23,6 +23,8 @@
 //   /test/army {units}      set the healthy army
 //   /test/story-reset       forget the story chapters record (p.story72: claims, visits, scenes seen)
 //   /test/felled?count=<n>  mark n city trees felled (chapter I «fell a tree» without the felling UI)
+//   /test/fog?explored=all|none   the adventure's exploration: every fog cell seen, or the city map's square
+//                           only (field march round 4: the known land round the town opens with it)
 import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {resolve} from 'node:path';
@@ -90,6 +92,17 @@ createServer(async(req, res) => {
     for (let i = p.city.progress.felled.length; i < count; i++) p.city.progress.felled.push('qa-tree-' + i);
    })});
   }
+  if (url.pathname === '/test/fog') {
+   const all = (url.searchParams.get('explored') ?? input.explored) === 'all';
+   return json(res, 200, {ok: await mutatePlayer(p => {
+    const old = p.adventureFog?.forest_rescue_v1;
+    const bytes = new Uint8Array(392);
+    if (all) bytes.fill(255); else for (let z = -54; z <= 54; z += 4) for (let x = -54; x <= 54; x += 4) { const c = Math.floor((x + 112) / 4), r = Math.floor((z + 112) / 4), i = r * 56 + c; bytes[i >> 3] |= 1 << (i & 7); }
+    p.adventureFog ??= {};
+    p.adventureFog.forest_rescue_v1 = {schemaVersion: 1, atlasId: 'lost_forest_atlas_v1', revision: (old?.revision ?? 0) + 1,
+     exploredBase64: Buffer.from(bytes).toString('base64'), cursors: old?.cursors ?? {}};
+   })});
+  }
   if (url.pathname === '/test/army') {
    return json(res, 200, {ok: await mutatePlayer(p => { p.v6.healthy = {...input.units}; })});
   }
@@ -115,11 +128,15 @@ createServer(async(req, res) => {
    if (early === 'drop') { req.socket.destroy(); return; }
    setTimeout(() => req.socket.destroy(), 15000); return;
   }
+  const handlerStarted = performance.now();
   const response = await handleV6Request(new Request(url, {
    method: req.method, headers,
    ...(!['GET','HEAD'].includes(req.method) ? {body} : {})
   }), db, {clock: () => Date.now() + offset, adventure, conditional});
   const data = Buffer.from(await response.arrayBuffer());
+  // Server-side time of the production handler (in memory SQLite instead of D1) and answer size.
+  record.ms = Math.round((performance.now() - handlerStarted) * 10) / 10;
+  record.bytes = data.length;
   if (response.ok && url.pathname.endsWith('/session/new') && response.status === 201) {
    const hall = Number(process.env.DRENOVAR_QA_HALL ?? 3);
    await mutatePlayer(p => {

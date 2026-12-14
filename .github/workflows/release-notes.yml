@@ -1,0 +1,45 @@
+name: DRENOVAR test release notes (from RELEASE-RU.md)
+
+# Rewrites the text of an existing test pre-release (ios-test-v<version>-b<build>) from
+# godot/runtime-audit-<build>/RELEASE-RU.md, for notes that change after the IPA is
+# published (build 1027: the server went live after the IPA). It builds no IPA and creates
+# no release; ios-repack.yml does that. Runs when the notes change on the build branch, or
+# by hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/festive-tesla-20848f]
+    paths: ['godot/runtime-audit-*/RELEASE-RU.md']
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # only the build number and the notes, not the multi-GB project
+          filter: blob:none
+          sparse-checkout: |
+            godot/project/export_presets.cfg
+            godot/runtime-audit-*
+          sparse-checkout-cone-mode: false
+      - name: Replace the release text
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(grep -oP 'application/short_version="\K[^"]+' godot/project/export_presets.cfg)
+          build=$(grep -oP '^application/version="\K[^"]+' godot/project/export_presets.cfg)
+          tag="ios-test-v$version-b$build"
+          notes="godot/runtime-audit-$build/RELEASE-RU.md"
+          test -s "$notes" || { echo "::error::$notes is missing"; exit 1; }
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            echo "::notice::$tag is not published yet; ios-repack.yml creates it with these notes."
+            exit 0
+          fi
+          gh release edit "$tag" --notes-file "$notes"
+          echo "Updated: https://github.com/${GH_REPO}/releases/tag/$tag"

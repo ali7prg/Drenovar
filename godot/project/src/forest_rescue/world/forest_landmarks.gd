@@ -83,6 +83,12 @@ const FIRE_CENTER := Vector2(-0.5, 1.05)
 const FIRE_RADIUS := 1.05
 const BENCH_RECT := Rect2(-2.8, 0.75, 1.4, 0.9)
 
+## Threaded landmark GLB loads in flight at once during populate(); 0 = all at once (the iPhone
+## build). The PC builds set 1 (src/pc/pc_profile.gd): dozens of parallel GLB loads filled every
+## WorkerThreadPool thread on a 4-thread CPU and deadlocked them against the main thread (Godot
+## 4.6.3, Forward+; the 1022 note in actor_rig.gd describes the same engine deadlock for guardians).
+static var max_parallel_loads := 1 if Engine.get_meta("drenovar_pc", false) else 0
+
 var atlas: RefCounted
 var placements: Array = []        # [{id, position: Vector3, yaw, footprint, kind, pad, ...}]
 var missing: Dictionary = {}
@@ -388,16 +394,23 @@ func populate() -> void:
 	_cut_cache.clear()
 	# iPhone entry: the landmark GLBs load on worker threads (the city keeps drawing), then the instancing is
 	# time-sliced (about 8 ms of it per frame). Callers await populate().
-	var wanted := {}
+	var queue: Array = []
 	for placement in placements:
 		if not String(placement.id).begins_with("proc_"):
 			for path in lod_paths(placement.id, placement.get("dir", "")):
-				if not String(path).is_empty() and not wanted.has(path) and not ResourceLoader.has_cached(path):
-					if ResourceLoader.load_threaded_request(path) == OK:
-						wanted[path] = true
+				if not String(path).is_empty() and not queue.has(path) and not ResourceLoader.has_cached(path):
+					queue.append(path)
+	var wanted := {}
 	var held := {}
 	var tree := get_tree()
 	while tree != null:
+		# Keep at most max_parallel_loads requests in flight (0: request everything at once).
+		var in_flight := wanted.size() - held.size()
+		while not queue.is_empty() and (max_parallel_loads <= 0 or in_flight < max_parallel_loads):
+			var next: String = queue.pop_front()
+			if ResourceLoader.load_threaded_request(next) == OK:
+				wanted[next] = true
+				in_flight += 1
 		var pending := false
 		for path in wanted:
 			if not held.has(path):
@@ -406,7 +419,7 @@ func populate() -> void:
 					pending = true
 				else:
 					held[path] = ResourceLoader.load_threaded_get(path) if status == ResourceLoader.THREAD_LOAD_LOADED else null
-		if not pending:
+		if not pending and queue.is_empty():
 			break
 		await tree.process_frame
 	var slice := Time.get_ticks_usec()
@@ -455,6 +468,14 @@ func populate() -> void:
 		if placement.kind == "camp":
 			holder.add_child(_fire_glow())
 		if placement.kind == "bridge":
+			# build 1035: a long timber bridge (src/river/river_bridge.gd) instead of the kit's stone towers;
+			# the kit keeps only its ground pieces (abutments)
+			for lod_node: Variant in lods:
+				if lod_node is Node3D:
+					for part: MeshInstance3D in (lod_node as Node3D).find_children("*", "MeshInstance3D", true, false):
+						if not String(part.name).contains("_base"):
+							part.visible = false
+			holder.add_child(load("res://src/river/river_bridge.gd").build(placement.position, _material("wood")))
 			holder.add_child(_bridge_dressing())
 		tris_by_lod[placement.id] = tris
 		items.append({"node": holder, "lods": lods, "players": players, "center": Vector2(placement.position.x, placement.position.z),
@@ -678,18 +699,14 @@ const BRIDGE_BANNER_SCALE := 0.8
 func _bridge_dressing() -> Node3D:
 	var root := Node3D.new()
 	root.name = "BridgeDressing"
-	var roof := _roof_mesh(1.0, BRIDGE_ROOF)
 	var banner_path := ARENA_DIR + "lf_arena_banner.glb"
 	var banner_scene: Variant = load(banner_path) if ResourceLoader.exists(banner_path) else null
-	for t: Vector2 in BRIDGE_TOWERS:
-		var cap := MeshInstance3D.new()
-		cap.mesh = roof
-		cap.position = Vector3(t.x, BRIDGE_TOWER_TOP, t.y)
-		root.add_child(cap)
+	# build 1035: the banners fly from the timber bridge's gate posts (src/river/river_bridge.gd); no tower roofs
+	for t: Vector2 in load("res://src/river/river_bridge.gd").GATE_POSTS:
 		if banner_scene is PackedScene:
 			var banner: Node3D = (banner_scene as PackedScene).instantiate()
 			ForestKit.paint_scene(banner, LIGHT_MIX)
-			banner.position = Vector3(t.x, BRIDGE_TOWER_TOP + BRIDGE_ROOF * 0.55, t.y)
+			banner.position = Vector3(t.x, load("res://src/river/river_bridge.gd").GATE_TOP + 0.55, t.y)
 			banner.rotation.y = deg_to_rad(45.0)          # cloth faces the city camera (+X +Z)
 			banner.scale = Vector3.ONE * BRIDGE_BANNER_SCALE
 			root.add_child(banner)

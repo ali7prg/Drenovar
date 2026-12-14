@@ -6,12 +6,21 @@ extends Node3D
 # buses, 2–6 variations each with pitch and level variation, per-family voice limits, and
 # attenuation scaled to the camera's visible area (see Sound.view_extent).
 const LIMIT := 8
+const CreatureVisuals := preload("res://src/creature_visuals.gd")
 ## family -> sound stem (src/audio/sound_bank.gd)
 const STEMS := {"foot": "combat/foot", "hoof": "combat/hoof", "bow": "combat/bow", "crossbow": "combat/crossbow",
 	"javelin": "combat/javelin", "flesh": "combat/flesh", "armor": "combat/armor", "wood": "combat/wood", "fall": "combat/fall",
 	"clash": "combat/clash", "shield": "combat/shield", "swing": "combat/swing", "arrow_hit": "combat/arrow_hit",
 	"creature_hurt": "combat/creature_hurt", "creature_death": "combat/creature_death", "creature_roar": "combat/creature_roar",
-	"horn": "combat/horn", "war_cry": "voice/war_cry", "soldier_hurt": "voice/soldier_hurt", "soldier_death": "voice/soldier_death"}
+	"horn": "combat/horn", "war_cry": "voice/war_cry", "soldier_hurt": "voice/soldier_hurt", "soldier_death": "voice/soldier_death",
+	"chop": "city/axe", "tree_fall": "city/tree_fall", "deep_roar": "forest/roar", "howl": "forest/howl", "growl": "forest/growl"}
+## A creature with its own voice (creatures-v2 species id): family -> family for the sounds at the creature.
+## Древний Корнелом is wood: blows chop and knock, it roars deep and falls like a great tree.
+## Тенерис opens a fight with a wolf's howl and snarls when hit; Камнеклык grunts and growls.
+const VOICES := {"kornelom": {"creature_roar": "deep_roar", "creature_hurt": "chop", "creature_death": "tree_fall",
+	"flesh": "chop", "clash": "wood", "fall": "wood"},
+	"tenerys": {"creature_roar": "howl", "creature_hurt": "growl"},
+	"kamneklyk": {"creature_hurt": "growl"}}
 var voices: Array[AudioStreamPlayer3D] = []
 var samples := {}
 var seen := {}
@@ -89,6 +98,7 @@ func consume(stage: Node3D) -> void:
 		var position: Vector3=stage.target
 		var actor:=stage.creatures.get_node_or_null(NodePath(str(marker.target))) as Node3D
 		if actor!=null:position=actor.global_position
+		var voice: Dictionary=VOICES.get(CreatureVisuals.species_of(actor),{})
 		var unit: String=str(e.get("unitId",""))
 		var key: String=marker.id+"/"+marker.phase
 		var roll:=posmod(key.hash(),12)
@@ -97,13 +107,13 @@ func consume(stage: Node3D) -> void:
 		elif e.kind=="soldier_attack":
 			# Soldiers strike the creature: arrows land, blades clash and cut.
 			if float(e.get("creatureHP",1))<=0:
-				cue(key,"creature_death",position,3,marker.lateness)
-				cue(key+"/fall","fall",position,3,marker.lateness)
+				cue(key,voice.get("creature_death","creature_death"),position,3,marker.lateness)
+				cue(key+"/fall",voice.get("fall","fall"),position,3,marker.lateness)
 				continue
 			var family:="arrow_hit" if unit in ["ENG-03","ENG-04"] else "flesh" if unit=="ENG-01" else "clash" if roll%3!=0 else "flesh"
-			cue(key,family,position,2,marker.lateness)
-			if unit=="ENG-06":cue(key+"/b","flesh",position,2,marker.lateness)
-			if roll%4==0:cue(key+"/hurt","creature_hurt",position,2,marker.lateness)
+			cue(key,voice.get(family,family),position,2,marker.lateness)
+			if unit=="ENG-06":cue(key+"/b",voice.get("flesh","flesh"),position,2,marker.lateness)
+			if roll%4==0:cue(key+"/hurt",voice.get("creature_hurt","creature_hurt"),position,2,marker.lateness)
 		else:
 			# The creature strikes a soldier: shield, armour or a body.
 			var member:="%s:%d"%[unit,int(e.get("index",0))]
@@ -117,6 +127,6 @@ func consume(stage: Node3D) -> void:
 			if roll%3==0:cue(key+"/voice","soldier_hurt",position,1,marker.lateness)
 
 ## The army reaches the creature: its roar and the soldiers' war cry (once per fight).
-func fight_begins(army_id: String, at: Vector3) -> void:
-	cue("fight/%s/roar"%army_id,"creature_roar",at,3)
+func fight_begins(army_id: String, at: Vector3, species := "") -> void:
+	cue("fight/%s/roar"%army_id,VOICES.get(species,{}).get("creature_roar","creature_roar"),at,3)
 	cue("fight/%s/cry"%army_id,"war_cry",at+Vector3(2,0,2),2)

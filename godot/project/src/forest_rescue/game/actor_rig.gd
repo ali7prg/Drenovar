@@ -489,14 +489,16 @@ func hold_end(candidates: Array) -> bool:
 	return true
 
 ## Plays a clip at an explicit phase (used to resync to the server timeline).
-func pose_at(candidates: Array, seconds: float, blend := 0.15) -> bool:
+## `rate`: playback rate of a beat the caller time-scales (seconds already scaled by it).
+func pose_at(candidates: Array, seconds: float, blend := 0.15, rate := 1.0) -> bool:
 	if load_state != "ready":
 		return false
 	var clip_name := resolve(candidates)
 	if clip_name.is_empty():
 		return false
 	var length := player.get_animation(clip_name).length
-	player.speed_scale = 1.0
+	player.speed_scale = rate
+	last_speed_scale = rate
 	if current != clip_name or not player.is_playing():
 		if current == clip_name and seconds >= length:
 			return true

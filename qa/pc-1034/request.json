@@ -1,0 +1,8 @@
+{
+  "note": "macOS and Linux check of the published PC build 1034 pc2 (the archive's own executable, TEST server drenovar-game-test with quests-1034): first launch with «Skip intro», exit without leaks, the GPU measurement route. qa/pc-1034/unix_check.py",
+  "tag": "desktop-v0.6.0-b1034-pc2",
+  "server": "https://drenovar-game-test.ali069587.workers.dev",
+  "skip_at": 20,
+  "gpu_views": "city-70",
+  "scenarios": ["first", "exit", "gpu"]
+}

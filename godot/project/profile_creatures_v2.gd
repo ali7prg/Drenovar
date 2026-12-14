@@ -58,7 +58,7 @@ func run() -> void:
 	await process_frame
 	var tex0 := Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)
 	var vid0 := Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)
-	var species := ["velkor", "tenerys", "kamneklyk", "dragor"]
+	var species := ["velkor", "tenerys", "kamneklyk", "kornelom"]
 	var load_ms := {}
 	var actors: Array = []
 	for i in count:

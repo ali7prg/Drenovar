@@ -138,7 +138,31 @@ var lead_usec := 0
 # ============================================================================================
 # Construction
 
-func setup(owner: Node3D, ground_meshes: Array) -> void:
+# A plain frame await can outlive its world during a cold scene reload. Wake the
+# caller on tree exit as well, so neither the coroutine nor the atlas is retained.
+class LoadGuard:
+	signal status(active: bool)
+	func tick(task: int) -> void:
+		if WorkerThreadPool.is_task_completed(task):
+			status.emit(true)
+	func retire() -> void:
+		status.emit(false)
+
+# Only the worker touches the results until the main thread joins it.
+var _pending_data: Dictionary = {}
+
+func _load_forest_data() -> void:
+	var loaded := _pending_data
+	var loaded_atlas: Variant = atlas if atlas != null else ForestAtlas.load_default()
+	loaded.atlas = loaded_atlas
+	loaded.layout = layout if not layout.is_empty() else _load_layout()
+	if masks == null:
+		var set := ForestMasks.MaskSet.new(8.0)
+		for mask in loaded_atlas.static_masks():
+			set.add(mask)
+		loaded.masks = set
+
+func setup(owner: Node3D, ground_meshes: Array) -> bool:
 	var started := Time.get_ticks_usec()
 	ForestFog.prepare_noise_async()
 	setup_stage = "data"
@@ -155,22 +179,21 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	if atlas == null or layout.is_empty() or masks == null:
 		# 1022 (iPhone entry): atlas, layout and static masks (~0.3 s of parsing in one frame on desktop)
 		# load on a worker thread; nothing reads them before this await returns.
-		var loaded := {}
-		var load_data := func() -> void:
-			var loaded_atlas: Variant = atlas if atlas != null else ForestAtlas.load_default()
-			loaded.atlas = loaded_atlas
-			loaded.layout = layout if not layout.is_empty() else _load_layout()
-			if masks == null:
-				var set := ForestMasks.MaskSet.new(8.0)
-				for mask in loaded_atlas.static_masks():
-					set.add(mask)
-				loaded.masks = set
-		var data_task := WorkerThreadPool.add_task(load_data, true, "forest data")
+		var data_task := WorkerThreadPool.add_task(_load_forest_data, true, "forest data")
 		_tasks.append(data_task)
-		while not WorkerThreadPool.is_task_completed(data_task):
-			await get_tree().process_frame
+		var guard := LoadGuard.new()
+		var poll := guard.tick.bind(data_task)
+		var tree := get_tree()
+		tree.process_frame.connect(poll)
+		tree_exiting.connect(guard.retire)
+		var active: bool = await guard.status
+		tree.process_frame.disconnect(poll)
+		tree_exiting.disconnect(guard.retire)
+		if not active:
+			return false
 		WorkerThreadPool.wait_for_task_completion(data_task)
 		_tasks.erase(data_task)
+		var loaded := _pending_data
 		atlas = loaded.atlas
 		layout = loaded.layout
 		_cache.atlas = atlas
@@ -178,6 +201,7 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 		if loaded.has("masks"):
 			masks = loaded.masks
 			_cache.masks = masks
+		_pending_data.clear()
 	for section in ["resourceRemap", "innerRemap"]:
 		for id in layout.get(section, {}):
 			var entry: Array = layout[section][id]
@@ -369,6 +393,7 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	set_process(true)
 	ready_for_frame = true
 	print("ForestWorld: ready ", setup_ms, " kit=", kit.kit_status().missing.size(), " missing kit assets")
+	return true
 
 
 ## Applies what a deferred setup kept aside (see deferred_commit).
@@ -1899,3 +1924,6 @@ func _exit_tree() -> void:
 	for task in _tasks:
 		WorkerThreadPool.wait_for_task_completion(task)
 	_tasks.clear()
+	_pending_data.clear()
+	# A cold shutdown may happen before fog.build() has collected the shared noise.
+	ForestFog._finish_noise_task()

@@ -5458,8 +5458,8 @@ func attach_forest_world(gate := Callable()) -> void:
 	world.initial_adventure = adventure if adventure is Dictionary else {}
 	world.lair_fog = BeastGlades.fog_bits_of(forest_last_state.get("encounters", []))  # [beasts-visible-1035 hook] round 10
 	add_child(world)
-	await world.setup(self, city_ground_meshes)
-	if not is_instance_valid(world) or not is_inside_tree():
+	var built: bool = await world.setup(self, city_ground_meshes)
+	if not built or not is_instance_valid(world) or not is_inside_tree():
 		forest_attach_state = "failed"
 		return
 	world.commit_ground()
@@ -5485,8 +5485,8 @@ func _setup_forest_world() -> void:
 		return
 	forest_world = script.new()
 	add_child(forest_world)
-	await forest_world.setup(self, city_ground_meshes)
-	apply_pads_to_ground(true)
+	if await forest_world.setup(self, city_ground_meshes):
+		apply_pads_to_ground(true)
 
 # --- Building placement (construction mode) ------------------------------------
 # A ghost of the chosen building that the player drags across the city with a

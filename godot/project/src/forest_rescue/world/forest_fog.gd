@@ -67,7 +67,8 @@ var _jobs: Array[int] = []
 
 
 static func prepare_noise_async() -> void:
-	if _noise_task >= 0 or _noise_texture != null:
+	# -2 means the worker has already been joined, even on early scene exit.
+	if _noise_task != -1 or _noise_texture != null:
 		return
 	_noise_task = WorkerThreadPool.add_task(_make_noise_job, true, "forest fog noise")
 

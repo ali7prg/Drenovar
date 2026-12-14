@@ -349,6 +349,13 @@ func run() -> void:
 		print("  FAIL ", failure)
 	# Last fixture changes can queue voice selection and renderer work for the next frame.
 	await frames(3)
+	# A fixture with Hall III or higher can start a background world build.
+	# Let it retire before freeing the city and the game that owns the build.
+	game.release_inactive_scene()
+	if not game.prewarm_name.is_empty():
+		game.prewarm_stage.background_gate = Callable()
+		await game.prewarm_finished
+	game.drain_retired_scenes(true)
 	forest.audio.on_background()
 	game.queue_free()
 	stub.queue_free()

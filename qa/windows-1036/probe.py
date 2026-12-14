@@ -183,7 +183,7 @@ def summarize(raw):
 def capture(raw, dest):
     # Only known, pre-account, game-rendered screenshots. Never capture the desktop.
     shots = {}
-    for label in ('settlement', 'first-launch-loading', 'save-window', 'camera-home'):
+    for label in ('settlement', 'first-launch-loading', 'intro', 'save-window', 'camera-home'):
         matches = list(raw.glob('[0-9][0-9]-' + label + '.png'))
         if len(matches) != 1:
             continue
@@ -198,11 +198,16 @@ def capture(raw, dest):
     return shots
 
 
-def measure(name, spec):
+def measure(name, spec, *, wait_for_story=False):
     root = TEMP / ('offline-' + name)
     exe = root / 'DRENOVAR' / 'DRENOVAR.exe'
+    # Second independent launch on the same binary, leaving both profiles intact.
+    if wait_for_story:
+        require(name == 'candidate' and CASE == 'paired', 'Invalid story run.')
+        root = root / 'story-profile'
+        root.mkdir()
     raw = root / 'raw'
-    dest = EVIDENCE / name
+    dest = EVIDENCE / ('story' if wait_for_story else name)
     raw.mkdir()
     dest.mkdir(parents=True)
     # Pass only Windows' runtime environment. No repository credentials or runner variables.
@@ -218,6 +223,10 @@ def measure(name, spec):
     command = [str(exe), '--audio-driver', 'Dummy', '--log-file', str(raw / 'game.log'), '--resolution', '1600x900',
                '--', '--server=http://127.0.0.1:1', '--hosted', '--autoplay-out=' + str(raw), '--autoplay-quit',
                '--autoplay=accounts', '--autoplay-step=first', '--autoplay-skip-at=20']
+    if wait_for_story:
+        # Use the game's normal intro-start deadline. The paired measurements
+        # above retain their original click during loading on both binaries.
+        command.remove('--autoplay-skip-at=20')
     if TOUR or QHD:
         env['DRENOVAR_LANGUAGE'] = 'ru'
         del env['DRENOVAR_PC_WINDOW']
@@ -268,6 +277,11 @@ def measure(name, spec):
                         and 'window_drawn_ms' in result['skip_timing']
                         and {'first-launch-loading', 'save-window'} <= shots.keys()
                         and shots['first-launch-loading']['sha256'] != shots['save-window']['sha256'])
+    if wait_for_story:
+        result['intro_started'] = report.get('intro_started')
+        result['intro_started_s'] = report.get('intro_started_s')
+        result['ok'] = bool(result['ok'] and result['intro_started'] is True and 'intro' in shots
+                            and shots['intro']['sha256'] != shots['save-window']['sha256'])
     if TOUR:
         result['segments'] = {key: numbers(row) for key, row in report.get('segments', {}).items()
                               if key.startswith('camera_') and isinstance(row, dict)}
@@ -298,4 +312,8 @@ if __name__ == '__main__':
     else:
         require('GH_TOKEN' not in os.environ and 'GITHUB_TOKEN' not in os.environ, 'No tokens during launch.')
         results = [measure(name, spec) for name, spec in jobs]
+        if CASE == 'paired':
+            for name, spec in jobs:
+                if name == 'candidate':
+                    results.append(measure(name, spec, wait_for_story=True))
         raise SystemExit(0 if all(results) else 1)

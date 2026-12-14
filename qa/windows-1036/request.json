@@ -1,9 +1,9 @@
 {
-  "revision": 6,
+  "revision": 7,
   "candidate": {
     "build": "1036",
-    "sha256": "7563c21f003cc8af42d6b540d56dd68d3ad2450a0a0874d100c6bcb952e52a0c",
-    "run_id": 49368911596,
+    "sha256": "c39d5d0b6d6c42562d235ca57540f909866c6923449c9e7e8f33e042938adcfc",
+    "run_id": 49394416588,
     "artifact": "drenovar-pc-1036-pc1"
   }
 }

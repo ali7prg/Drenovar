@@ -1,6 +1,6 @@
 {
   "revision": "1",
-  "candidate": 8,
+  "candidate": 9,
   "publish": false,
   "platforms": ["windows"],
   "note": "Windows 1036 PC1 integration candidate. Requires the coordinated maps server and release acceptance before publication.",

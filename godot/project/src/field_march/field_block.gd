@@ -327,10 +327,20 @@ static func row(stage: Node3D, cache: Dictionary, army: Dictionary, slot: Dictio
 		var middle: Vector3 = (turn.centre as Vector3).lerp(fb.now_centre, u)
 		var ahead := float(fb.middle_rear) - local.y
 		var rigid := middle + Vector3(sin(angle), 0.0, cos(angle)) * ahead + Vector3(cos(angle), 0.0, -sin(angle)) * local.x
+		# A second command can arrive before this turn has settled. Record the
+		# visible axes so a subsequent turn starts from the displayed formation.
+		turn.shown_heading = lerp_angle(angle, float(fb.now_heading), u * u)
+		turn.shown_centre = middle.lerp(fb.now_centre, u * u)
+		if turn.has("start") and turn.start.has(slot.fi):
+			var old_pose: Array = turn.start[slot.fi]
+			var offset: Vector3 = old_pose[0] - turn.centre
+			var delta_angle := angle_difference(float(turn.heading), angle)
+			rigid = (middle + offset.rotated(Vector3.UP, delta_angle)).lerp(rigid, u)
+			angle = lerp_angle(float(old_pose[1]) + delta_angle, angle, u)
 		place = [rigid.lerp(place[0], u * u), lerp_angle(angle, float(place[1]), u * u)]
 	# A reversal starts from the last drawn pose, including an unfinished turn.
 	# Keep recording on short connecting legs between two long marches.
-	if fb.get("track_rows", false):
+	if fb.get("track_rows", false) or not turn.is_empty() or not about.is_empty():
 		if not fb.has("row_poses"):
 			fb.row_poses = {}
 		fb.row_poses[slot.fi] = place
@@ -662,8 +672,14 @@ static func _update(stage: Node3D, cache: Dictionary, fb: Dictionary, army: Dict
 				if fb.has("row_poses"):
 					fb.about.start = fb.row_poses
 					fb.erase("row_poses")
+	var interrupted: Dictionary = {}
 	if fb.has("row_poses"):
-		fb.row_poses.clear()  # never reuse a slot that was not drawn this frame
+		if fresh and dt >= 0.0 and dt <= 1.5 and (fb.has("turn") or fb.has("about")):
+			interrupted = fb.row_poses
+			fb.erase("row_poses")
+			fb.erase("about")
+		else:
+			fb.row_poses.clear()  # never reuse a slot that was not drawn this frame
 	if fb.has("about") and server_ms - float(fb.about.at) >= ABOUT_HOLD_MS + ABOUT_CATCH_MS:
 		fb.erase("about")
 	travel = _held(fb, travel, server_ms)
@@ -697,9 +713,13 @@ static func _update(stage: Node3D, cache: Dictionary, fb: Dictionary, army: Dict
 	fb.front_rear = minf(_local(fb, 0.0, centre - half_depth).y, _local(fb, 0.0, centre + half_depth).y)
 	var middle := _point(stage, cache, travel, 0.0, float(fb.middle_rear), float(fb.get("now_heading", 0.0)), float(fb.depth_b))
 	if fresh and fb.has("now_centre") and dt >= 0.0 and dt <= 1.5:
-		var change := absf(angle_difference(float(fb.now_heading), float(middle[1])))
-		fb.turn = {"at": server_ms, "centre": fb.now_centre, "heading": fb.now_heading,
+		var previous: Dictionary = fb.get("turn", {})
+		var heading := float(previous.get("shown_heading", fb.now_heading))
+		var change := absf(angle_difference(heading, float(middle[1])))
+		fb.turn = {"at": server_ms, "centre": previous.get("shown_centre", fb.now_centre), "heading": heading,
 			"ms": maxf(TURN_MIN_MS, TURN_MS * change / PI)}
+		if not interrupted.is_empty():
+			fb.turn.start = interrupted
 	elif fb.has("turn") and server_ms - float(fb.turn.at) >= float(fb.turn.ms):
 		fb.erase("turn")
 	fb.source = cache.source

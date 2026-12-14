@@ -101,6 +101,9 @@ func run() -> void:
 				mounted_lane(data.englishRoster, riders, mirrored)
 				for elapsed in [100, 200, 300, 500, 5000]:
 					redirect(data.englishRoster, riders, mirrored, elapsed)
+	for riders in [1, 8, 21, 22, 23, 24]:
+		for elapsed in [100, 200, 300, 500]:
+			redirect(data.englishRoster, riders, false, elapsed, true)
 	print("FIELD_TURN_QA ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
 
@@ -203,7 +206,7 @@ func mounted_lane(roster: Array, riders: int, mirrored: bool) -> void:
 
 ## Reverse after a short leg or while still turning through a right angle.
 ## The first frame of the pivot must start at the previous drawn position.
-func redirect(roster: Array, riders: int, recall: bool, elapsed: int) -> void:
+func redirect(roster: Array, riders: int, recall: bool, elapsed: int, right_angle := false) -> void:
 	var stage := RedirectStage.new()
 	var cache := {"slots": FieldBlock.Formations.field_slots({"ENG-06": riders}, roster)}
 	FieldBlock.setup(cache, {"field": true}, 1.0)
@@ -216,7 +219,8 @@ func redirect(roster: Array, riders: int, recall: bool, elapsed: int) -> void:
 	stage.draw_rows(cache, 0, 10100)
 	var distance := 20.0 if short_leg else elapsed * 0.00875
 	var previous := stage.draw_rows(cache, distance, 10100 + elapsed)
-	stage.leg(cache, origin + along * distance, origin - along * 50.0)
+	var stop := origin + along * distance
+	stage.leg(cache, stop, stop + Vector3.BACK * 55.0 if right_angle else origin - along * 50.0)
 	if recall:
 		FieldBlock.setup(cache, {"field": true}, 1.0)
 	var now := stage.draw_rows(cache, 0, 10133 + elapsed)
@@ -224,7 +228,7 @@ func redirect(roster: Array, riders: int, recall: bool, elapsed: int) -> void:
 	for i in now.size():
 		worst = maxf(worst, now[i].distance_to(previous[i]))
 	check(now.size() == riders and worst < 0.001,
-		"reverse %d riders at %d ms, recall %s, first-frame shift %.5f m" % [riders, elapsed, recall, worst])
+		"redirect %d riders at %d ms, recall %s, right angle %s, first-frame shift %.5f m" % [riders, elapsed, recall, right_angle, worst])
 	stage.free()
 
 

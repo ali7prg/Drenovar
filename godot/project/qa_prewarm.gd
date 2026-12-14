@@ -98,6 +98,9 @@ func run() -> void:
 		sound.queue_free()
 	await create_timer(0.25).timeout
 	check(kit.requested.is_empty() and units.portrait_requests.is_empty(), "Texture requests outlived the scene")
+	for key: String in kit.TEXTURES:
+		var texture: Texture2D = kit.textures.get(key)
+		check(texture != null and texture.get_width() > 0 and texture.get_height() > 0, "Missing UI texture " + key)
 	var portrait: Texture2D = units.portrait("ENG-06", true)
 	var body: Texture2D = kit.tex("kit_body")
 	check(portrait != null and body != null, "Incomplete texture cache after closing the scene")

@@ -220,7 +220,7 @@ func clips(stage) -> void:
 # to the party and the server events, each converted soldier keeping a member index of its own.
 const RETIRED_UNITS := {"ENG-05": "ENG-02", "ENG-07": "ENG-02", "ENG-08": "ENG-01", "ENG-09": "ENG-01", "ENG-10": "ENG-03"}
 
-func roster5(source: Dictionary) -> Dictionary:
+static func roster5(source: Dictionary) -> Dictionary:
 	var out: Dictionary = source.duplicate(true)
 	var party := {}
 	var member := {}

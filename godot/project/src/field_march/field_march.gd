@@ -22,6 +22,8 @@ extends Node
 ## a worker thread; a tap, a dragged pin and the troop window say «Сюда нет пути» at once), a walking block narrows
 ## in a tight lane (field_block.gd), the beasts keep off the field armies (field_beasts.gd).
 ## Short hooks call in from main.gd and landscape.gd (marked «[field-march-1035 hook]»).
+## The world map (v6.world_field_march) uses its own destination rules and half-sized
+## blocks. The march window shows only the server's actual route around the terrain.
 
 const WorldFieldRules = preload("res://src/field_march/world_field_rules.gd")
 const FieldRules = preload("res://src/field_march/field_rules.gd")
@@ -290,8 +292,10 @@ func _refresh_trees() -> void:
 	var felled: Array = city.get("progress", {}).get("felled", [])
 	# beasts-visible-1035: the beasts' glades too (a lair moved: its trees come back, the new glade's go)
 	# Different saves can share a count and last id, yet have different live trunks.
-	var key := "%d|%d|%s|%s|%s|%s" % [hash(felled), hash(city.get("buildings", [])), rules_key,
-		OwnerTrees.BeastGlades.key, city.get("kingdom") is Dictionary, hash(city.get("military", {}).get("garrison"))]
+	var military: Variant = city.get("military")
+	var district: Variant = military.get("garrison") if military is Dictionary else null
+	var key := "%d|%d|%s|%s|%s|%d" % [hash(felled), hash(city.get("buildings", [])), rules_key,
+		OwnerTrees.BeastGlades.key, city.get("kingdom") is Dictionary, hash(district)]
 	if key == trees_key:
 		return
 	trees_key = key
@@ -573,7 +577,7 @@ func _release(at: Vector2, canceled: bool) -> void:
 
 
 func _move_grab_preview(held: Dictionary, at: Vector2) -> void:
-	if at.distance_to(held.at) > 0.5:
+	if ui.map_name == "world" or at.distance_to(held.at) > 0.5:
 		var p := ground_at(at)
 		held.point = p
 		held.reason = _drop_reason(str(held.id), p)
@@ -586,11 +590,14 @@ func _drop_reason(id: String, p: Vector3) -> String:
 	var reason := _spot_reason(Vector2(p.x, p.z), id, radius_of(rows.get(id, {})))
 	if not reason.is_empty():
 		return reason
+	if ui.map_name == "world":
+		# The row's timestamps have already been shifted to the frame clock.
+		var from := server_point(rows[id], shown_ms)
+		var to := Vector2(snappedf(p.x, 0.01), snappedf(p.z, 0.01))
+		return FieldRules.HERE if from.distance_to(to) < 1.0 else ""
 	var actor := stage.actors.get_node_or_null(NodePath(id)) as Node3D
 	if actor != null and Vector2(actor.position.x - p.x, actor.position.z - p.z).length() < 1.5:
 		return FieldRules.HERE
-	if ui.map_name == "world":
-		return ""
 	# round 5 (R5.1): no way there for this army (red pin, the server's words)
 	var ok: Variant = reach_drop(id, p)
 	if ok == null:
@@ -954,8 +961,9 @@ func ground_at(screen: Vector2) -> Vector3:
 	var ray := cam.project_ray_normal(screen)
 	if ray.y > -0.05:
 		return stage.camera_target
-	var top := 60.0 if ui.map_name == "world" else RAY_TOP
-	var t_top := maxf(0.0, (top - origin.y) / ray.y)
+	var t_top := (RAY_TOP - origin.y) / ray.y
+	if ui.map_name == "world":
+		t_top = maxf(0.0, (60.0 - origin.y) / ray.y)
 	var t_bottom := (RAY_BOTTOM - origin.y) / ray.y
 	var steps := 80 if ui.map_name == "world" else 40
 	var before := t_top
@@ -1050,7 +1058,7 @@ func _frame() -> void:
 	overlay.queue_redraw()
 
 
-## The solid tables for this city state (rebuilt in slices after a change; field_block.gd uses them once ready).
+## The current map's solid tables, rebuilt in slices and used by field_block.gd once ready.
 func _prepare_solids() -> void:
 	var key: String = solids.current_key(stage)
 	var ready := solids.signature == key and not solids.signature.is_empty()
@@ -1320,6 +1328,8 @@ func _update_rings() -> void:
 			ground.place_disc(ground.ring(n), entry.point, FieldGround.FLAG_DISC, FieldGround.GREEN, FieldGround.GREEN_CORE)
 			ground.place_flag(ground.flag(n), entry.point, float(stage.unit_k) / 0.85)
 			n += 1
+			if ui.map_name == "world":
+				continue  # A straight arrow can cross a mountain before the real route arrives.
 			# The order's arrows before the server's route comes: from the gate (a new march) or from the army.
 			var from := Vector3.INF
 			if entry.kind == "move" and shapes.has(str(entry.id)):
@@ -1368,8 +1378,6 @@ func _update_rings() -> void:
 ## Where a new march to `to` comes out of the town: a gate's field point (the server's route starts at one;
 ## the troop base itself without a wall).
 func _gate_exit(to: Vector3) -> Vector3:
-	if ui.map_name == "world":
-		return Vector3.INF  # Wait for the real route instead of crossing terrain in a straight line.
 	var w = stage.walls
 	if fade.active() and not w.gates.is_empty():
 		# round 4 (R4.1): the army appears at a gate's field point (wall-route.mjs gatePoint: its radius +

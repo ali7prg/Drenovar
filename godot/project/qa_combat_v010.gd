@@ -15,6 +15,7 @@ extends SceneTree
 
 const CombatV010 = preload("res://combat_v010/runtime/combat_v010_presenter.gd")
 const Registry = preload("res://combat_v010/runtime/combat_v010_registry.gd")
+const SimulatorCases = preload("res://qa_combat_1020.gd")
 
 var checks := 0
 var failures := 0
@@ -54,11 +55,13 @@ func run() -> void:
 	var stage = game.stage
 	var cases := {}
 	for c in JSON.parse_string(FileAccess.get_file_as_string("res://tests/combat_v010/server_combat_cases.json")).cases:
-		cases[c.name] = c
+		# The recording predates ROSTER-5. Convert the party and its event indices together
+		# so retired units don't occupy field slots without a model.
+		cases[c.name] = SimulatorCases.roster5(c)
 	CombatV010.set_enabled(true)
 	var generation_on := CombatV010.generation
 
-	# ---- mixed party of all ten types against Velkor ----------------------
+	# ---- mixed party of all five current types against Velkor --------------
 	var state: Dictionary = game.state.duplicate(true)
 	var enc: Dictionary = state.world.encounters[0]
 	enc.patrol = []
@@ -96,7 +99,7 @@ func run() -> void:
 		var playing := StringName(player_of(unit).assigned_animation)
 		if not str(playing).begins_with("combat_v010/") and not CombatV010.info(unit).get("clips", {}).values().has(playing):
 			single_owner = false
-	check(types.size() == 10, "All ten troop types on the field: %s" % str(types.keys()))
+	check(types.size() == game.RECRUIT_ORDER.size() and types.has_all(game.RECRUIT_ORDER), "All current troop types on the field: %s" % str(types.keys()))
 	check(single_owner, "A v0.1.0 soldier plays a legacy clip (two pose owners)")
 	var creature: Node3D = stage.creatures.get_node_or_null(NodePath(enc.id))
 	check(creature != null and CombatV010.owns(creature), "Creature not handed to v0.1.0")
@@ -218,7 +221,9 @@ func run() -> void:
 	var median: float = costs[costs.size() / 2]
 	var p95: float = costs[mini(costs.size() - 1, int(costs.size() * 0.95))]
 	check(bad_phase == 0, "Clip time outside its clip in the large battle: %d" % bad_phase)
-	check(soldiers(stage, "army-large").all(func(u): return CombatV010.owns(u)), "Large battle soldiers not all on v0.1.0")
+	var large_units := soldiers(stage, "army-large")
+	check(large_units.size() == 24, "Large battle soldiers on the field: %d" % large_units.size())
+	check(large_units.all(func(u): return CombatV010.owns(u)), "Large battle soldiers not all on v0.1.0")
 	notes.append("large_frames=%d median_ms=%.2f p95_ms=%.2f" % [costs.size(), median, p95])
 
 	# ---- rollback: flag off hands every actor back to the legacy clips ------

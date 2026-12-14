@@ -1,0 +1,36 @@
+name: Verify Windows ZIP transport
+on:
+  push:
+    branches: ['codex/qa-win-1036-baseline']
+    paths: [.github/workflows/retrieve-review.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  unpack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: drenovar-pc-1036-pc1
+          github-token: ${{ github.token }}
+          run-id: 49374815019
+          path: incoming
+      - name: Verify the original ZIP and partition its bytes for review
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd incoming
+          echo "956b135b3ca2c4dc845072643343791cb87ec7f794bd7dcad5183c7bc9899c27  DRENOVAR-Windows-x64.zip" | sha256sum --check -
+          unzip -tq DRENOVAR-Windows-x64.zip
+          split -b 24M --numeric-suffixes -a 2 DRENOVAR-Windows-x64.zip pc-part-
+          test "$(ls pc-part-* | wc -l)" -le 26
+          sha256sum pc-part-*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pc-49374815019-part-00
+          path: incoming/pc-part-00
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error

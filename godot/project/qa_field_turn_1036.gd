@@ -34,6 +34,10 @@ func run() -> void:
 		for step_ms in [5, 17, 33, 40]:
 			check(turn_overlaps(data.englishRoster, party, step_ms) == 0,
 				"no overlaps while turning %s with a %d ms step" % [party, step_ms])
+	for party in [{"ENG-01": 40, "ENG-06": 20}, {"ENG-01": 8, "ENG-06": 16}, {"ENG-06": 20}, {"ENG-06": 24}]:
+		for bend: float in [0.025, 0.05, 0.10, 0.16, 0.20, 0.25, 0.30]:
+			check(arc_overlaps(data.englishRoster, party, bend) == 0,
+				"no overlaps while moving %s along a %.3f rad bend" % [party, bend])
 	var owner := Node3D.new()
 	var fade := Fade.new(owner)
 	var home := {"status": "returning", "returnsAt": 5000, "hidden": [0, 5.4]}
@@ -146,5 +150,38 @@ func turn_overlaps(roster: Array, party: Dictionary, step_ms: int) -> int:
 			for j in i:
 				if rects_overlap(feet[i], feet[j]):
 					overlaps += 1
+	actor.free()
+	return overlaps
+
+
+## On a bend each rank advances 2.6 m along the centre, with the inside file
+## covering less ground. Use the real narrow layout and interrupt its solver.
+func arc_overlaps(roster: Array, party: Dictionary, bend: float) -> int:
+	var slots: Array = FieldBlock.Formations.field_slots(party, roster)
+	var cache := {"slots": slots}
+	FieldBlock.setup(cache, {"field": true}, 1.0)
+	var actor := Node3D.new()
+	root.add_child(actor)
+	var radius := FieldBlock.RIDER.y / bend
+	for slot: Dictionary in slots:
+		var body := Node3D.new()
+		body.name = "%s_%d" % [slot.id, slot.index]
+		actor.add_child(body)
+		var angle := float(slot.fc.y) / radius
+		var across := Vector2(cos(angle), -sin(angle))
+		var p := (Vector2.RIGHT - across) * radius + across * float(slot.fc.x)
+		body.position = Vector3(p.x, 0, p.y)
+		body.rotation.y = angle
+	FieldBlock.relax(actor, 1.0, cache.field_block.riders, false, 0)
+	var feet := []
+	var overlaps := 0
+	for i in slots.size():
+		var body := actor.get_child(i) as Node3D
+		var half := Vector2(0.62, 1.28) if slots[i].mounted else Vector2(0.51, 0.33)
+		var foot := [Vector2(body.position.x, body.position.z), Vector2(body.basis.z.x, body.basis.z.z), half]
+		for other: Array in feet:
+			if rects_overlap(foot, other):
+				overlaps += 1
+		feet.append(foot)
 	actor.free()
 	return overlaps

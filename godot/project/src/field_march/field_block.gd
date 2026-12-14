@@ -70,8 +70,12 @@ const RELAX_USEC := 1300
 ## A rider rotating in place temporarily needs more room than his file. A single
 ## scheduler pause can exhaust the time budget on the first push and leave him
 ## across the next rider. Guarantee enough passes for a turn, still exiting as
-## soon as every pair separates. Ordinary movement retains its one-pass minimum.
+## soon as every pair separates. The inside file compresses on bends.
+## A column up to four ranks deep needs four passes, rising to twenty
+## at the maximum of twelve ranks of two riders.
 const TURN_PASSES := 16
+const RIDER_PASSES := 4
+const MAX_RIDER_PASSES := 20
 const NEAR_MARGIN := 0.6
 const LIST_FROM := 2
 const NO_CARRY := {}
@@ -687,7 +691,12 @@ static func relax(actor: Node3D, scale: float, riders: Dictionary, turning := fa
 	# the budget is the passes' (reading the soldiers and their room to the solids above is the same as before)
 	var t_pass := Time.get_ticks_usec()
 	relax_setup_usec = t_pass - t0
-	var minimum := TURN_PASSES if turning and not riders.is_empty() else 1
+	var minimum := 1
+	if not riders.is_empty():
+		var ranks := ceili(float(riders.size()) / COLUMN_RIDERS)
+		minimum = clampi(2 * ranks - 4, RIDER_PASSES, MAX_RIDER_PASSES)
+		if turning:
+			minimum = maxi(minimum, TURN_PASSES)
 	for _pass in RELAX_PASSES:
 		var timed := _pass >= minimum
 		if timed and Time.get_ticks_usec() - t_pass > budget_usec:

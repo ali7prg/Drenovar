@@ -23,6 +23,7 @@ extends Node
 ## in a tight lane (field_block.gd), the beasts keep off the field armies (field_beasts.gd).
 ## Short hooks call in from main.gd and landscape.gd (marked «[field-march-1035 hook]»).
 
+const WorldFieldRules = preload("res://src/field_march/world_field_rules.gd")
 const FieldRules = preload("res://src/field_march/field_rules.gd")
 const FieldFade = preload("res://src/field_march/field_fade.gd")
 const FieldGround = preload("res://src/field_march/field_ground.gd")
@@ -70,6 +71,7 @@ const REACH_KEEP := 6
 var ui: Node
 var stage: Node3D
 var rules := FieldRules.new()
+var world_rules := WorldFieldRules.new()
 ## Round 3 (R3.7): the solids the soldiers keep out of (field_solids.gd), prepared in slices per city state.
 var solids: FieldSolids
 var solids_busy := false
@@ -101,7 +103,7 @@ var toast_text := ""
 var toast_until := 0
 var last_tap_frame := -1
 var faded := false
-## Everything of the layer is put away (the world map, an older server): nothing to redo each frame.
+## Everything of the layer is put away (an older server): nothing to redo each frame.
 var hidden := false
 var slots_state: Dictionary = {}
 ## army id → [server returnPath, the way home drawn, extra ms]
@@ -136,10 +138,22 @@ func _init(main: Node) -> void:
 
 # ------------------------------------------------------------------ state
 
-## The server has field marches and the city is on screen.
+## The world has a separate capability. Older servers omit the destination
+## and movement metadata that selection and dragging need after reconnecting.
 func enabled() -> bool:
-	return is_instance_valid(ui.stage) and ui.map_name == "city" and not ui.scene_loading and not ui.player_id.is_empty() \
-		and ui.state.get("v6") is Dictionary and int(ui.state.v6.get("field_march", 0)) >= 1
+	if not is_instance_valid(ui.stage) or ui.scene_loading or ui.player_id.is_empty() or not ui.state.get("v6") is Dictionary:
+		return false
+	if ui.map_name == "world":
+		return ui.state.get("world") is Dictionary and int(ui.state.v6.get("world_field_march", 0)) >= 1
+	return ui.map_name == "city" and int(ui.state.v6.get("field_march", 0)) >= 1
+
+
+func _armies(state: Dictionary) -> Array:
+	return state.get("world", {}).get("armies", []) if ui.map_name == "world" else state.get("armies", [])
+
+
+func _order_wall() -> Dictionary:
+	return {} if ui.map_name == "world" else ui.march_wall()
 
 
 ## The wall's gate test follows the server's while it has field marches (city_walls.gd server_gate_rule).
@@ -156,6 +170,12 @@ func _bind_stage() -> void:
 		overlay.card.reparent(ui.hud_outer.get_parent(), false)
 	if stage == ui.stage and is_instance_valid(stage):
 		return
+	_close_all()
+	window_point = Vector3.INF
+	slots_next = 0
+	if is_instance_valid(ground):
+		ground.hide()
+		ground.queue_free()
 	stage = ui.stage
 	solids = FieldSolids.new()
 	solids_busy = false
@@ -215,6 +235,13 @@ func troop_count(army: Dictionary) -> int:
 
 func _refresh_rules() -> void:
 	var state_changed := not is_same(rules_state, ui.state)
+	if ui.map_name == "world":
+		if state_changed or rules_key != "world":
+			rules_state = ui.state
+			rules_key = "world"
+			world_rules.configure(ui.data, ui.state.world.get("encounters", []))
+			_refresh_spots()
+		return
 	var wall_key := "%s|%d" % [stage.walls.signature, int(ui.hall_level()) if state_changed or rules_key.is_empty() else rules_hall]
 	if not state_changed and wall_key == rules_key:
 		return
@@ -226,7 +253,6 @@ func _refresh_rules() -> void:
 		rules.set_plan(ui.march_wall(), rules_hall, stage.walls.center, points)
 	else:
 		rules.plots = PackedVector2Array(points)
-	rules.spots.clear()
 	if woods_by_id.is_empty():
 		for tree: Dictionary in ui.data.get("woods", []):
 			woods_by_id[tree.id] = tree
@@ -238,8 +264,13 @@ func _refresh_rules() -> void:
 	rules.set_fog(str(fog.get("visibleBase64", "")) if fog is Dictionary and fog.get("visibleBase64") != null else "")
 	rules.set_lairs(ui.state.get("encounters", []))  # (round 10 of task #13: also the seen land round the lairs)
 	fog_hash = hash(rules.fog_bits)  # round 5: a reach map per state of the land seen
-	for army: Dictionary in ui.state.get("armies", []):
-		if army.get("field", false) and own(army) and str(army.get("map", "city")) == "city" \
+	_refresh_spots()
+
+
+func _refresh_spots() -> void:
+	rules.spots.clear()
+	for army: Dictionary in _armies(ui.state):
+		if army.get("field", false) and own(army) and str(army.get("map", "city")) == ui.map_name \
 				and army.get("status") in ["outbound", "stationed"] and army.get("fieldPoint") is Dictionary:
 			rules.spots.append([str(army.id), Vector2(float(army.fieldPoint.x), float(army.fieldPoint.z)), radius_of(army)])
 
@@ -258,8 +289,9 @@ func _refresh_trees() -> void:
 	var city: Dictionary = ui.state.get("city", {})
 	var felled: Array = city.get("progress", {}).get("felled", [])
 	# beasts-visible-1035: the beasts' glades too (a lair moved: its trees come back, the new glade's go)
-	var key := "%d|%s|%d|%s|%s" % [felled.size(), str(felled.back()) if not felled.is_empty() else "", (city.get("buildings", []) as Array).size(), rules_key,
-		OwnerTrees.BeastGlades.key]
+	# Different saves can share a count and last id, yet have different live trunks.
+	var key := "%d|%d|%s|%s|%s|%s" % [hash(felled), hash(city.get("buildings", [])), rules_key,
+		OwnerTrees.BeastGlades.key, city.get("kingdom") is Dictionary, hash(city.get("military", {}).get("garrison"))]
 	if key == trees_key:
 		return
 	trees_key = key
@@ -296,18 +328,19 @@ func adjust_frame(frame: Dictionary) -> void:
 	_gate_rule(on and ui.map_name == "city")
 	if not on:
 		return
+	_bind_stage()
 	var live: float = ui.server_time()
 	var lag := live - float(frame.time)
 	shown_ms = float(frame.time)
-	var list: Array = frame.state.get("armies", [])
+	var list: Array = _armies(frame.state)
 	var kept := {}
 	for i in range(list.size() - 1, -1, -1):
 		var army: Dictionary = list[i]
-		if str(army.get("map", "city")) != "city":
+		if str(army.get("map", ui.map_name)) != ui.map_name:
 			continue
 		if not army.get("field", false):
 			# A hunt home: the way into the town drawn on (its row keeps the server's status otherwise).
-			if army.get("returnPath") is Array and army.get("status") in ["returning", "returned"] and _homeward(army, kept):
+			if ui.map_name == "city" and army.get("returnPath") is Array and army.get("status") in ["returning", "returned"] and _homeward(army, kept):
 				army.status = "returning" if float(frame.time) < float(army.returnsAt) else "returned"
 			continue
 		if lag != 0.0:
@@ -315,7 +348,7 @@ func adjust_frame(frame: Dictionary) -> void:
 				if army.get(key) != null:
 					army[key] = float(army[key]) - lag
 		var shown := float(frame.time)
-		if army.get("returnPath") is Array and army.get("returnStartsAt") != null:
+		if ui.map_name == "city" and army.get("returnPath") is Array and army.get("returnStartsAt") != null:
 			_homeward(army, kept)
 		if army.get("returnStartsAt") != null and shown >= float(army.returnStartsAt):
 			if army.get("returnsAt") != null and shown >= float(army.returnsAt):
@@ -397,7 +430,7 @@ func _after_armies(frame: Dictionary) -> void:
 	_bind_stage()
 	# Round 2: no two soldiers of a field block stand in each other (a turn of the route can bring ranks close).
 	var relaxed := 0
-	for army: Dictionary in frame.state.get("armies", []):
+	for army: Dictionary in _armies(frame.state):
 		if not army.get("field", false):
 			continue
 		var cache: Dictionary = stage.army_routes.get(str(army.id), {})
@@ -405,9 +438,10 @@ func _after_armies(frame: Dictionary) -> void:
 		if cache.has("field_block") and actor != null and actor.visible:
 			relaxed += FieldBlock.relax(actor, float(stage.unit_scale), cache.field_block.riders)
 	stats.relaxed = relaxed
-	fade.reduced_motion = ui.reduced_motion
-	fade.apply(frame.state.get("armies", []), float(frame.time))
-	faded = true
+	faded = ui.map_name == "city"
+	if faded:
+		fade.reduced_motion = ui.reduced_motion
+		fade.apply(_armies(frame.state), float(frame.time))
 	var circles: Array = []
 	for id: String in rows:
 		var actor := stage.actors.get_node_or_null(NodePath(id)) as Node3D
@@ -441,7 +475,7 @@ func _after_armies(frame: Dictionary) -> void:
 			if army.status == "outbound":
 				line.visible = false
 	# round 5 (R5.3): the beasts keep off these blocks (field_beasts.gd, the landscape's creature loop)
-	FieldBeasts.set_armies(circles)
+	FieldBeasts.set_armies(circles if ui.map_name == "city" else [])
 
 
 # ------------------------------------------------------------------ main.gd hooks: input
@@ -548,12 +582,15 @@ func _move_grab_preview(held: Dictionary, at: Vector2) -> void:
 ## Where a held army may be dropped: the server's rules, and not where it already is (fieldMove: «Отряд
 ## уже здесь» within a metre of where the server has it; the drawn column's head is that place).
 func _drop_reason(id: String, p: Vector3) -> String:
-	var reason := rules.check(Vector2(p.x, p.z), id, radius_of(rows.get(id, {})))
+	_refresh_rules()
+	var reason := _spot_reason(Vector2(p.x, p.z), id, radius_of(rows.get(id, {})))
 	if not reason.is_empty():
 		return reason
 	var actor := stage.actors.get_node_or_null(NodePath(id)) as Node3D
 	if actor != null and Vector2(actor.position.x - p.x, actor.position.z - p.z).length() < 1.5:
 		return FieldRules.HERE
+	if ui.map_name == "world":
+		return ""
 	# round 5 (R5.1): no way there for this army (red pin, the server's words)
 	var ok: Variant = reach_drop(id, p)
 	if ok == null:
@@ -582,8 +619,9 @@ func tap(screen: Vector2) -> bool:
 func tap_ground(screen: Vector2) -> bool:
 	if not enabled():
 		return false
+	_bind_stage()
 	var p := ground_at(screen)
-	if not rules.field_tap(Vector2(p.x, p.z)):
+	if ui.map_name == "city" and not rules.field_tap(Vector2(p.x, p.z)):
 		return false
 	open_card(p)
 	return true
@@ -591,13 +629,21 @@ func tap_ground(screen: Vector2) -> bool:
 
 # ------------------------------------------------------------------ the card
 
+func _spot_reason(p: Vector2, except := "", radius := FieldRules.TAP_RADIUS) -> String:
+	if ui.map_name == "world":
+		if solids == null or solids.signature != "world":
+			return WAIT_REASON
+		return world_rules.check(p, radius, except, rules.spots, solids)
+	return rules.check(p, except, radius)
+
+
 func open_card(p: Vector3) -> void:
 	_refresh_rules()
-	var reason := rules.check(Vector2(p.x, p.z))
+	var reason := _spot_reason(Vector2(p.x, p.z))
 	card = {"point": p, "reason": reason, "at": Time.get_ticks_msec()}
 	# round 5 (R5.1): a spot the block can stand on but no way leads to: «Сюда нет пути» at once (the map is
 	# ready ahead of the tap; while it is built the card waits for it)
-	if reason.is_empty():
+	if reason.is_empty() and ui.map_name == "city":
 		_card_reach()
 	stats.tap_frame = Engine.get_process_frames()
 	if reason.is_empty():
@@ -610,7 +656,7 @@ func open_card(p: Vector3) -> void:
 
 
 func _card_reach() -> void:
-	if card.is_empty() or not str(card.reason).is_empty() and str(card.reason) != WAIT_REASON:
+	if ui.map_name != "city" or card.is_empty() or not str(card.reason).is_empty() and str(card.reason) != WAIT_REASON:
 		return
 	var shape := shape_of(CARD_UNITS)
 	var ok: Variant = reach_spot(card.point, FieldRules.TAP_RADIUS, float(shape.need), Callable(self, "_card_reach"))
@@ -635,6 +681,8 @@ func _update_card() -> void:
 			ground.tap_mark.visible = false
 		return
 	var p: Vector3 = card.point
+	if ui.map_name == "world" and str(card.reason) == WAIT_REASON:
+		card.reason = _spot_reason(Vector2(p.x, p.z))
 	if str(card.reason) == WAIT_REASON:
 		ground.place_disc(ground.tap_mark, p, 1.25, FieldGround.GREEN, FieldGround.GREEN_CORE, 0.5)
 		overlay.card.visible = false
@@ -701,9 +749,9 @@ func owns(id: String) -> bool:
 ## compose_march: the order (and the route preview's body) for the chosen party.
 func order(units: Dictionary) -> Dictionary:
 	var p := window_point if window_point != Vector3.INF else Vector3.ZERO
-	var result := {"kind": "fieldMarch", "point": {"x": snappedf(p.x, 0.01), "z": snappedf(p.z, 0.01)}, "map": "city",
+	var result := {"kind": "fieldMarch", "point": {"x": snappedf(p.x, 0.01), "z": snappedf(p.z, 0.01)}, "map": ui.map_name,
 		"units": units.duplicate(), "requestId": Crypto.new().generate_random_bytes(16).hex_encode()}
-	var wall: Dictionary = ui.march_wall()
+	var wall: Dictionary = _order_wall()
 	if not wall.is_empty():
 		result.wall = wall
 	return result
@@ -720,6 +768,8 @@ func back_to_card() -> void:
 
 ## show_local_march: the window's small map before the server's preview: troop base → gate → spot.
 func show_local(route_map) -> bool:
+	if ui.map_name == "world":
+		return false  # The server's preview supplies the route around the mountains.
 	if window_point == Vector3.INF or not is_instance_valid(stage) or stage.parade_center == Vector3.ZERO:
 		return false
 	var path := [{"x": 0.0, "z": 16.0}, {"x": window_point.x, "z": window_point.z}]
@@ -733,7 +783,7 @@ func send(the_order: Dictionary) -> void:
 	var p := window_point
 	window_point = Vector3.INF
 	ui.close_modal()
-	var entry := {"kind": "send", "id": "", "point": p, "at": Time.get_ticks_msec()}
+	var entry := {"map": ui.map_name, "kind": "send", "id": "", "point": p, "at": Time.get_ticks_msec()}
 	pending.append(entry)
 	stats.sends += 1
 	Sound.ui("march")
@@ -752,10 +802,10 @@ func _no_op() -> void:
 ## Drop: the army walks to `p`.
 func move(id: String, p: Vector3) -> void:
 	var the_order := {"kind": "fieldMove", "armyId": id, "point": {"x": snappedf(p.x, 0.01), "z": snappedf(p.z, 0.01)}}
-	var wall: Dictionary = ui.march_wall()
+	var wall: Dictionary = _order_wall()
 	if not wall.is_empty():
 		the_order.wall = wall
-	var entry := {"kind": "move", "id": id, "point": p, "at": Time.get_ticks_msec()}
+	var entry := {"map": ui.map_name, "kind": "move", "id": id, "point": p, "at": Time.get_ticks_msec()}
 	pending.append(entry)
 	stats.moves += 1
 	Sound.ui("march")
@@ -768,10 +818,10 @@ func move(id: String, p: Vector3) -> void:
 
 func recall(id: String) -> void:
 	var the_order := {"kind": "recall", "armyId": id}
-	var wall: Dictionary = ui.march_wall()
+	var wall: Dictionary = _order_wall()
 	if not wall.is_empty():
 		the_order.wall = wall
-	var entry := {"kind": "recall", "id": id, "point": Vector3.ZERO, "at": Time.get_ticks_msec()}
+	var entry := {"map": ui.map_name, "kind": "recall", "id": id, "point": Vector3.ZERO, "at": Time.get_ticks_msec()}
 	pending.append(entry)
 	stats.recalls += 1
 	deselect()
@@ -848,7 +898,7 @@ func _on_return() -> void:
 func _on_slot(id: String) -> void:
 	var army: Dictionary = rows.get(id, {})
 	if army.is_empty():
-		for row: Dictionary in ui.state.get("armies", []):
+		for row: Dictionary in _armies(ui.state):
 			if str(row.id) == id:
 				army = row
 	if army.is_empty():
@@ -904,9 +954,10 @@ func ground_at(screen: Vector2) -> Vector3:
 	var ray := cam.project_ray_normal(screen)
 	if ray.y > -0.05:
 		return stage.camera_target
-	var t_top := (RAY_TOP - origin.y) / ray.y
+	var top := 60.0 if ui.map_name == "world" else RAY_TOP
+	var t_top := maxf(0.0, (top - origin.y) / ray.y)
 	var t_bottom := (RAY_BOTTOM - origin.y) / ray.y
-	var steps := 40
+	var steps := 80 if ui.map_name == "world" else 40
 	var before := t_top
 	for i in range(1, steps + 1):
 		var t := lerpf(t_top, t_bottom, float(i) / steps)
@@ -1003,13 +1054,16 @@ func _frame() -> void:
 func _prepare_solids() -> void:
 	var key: String = solids.current_key(stage)
 	var ready := solids.signature == key and not solids.signature.is_empty()
-	FieldBlock.solids = solids if ready and stage.map_name == "city" else null
-	if ready or solids_busy or stage.map_name != "city":
+	FieldBlock.solids = solids if ready else null
+	if ready or solids_busy:
 		return
 	solids_busy = true
-	solids.meadow = OwnerTrees.yard_context(ui.state.get("city", {}), ui.data)  # round 5: the meadow band
-	await solids.prepare(stage)
-	solids_busy = false
+	if stage.map_name == "city":
+		solids.meadow = OwnerTrees.yard_context(ui.state.get("city", {}), ui.data)
+	var building := solids
+	await building.prepare(stage)
+	if building == solids:
+		solids_busy = false
 
 
 # ------------------------------------------------------------------ round 5 (R5.1): reach
@@ -1182,6 +1236,8 @@ func reach_drop(id: String, p: Vector3, waiter := Callable()) -> Variant:
 func verdict(p: Vector2, units: Dictionary) -> String:
 	_refresh_rules()
 	var shape := shape_of(units)
+	if ui.map_name == "world":
+		return _spot_reason(p, "", float(shape.r))
 	var reason := rules.check(p, "", float(shape.r))
 	if not reason.is_empty():
 		return reason
@@ -1194,6 +1250,8 @@ func verdict(p: Vector2, units: Dictionary) -> String:
 ## The card's verdict at p (open_card), the map built at once if it is not ready (the QA's tap sweep).
 func card_verdict(p: Vector2) -> String:
 	_refresh_rules()
+	if ui.map_name == "world":
+		return _spot_reason(p)
 	var reason := rules.check(p)
 	if not reason.is_empty():
 		return reason
@@ -1213,7 +1271,9 @@ func party_reason(units: Dictionary, refresh := Callable()) -> String:
 		return ""
 	_refresh_rules()
 	var shape := shape_of(units)
-	var reason := rules.check(Vector2(window_point.x, window_point.z), "", float(shape.r))
+	var reason := _spot_reason(Vector2(window_point.x, window_point.z), "", float(shape.r))
+	if ui.map_name == "world":
+		return reason
 	if not reason.is_empty():
 		return reason
 	var again := func() -> void:
@@ -1252,7 +1312,7 @@ func _update_rings() -> void:
 	var arrows := 0
 	var moving := {}
 	for entry: Dictionary in pending:
-		if Time.get_ticks_msec() - int(entry.at) > ORDER_TIMEOUT_MS:
+		if entry.map != ui.map_name or Time.get_ticks_msec() - int(entry.at) > ORDER_TIMEOUT_MS:
 			continue
 		if entry.kind == "move":
 			moving[str(entry.id)] = entry
@@ -1308,6 +1368,8 @@ func _update_rings() -> void:
 ## Where a new march to `to` comes out of the town: a gate's field point (the server's route starts at one;
 ## the troop base itself without a wall).
 func _gate_exit(to: Vector3) -> Vector3:
+	if ui.map_name == "world":
+		return Vector3.INF  # Wait for the real route instead of crossing terrain in a straight line.
 	var w = stage.walls
 	if fade.active() and not w.gates.is_empty():
 		# round 4 (R4.1): the army appears at a gate's field point (wall-route.mjs gatePoint: its radius +
@@ -1428,7 +1490,7 @@ func _update_slots() -> void:
 	slots_state = ui.state
 	slots_next = now + 250
 	var list: Array = []
-	for army: Dictionary in ui.state.get("armies", []):
+	for army: Dictionary in _armies(ui.state):
 		if not own(army) or army.get("status") == "returned":
 			continue
 		var shown: Dictionary = rows.get(str(army.id), army)

@@ -186,6 +186,20 @@ static func tree_gone(tree: Dictionary, ctx: Dictionary) -> bool:
 	return hide_resource_inside_wall and YardRule.in_yard_drawn(tree, ctx)  # round 5: its drawn slot too
 
 
+## Both city forests use the same spot as navigation (field_forest.json). A tree covered by
+## a building, street or wall is hidden, never moved to a place the server treats as open.
+## The original position still governs ownership, felling and building-site eligibility.
+static func resource_clear(stage: Node3D, tree: Dictionary, drawn: Vector2, exclusions: Array, ctx: Dictionary) -> bool:
+	if tree_gone(tree, ctx):
+		return false
+	var original := Vector2(float(tree.p[0]), float(tree.p[2]))
+	return not _blocked(stage, original, exclusions) and (drawn == original or not _blocked(stage, drawn, exclusions))
+
+
+static func _blocked(stage: Node3D, spot: Vector2, exclusions: Array) -> bool:
+	return stage.inside_exclusions(spot.x, spot.y, exclusions) or stage.on_street(spot, 1.5) or stage.walls.blocks(spot.x, spot.y)
+
+
 ## Felling-1035: felling is open below Town Hall III only (yard_rule.gd felling_open; the server's fellingRefusal).
 static func felling_open(city: Dictionary, data: Dictionary) -> bool:
 	return YardRule.felling_open(city, data)

@@ -132,8 +132,43 @@ static func lifted(target: Vector3, settled := false) -> float:
 	return 1.0 + minf(best, MAX_SLOPE * edge)
 
 
-## The least aim that keeps the eye and the near view EYE_CLEAR above the land and the scenery (`floor_grid`) at the
-## camera's zoom and yaw now.
+## A massif on the uphill side of a fight can be between the beast and an otherwise clear camera.
+## Probe the rise beyond the crowd towards the eye. Let the view pivot over a steep ridge, keeping
+## the battle centred and the same distance away. At very close zoom, the safety floor itself
+## can leave the fight below the screen. Compensate only for that excess above the battle.
+## Blend with the lift clock, through a full turn and continuously while panning and zooming.
+const RIDGE_TILT := 1.13  # just under 65 degrees
+const CLOSE_TILT := 1.30
+const RIDGE_FADE := 75.0
+static func tilt(stage: Node3D, target: Vector3, at_zoom := -1.0, settled := false) -> float:
+	if not BeastGlades.enabled or fights.is_empty():
+		return TILT
+	var zoom: float = stage.camera_zoom if at_zoom <= 0.0 else at_zoom
+	var yaw := float(stage.world_yaw if settled else stage.camera_yaw)
+	var toward_eye := Vector3(sin(yaw), 0.0, cos(yaw))
+	var offset := toward_eye * (cos(TILT) * zoom)
+	var use_floor := floor_on and _floor_of == stage.get_instance_id()
+	var amount := 0.0
+	for f: Dictionary in fights.values():
+		var p := Vector3(f.x, 0.0, f.z)
+		var distance := Vector2(target.x - p.x, target.z - p.z).length()
+		if distance >= RIDGE_FADE:
+			continue
+		var base := float(stage.terrain_y(p))
+		var rise := maxf((float(stage.terrain_y(p + toward_eye * 15.0)) - base) / 15.0,
+			(float(stage.terrain_y(p + toward_eye * 21.0)) - base) / 21.0)
+		var pivot := (RIDGE_TILT - TILT) * smoothstep(0.45, 0.88, rise)
+		if use_floor:
+			var floor_y := floor_at(p.x + offset.x, p.z + offset.z) + FRUSTUM_NEAR - sin(TILT) * zoom
+			pivot = maxf(pivot, (CLOSE_TILT - TILT) * smoothstep(0.15, 0.80, (floor_y - base) / zoom))
+		var amp := 1.0 if settled and f.gone == INF else _amp(f)
+		amount = maxf(amount, pivot * amp * (1.0 - smoothstep(NEAR, RIDGE_FADE, distance)))
+	return TILT + amount
+
+
+## Use the *original* eye for the floor. Pivoting up gains at least cot((TILT + CLOSE_TILT) / 2) m
+## per horizontal metre (> MAX_SLOPE), so this bound remains conservative and the height's
+## slope and the land under the finger do not depend on the pitch blend.
 static func floor_aim(stage: Node3D, target: Vector3, at_zoom := -1.0) -> float:
 	if floor_grid.size() != GRID_W * GRID_H or _floor_of != stage.get_instance_id():
 		if not build_floor(stage):
@@ -282,7 +317,8 @@ static func framing(stage: Node3D, fight: Vector3, zoom: float) -> Dictionary:
 	var size: Vector2 = stage.get_viewport().get_visible_rect().size
 	var tan_v := tan(deg_to_rad(camera.fov) * 0.5)
 	var tan_h := tan_v * size.x / maxf(1.0, size.y)
-	var dir := Vector3(0.0, sin(TILT), cos(TILT)).rotated(Vector3.UP, float(stage.world_yaw))
+	var pitch := tilt(stage, fight, zoom, true)
+	var dir := Vector3(0.0, sin(pitch), cos(pitch)).rotated(Vector3.UP, float(stage.world_yaw))
 	var forward := -dir
 	var right := forward.cross(Vector3.UP).normalized()
 	var up := right.cross(forward).normalized()
@@ -387,66 +423,61 @@ static func _inverse_ease(a: float) -> float:
 	return (lo + hi) * 0.5
 
 
-## Round 10: a drag on the world map moves the land under the finger with the finger (landscape.gd drag_between):
-## the shift that carries the plane through the touched land point (its height under `previous`, found along the
-## finger's view ray) from `previous` to `current`. On a hill a plane at the aim's height slid the hilltop past the
-## finger (it lies nearer the camera and moves faster on screen). Off the terrain: the aim's plane, as before.
-static func drag_shift(stage: Node3D, previous: Vector2, current: Vector2) -> Vector3:
+## Solve a gesture against the first piece of terrain hit by the cursor. The
+## world camera is perspective, so the old aim plane is correct only on flat
+## land at the aim height. Keep that plane as the fallback outside the map.
+static func anchor_at(stage: Node3D, screen: Vector2) -> Vector3:
 	if not BeastGlades.enabled:
-		return stage.ground_at(previous) - stage.ground_at(current)
+		return stage.ground_at(screen)
 	var camera: Camera3D = stage.camera
-	var o: Vector3 = camera.project_ray_origin(previous)
-	var d: Vector3 = camera.project_ray_normal(previous)
-	var y := NAN
-	var t := 0.0
-	var last := o
-	while t < 1200.0:
+	var o := camera.project_ray_origin(screen)
+	var d := camera.project_ray_normal(screen)
+	if d.y >= -0.001:
+		return stage.ground_at(screen)
+	# Start at the top of the terrain bounds for distant views.
+	var top: float = stage.terrain_bounds.end.y
+	var t := maxf(0.0, (top - o.y) / d.y)
+	var a := o + d * t
+	while t < 3000.0:
 		var q := o + d * t
-		if absf(q.x) > 150.0 or absf(q.z) > 120.0:
-			if d.y >= 0.0 or q.y < -10.0:
-				break
-		elif q.y <= float(stage.terrain_y(q)):
-			var a := last
+		if q.y < -10.0:
+			break
+		if absf(q.x) <= 150.0 and absf(q.z) <= 120.0 and q.y <= float(stage.terrain_y(q)):
 			var b := q
-			for i in 10:
+			for i in 17:
 				var m := (a + b) * 0.5
 				if m.y <= float(stage.terrain_y(m)):
 					b = m
 				else:
 					a = m
-			y = b.y
-			break
-		last = q
-		t += 1.0 if t < 200.0 else 3.0
-	if is_nan(y):
-		return stage.ground_at(previous) - stage.ground_at(current)
-	var p0 := _on_plane(camera, previous, y)
-	var p1 := _on_plane(camera, current, y)
-	if p0 == Vector3.INF or p1 == Vector3.INF:
-		return stage.ground_at(previous) - stage.ground_at(current)
-	# the aim rises or falls with the shift (round a fight) and the camera with it: the land point keeps its place
-	# under the finger when the plane is taken that much lower in this camera's frame (a few passes settle it)
-	var target: Vector3 = stage.camera_target
-	var from := height(stage, target)
-	var shift := p0 - p1
-	for k in 12:
-		var lift := height(stage, target + Vector3(shift.x, 0.0, shift.z)) - from
-		var p2 := _on_plane(camera, current, y - lift)
-		if p2 == Vector3.INF:
-			break
-		var next := p0 - p2
-		var moved := Vector2(next.x - shift.x, next.z - shift.z).length()
-		# (a shallow ray near the picture's top moves far along its plane per metre of lift: halve the step there)
-		shift = next if k < 2 else shift.lerp(next, 0.5)
-		if moved < 0.0005:
-			break
-	return shift
+			return b
+		a = q
+		t += 0.5
+	return stage.ground_at(screen)
 
 
-static func _on_plane(camera: Camera3D, screen: Vector2, y: float) -> Vector3:
-	var o := camera.project_ray_origin(screen)
-	var d := camera.project_ray_normal(screen)
-	if absf(d.y) < 0.001:
-		return Vector3.INF
-	var k := (y - o.y) / d.y
-	return Vector3.INF if k < 0.0 else o + d * k
+## The height and, near a steep fight, pitch depend on the new target. Solve
+## for the target at the requested zoom without temporarily moving the camera
+## or scheduling extra visibility updates in the input handler.
+static func gesture_target(stage: Node3D, anchor: Vector3, screen: Vector2, zoom: float) -> Vector3:
+	var camera: Camera3D = stage.camera
+	var local_ray := camera.global_basis.inverse() * camera.project_ray_normal(screen)
+	var yaw := Basis(Vector3.UP, float(stage.camera_yaw))
+	var guess: Vector3 = stage.camera_target
+	for i in 24:
+		var basis := yaw * Basis(Vector3.RIGHT, -tilt(stage, guess, zoom))
+		var ray := basis * local_ray
+		if ray.y >= -0.001:
+			break
+		var offset := basis.z * zoom
+		var distance := (anchor.y - height(stage, guess, zoom) - offset.y) / ray.y
+		if distance <= 0.0:
+			break
+		var next := anchor - ray * distance - offset
+		next.y = guess.y
+		next.x = clampf(next.x, -CLAMP.x, CLAMP.x)
+		next.z = clampf(next.z, -CLAMP.y, CLAMP.y)
+		if next.distance_squared_to(guess) < 0.0000000004:
+			return next
+		guess = next if i < 3 else guess.lerp(next, 0.65)
+	return guess

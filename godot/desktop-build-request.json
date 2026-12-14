@@ -1,9 +1,7 @@
 {
   "revision": "1",
-  "publish": true,
-  "platforms": [
-    "windows"
-  ],
-  "note": "PC build 1035, revision 1, Windows only: build 1034 plus the creatures (Viking Rise style beast window, per-species voices, full-body attack, hit and death clips, fight VFX round 3).",
-  "qa": "HANDOFF/ANIMALS-1035-RU.md"
+  "publish": false,
+  "platforms": ["windows"],
+  "note": "Windows 1036 PC1 integration candidate. Requires the coordinated maps server and release acceptance before publication.",
+  "qa": "HANDOFF/INTEGRATION-1036-RU.md"
 }

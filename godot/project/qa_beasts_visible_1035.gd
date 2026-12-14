@@ -14,8 +14,8 @@ extends SceneTree
 ## Sight: rays from points on the beast's body and on each fighting soldier (an ellipsoid in the box of its meshes,
 ## the half facing the camera) towards the camera, against the real meshes of what stands there: the trees' own
 ## meshes (the forest layer's canopy instances at LOD1, the 1021 forest's owner trees, the world map's trees), rocks
-## and fallen trunks, buildings, the wall and the forest's landmarks. Ground, water, grass, ferns and bushes do not
-## count. A tree drawn faded for the fight (forest_occluders.gd copy, or the owner-tree dither round the battle
+## and fallen trunks, buildings, the wall and the forest's landmarks. With --world --framing also check terrain
+## and screen bounds. A tree drawn faded for the fight (forest_occluders.gd copy, or the owner-tree dither round the battle
 ## focus) is reported apart: `beast` / `soldiers` count it as no occluder (it is drawn see-through), `raw` counts it.
 ## Targets (task #13): beast ≥ 90 % of its points seen, ≥ 80 % of the soldiers seen (a soldier is seen when at least
 ## half of his points are).
@@ -27,6 +27,8 @@ extends SceneTree
 ## size of Tenerys III at the place's middle, the squad (8) round it at the fighting distance; the forest layer's
 ## occluder fade as forest_occluders.gd chooses it for them (query(), the MAX_FADED best).
 ## --patrols: every beast's body along its patrol against the solids (city; with --world the world map's creatures).
+## --edge: rendered geometry at the world boundaries; --render-edge: test the actual shader with a marker.
+## --size=1920x1080: viewport for fight projection and rendered checks.
 ## -- [--world] [--adventure] [--patrols] [--count] [--yaws=0,90,180,270] [--legacy-forest] [--fogged] [--no-glades] [--zooms=24,68,120] [--only=hall2] [--report=path] [--no-checks]
 
 const ForestFlags = preload("res://src/forest_rescue/world/forest_flags.gd")
@@ -54,6 +56,8 @@ var overview := false             # --overview: a still of each lair's glade, no
 var sequence := false             # --sequence (with --shots): also a still once the fight is over (the trees back)
 var sweep := false                # --sweep: per city fight also the engage slots, the fog and the glade's ground (round 10)
 var lairs_file := LAIRS           # --lairs=path: another lairs fixture (the same shape), e.g. the lairs before a change
+var edge := false                 # --edge: world boundaries at several aspect ratios, yaws and zooms
+var window_size := Vector2i(1366, 630) # --size=1920x1080
 var aim := false                  # --aim: the world camera's aim (world_aim.gd): smooth over the map (round 10)
 var export_far := ""              # --export-far-ground=path: the ground beyond the city map as the device draws it (round 11)
 var framing := false              # --framing (--world): frame each fight as main.gd does from round 11 (WorldAim.framing)
@@ -93,6 +97,11 @@ func _initialize() -> void:
 			sweep = true
 		elif arg.begins_with("--lairs="):
 			lairs_file = arg.trim_prefix("--lairs=")
+		elif arg == "--edge":
+			edge = true
+		elif arg.begins_with("--size="):
+			var dimensions := arg.trim_prefix("--size=").split("x")
+			window_size = Vector2i(int(dimensions[0]), int(dimensions[1]))
 		elif arg == "--aim":
 			aim = true
 		elif arg == "--framing":
@@ -128,11 +137,13 @@ func check(ok: bool, what: String) -> bool:
 
 
 func run() -> void:
-	root.size = Vector2i(1366, 630)
+	root.size = window_size
 	await process_frame
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/game.json"))
 	if not export_far.is_empty():
 		await run_export_far(data)
+	elif edge or OS.get_cmdline_user_args().has("--render-edge"):
+		await run_edge(data)
 	elif aim:
 		await run_aim(data)
 	elif overview:
@@ -626,9 +637,11 @@ func run_export_far(data: Dictionary) -> void:
 # ------------------------------------------------------------------------------------- world aim (round 10)
 
 const WorldAim = preload("res://src/beasts/world_aim.gd")
+const EDGE_TARGETS := [Vector2(-147, -118), Vector2(147, -118), Vector2(-147, 118), Vector2(147, 118), Vector2(0, -118), Vector2(0, 118), Vector2(-147, 0), Vector2(147, 0)]
 const AIM_ZOOMS := [15.0, 36.0, 132.0]
 const DRAG_PX := 25.0                     # 1500 px/s at 60 fps
 const KAMNEKLYK := [Vector2(102.5, 20.0), Vector2(-77.5, 75.0), Vector2(92.5, 57.5)]
+const VELKOR_RIDGE := Vector2(70.0, -72.5)
 
 ## Round 10–11 (task #13 review): the world camera's aim (world_aim.gd). Measured in one run for four aims: `plane`
 ## (y = 1, before build 1035: --no-glades switches WorldAim off), `round10` (the fights' lift, no floor), `floor`
@@ -645,10 +658,7 @@ const KAMNEKLYK := [Vector2(102.5, 20.0), Vector2(-77.5, 75.0), Vector2(92.5, 57
 ##  · the camera inside the land: every target on a 2 m grid over the map, every zoom, yaws 0/90/180/270 — the eye
 ##    or a near-view point (FRUSTUM_NEAR along the frustum's middle and corners) under the terrain, and the eye under
 ##    the scenery's tops (trees, rocks);
-##  · the clamp limits: the share of the picture showing the void past the terrain's edge (WorldAim.ray_leaves_map: a
-##    view ray off the terrain landing on the water plane where the shore beyond the edge is land, the pale foam band;
-##    open sea past a coast is not void), at the four corners and the four edges' middles, every zoom, yaws
-##    0/90/180/270 (mean and worst);
+##  · the clamp limits: exposed rays beyond the cloud bank at all corners and edge middles.
 ##  · each fight framed as main.gd frames it (the target on it, zoom 36, the default yaw), only that fight on: the
 ##    void in the picture and the beast's and its crowd's ring (FRAME_RING) in the picture.
 ## --shots=dir: strips of five stills of a drag across Kamneklyk I's hill at zoom 36 for each aim (and `floor` at 15).
@@ -667,7 +677,7 @@ func run_aim(data: Dictionary) -> void:
 	for site: Dictionary in sites:
 		fighting.world.armies.append(aim_army(site))
 	var report_rows := {}
-	var void_cases := {}
+	await prepare_edge(stage)
 	for mode in ["plane", "round10", "floor", "fights"]:
 		aim_mode(stage, mode, fighting)
 		var out := {}
@@ -690,17 +700,13 @@ func run_aim(data: Dictionary) -> void:
 			var worst_void := 0.0
 			var total := 0.0
 			var cases := 0
-			for t: Vector2 in [Vector2(-147, -118), Vector2(147, -118), Vector2(-147, 118), Vector2(147, 118), Vector2(0, -118), Vector2(0, 118), Vector2(-147, 0), Vector2(147, 0)]:
+			for t: Vector2 in EDGE_TARGETS:
 				for yaw_deg in [0.0, 90.0, 180.0, 270.0]:
 					stage.world_yaw = deg_to_rad(yaw_deg)
 					stage.zoom = zoom
 					stage.target = Vector3(t.x, 0.0, t.y)
 					stage.update_camera(0.0, true)
 					var v := void_share(stage)
-					void_cases["%s %d,%d y%d z%d" % [mode, t.x, t.y, yaw_deg, zoom]] = v
-					var eye: Vector3 = stage.camera.global_position
-					if eye.y <= scenery_top(stage, eye.x, eye.z) + 0.05 or terrain_under(stage, root.get_visible_rect().size * Vector2(0.5, 1.0)).distance_to(eye) < WorldAim.FRUSTUM_NEAR:
-						void_cases["inside %s %d,%d y%d z%d" % [mode, t.x, t.y, yaw_deg, zoom]] = true
 					worst_void = maxf(worst_void, v)
 					total += v
 					cases += 1
@@ -718,23 +724,10 @@ func run_aim(data: Dictionary) -> void:
 	BeastGlades.enabled = true
 	WorldAim.floor_on = true
 	WorldAim.fights.clear()
-	var void_more := []
-	var void_more_clear := 0
-	for key: String in void_cases:
-		if not key.begins_with("plane ") and not key.begins_with("inside "):
-			var case_key := key.substr(key.find(" ") + 1)
-			var other: String = "plane " + case_key
-			if float(void_cases[key]) > float(void_cases.get(other, 0.0)) + 0.0001:
-				var plane_inside: bool = void_cases.has("inside plane " + case_key)
-				void_more.append([key, snappedf(void_cases[other], 0.0001), snappedf(void_cases[key], 0.0001), "the plane camera inside the land or a tree or rock" if plane_inside else "the plane camera clear"])
-				void_more_clear += 0 if plane_inside else 1
-	report_rows.void_more_where_plane_clear = void_more_clear
-	report_rows.void_more = void_more
-	print("AIM void_more ", JSON.stringify(void_more))
+	clear_bodies()
 	rows.append(report_rows)
 	var after: Dictionary = report_rows.fights
 	var floor_row: Dictionary = report_rows.floor
-	var plane: Dictionary = report_rows.plane
 	for zoom in AIM_ZOOMS:
 		var key := str(int(zoom))
 		for row: Dictionary in [floor_row, after]:
@@ -748,10 +741,8 @@ func run_aim(data: Dictionary) -> void:
 		var inside: Dictionary = row.inside_land
 		check(int(inside.eye_in_land) == 0 and int(inside.near_in_land) == 0, "world aim (%s): the camera never inside the land, %d poses (eye %d, near view %d; under a tree's or rock's top %d)" % [
 			"no fight" if row == floor_row else "every fight on", inside.poses, inside.eye_in_land, inside.near_in_land, inside.eye_in_scenery])
-	# Known residual (round 11 review): the floor tips the view past the world's east/north edge at the pan clamp
-	# limits in 14 poses (28 cases over the floor and fights rows; not in fight framing). The world-edge treatment of the realistic world map task covers it; until
-	# then the count must not grow.
-	check(int(report_rows.void_more_where_plane_clear) <= 28, "world aim: at the clamp limits the void beyond what the camera before build 1035 showed stays a known residual of at most 28 cases (14 poses, the floor and the fights rows) (%d cases more; where it was inside, the floor lifts it out: see void_more)" % report_rows.void_more_where_plane_clear)
+		for zoom_key in row.clamp_void:
+			check(float(row.clamp_void[zoom_key].worst) == 0.0, "world: no exposed edge at any pan limit, zoom %s (%s)" % [zoom_key, "floor" if row == floor_row else "fights"])
 	var framing: Dictionary = after.framing
 	check(int(framing.with_void) == 0, "world aim: no fight framed at zoom 36 shows the void past the terrain's edge (%d of %d; round 10: %d)" % [framing.with_void, framing.fights, report_rows.round10.framing.with_void])
 	check(int(framing.out_of_frame) == 0, "world aim: every fight's beast and crowd in the picture at its framing (%d out)" % framing.out_of_frame)
@@ -845,7 +836,7 @@ func aim_fast_drag(stage, h: PackedFloat32Array) -> Dictionary:
 		"aim_jump_per_frame_m": snappedf(jump, 0.001), "picture_jump_px": snappedf(before_px.distance_to(after_px), 0.01)}
 
 
-## Drags across the Kamneklyk hills (each way along x and z), every zoom: the land under the finger.
+## Drags across the Kamneklyk hills and the reverse view of Velkor's ridge.
 func aim_fingers(stage) -> Dictionary:
 	var anchors := {}
 	for zoom in AIM_ZOOMS:
@@ -854,9 +845,9 @@ func aim_fingers(stage) -> Dictionary:
 		var counted := 0
 		var reanchored := 0
 		var errors := PackedFloat32Array()
-		for hill: Vector2 in KAMNEKLYK:
+		for hill: Vector2 in KAMNEKLYK + [VELKOR_RIDGE]:
 			for dir: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
-				stage.world_yaw = 0.0
+				stage.world_yaw = PI if hill == VELKOR_RIDGE else 0.0
 				stage.zoom = zoom
 				stage.target = Vector3(hill.x, 0.0, hill.y)
 				stage.update_camera(0.0, true)
@@ -921,14 +912,16 @@ func aim_inside(stage) -> Dictionary:
 				for x in range(-147, 148, 2):
 					var t := Vector3(x, 0, z)
 					t.y = WorldAim.height(stage, t)
-					var eye: Vector3 = t + dir * zoom
+					var pitch := WorldAim.tilt(stage, t, zoom)
+					var pivot := Basis(side, WorldAim.TILT - pitch)
+					var eye: Vector3 = t + (pivot * dir) * zoom
 					poses += 1
 					var ground: float = stage.terrain_y(eye)
 					worst_clear = minf(worst_clear, eye.y - ground)
 					if eye.y <= ground + 0.05:
 						eye_in += 1
 					for r: Vector3 in rays:
-						var q: Vector3 = eye + r * WorldAim.FRUSTUM_NEAR
+						var q: Vector3 = eye + (pivot * r) * WorldAim.FRUSTUM_NEAR
 						if q.y <= float(stage.terrain_y(q)) + 0.05:
 							near_in += 1
 							break
@@ -1045,8 +1038,160 @@ func terrain_under(stage, screen: Vector2) -> Vector3:
 	return Vector3.INF
 
 
-## The share of a 48 × 24 grid of the picture whose view ray leaves the terrain (±150 × ±120) before meeting the
-## ground (it sees past the map's edge).
+## Optional rendered regression. Paint everything beyond the water atlas magenta
+## and detect exposed pixels. The control deliberately hides the bank for one frame.
+func edge_render(stage) -> void:
+	if DisplayServer.get_name() == "headless":
+		check(false, "world: --render-edge requires a renderer")
+		return
+	var bank := stage.get_node("WorldEdgeClouds") as MeshInstance3D
+	var water := stage.get_node("Water") as MeshInstance3D
+	var material := water.material_override
+	var mesh := water.mesh
+	var marker := ShaderMaterial.new()
+	marker.shader = Shader.new()
+	marker.shader.code = """
+shader_type spatial;
+render_mode unshaded, fog_disabled;
+varying vec2 point;
+void vertex() { point = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz; }
+void fragment() {
+	bool outside = abs(point.x) > 150.0 || abs(point.y) > 120.0;
+	ALBEDO = outside ? vec3(1., 0., 1.) : vec3(0., 0.2, 0.25);
+}
+"""
+	var ocean := PlaneMesh.new()
+	ocean.size = Vector2(4000.0, 4000.0)
+	water.mesh = ocean
+	water.material_override = marker
+	root.size = window_size
+	await process_frame
+	var missed := 0
+	for k in range(-1, EDGE_TARGETS.size()):
+		var at: Vector2 = EDGE_TARGETS[1 if k < 0 else k]
+		stage.target = Vector3(at.x, 0.0, at.y)
+		stage.world_yaw = deg_to_rad(k * 47.0)
+		stage.zoom = [15.0, 36.0, 132.0, 500.0][posmod(k, 4)]
+		stage.update_camera(0.0, true)
+		bank.visible = k >= 0
+		await RenderingServer.frame_post_draw
+		var image := root.get_texture().get_image()
+		var pink := 0
+		for j in image.get_height():
+			for i in image.get_width():
+				var c := image.get_pixel(i, j)
+				if c.r > 0.65 and c.b > 0.65 and c.g < 0.25:
+					pink += 1
+		if k < 0:
+			check(pink > 1000, "world: marker exposed without the bank (%d pixels)" % pink)
+		else:
+			missed += pink
+	check(missed == 0, "world: %d rendered edge marker pixels exposed" % missed)
+	water.material_override = material
+	water.mesh = mesh
+	if not shots.is_empty():
+		DirAccess.make_dir_recursive_absolute(shots)
+		for k in [1, 6, 7]:
+			var at: Vector2 = EDGE_TARGETS[k]
+			stage.target = Vector3(at.x, 0.0, at.y)
+			stage.world_yaw = deg_to_rad(k * 37.0)
+			stage.zoom = 68.0
+			stage.update_camera(0.0, true)
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png("%s/%sedge_%d.png" % [shots, tag, k])
+
+
+## Exercise the actual drawn shell. A ray must strike the terrain or a fully
+## opaque part of the bank before meeting the water plane outside the atlas.
+## Use the imported ground triangles, not an approximation based on the shore texel.
+var _bank_body := RID()
+var _water_rays := 0
+var _uncovered := 0
+
+func prepare_edge(stage) -> void:
+	var bank := stage.get_node_or_null("WorldEdgeClouds") as MeshInstance3D
+	if not check(bank != null and bank.is_visible_in_tree() and bank.mesh != null and bank.material_override is ShaderMaterial,
+			"world: cloud bank built and visible"):
+		return
+	add_body(bank.mesh, bank.global_transform, "cloud", false)
+	_bank_body = _bodies.back()
+	add_world_terrain(stage)
+	check(_bodies.size() > 1, "world: terrain triangles loaded")
+	await physics_frame
+	await physics_frame
+
+
+func add_world_terrain(stage) -> void:
+	for node: Node in stage.find_children("*", "MeshInstance3D", true, false):
+		var m := node as MeshInstance3D
+		var material := m.material_override as ShaderMaterial
+		if material and material.shader == stage.BIOME_SHADER:
+			add_body(m.mesh, m.global_transform, "land", false)
+
+
+func ray_exposed(camera: Camera3D, screen: Vector2) -> bool:
+	var o := camera.project_ray_origin(screen)
+	var d := camera.project_ray_normal(screen)
+	if d.y >= -0.0001:
+		return true
+	var w := o + d * ((o.y - WorldAim.WATER_Y) / -d.y)
+	if absf(w.x) <= 150.0 and absf(w.z) <= 120.0:
+		return false
+	_water_rays += 1
+	var space := root.world_3d.direct_space_state
+	var ray := PhysicsRayQueryParameters3D.create(o, w)
+	var hit := space.intersect_ray(ray)
+	while not hit.is_empty() and hit.rid == _bank_body:
+		var at: Vector3 = hit.position
+		if absf(at.x) >= 148.5 or absf(at.z) >= 118.5:
+			return false  # shader guarantees full opacity within 1.5 m of the boundary
+		# A ridge can put translucent wisps in front of terrain or another part of the bank.
+		# Continue from this hit so an intervening wisp never counts as coverage by itself.
+		ray.from = at + d * 0.002
+		hit = space.intersect_ray(ray)
+	if hit.is_empty():
+		_uncovered += 1
+		if _uncovered <= 5:
+			print("EXPOSED eye ", o, " direction ", d, " landing ", w)
+		return true
+	return false
+
+
+func run_edge(data: Dictionary) -> void:
+	var state: Dictionary = data.demo.duplicate(true)
+	state.world.armies = []
+	var stage = load("res://src/landscape.gd").new()
+	root.add_child(stage)
+	await stage.setup(data, state, "world", {})
+	if OS.get_cmdline_user_args().has("--render-edge"):
+		await edge_render(stage)
+		return
+	await prepare_edge(stage)
+	for size: Vector2i in [Vector2i(1024, 768), Vector2i(1920, 1080), Vector2i(2560, 1080)]:
+		root.size = size
+		await process_frame
+		var actual := root.get_visible_rect().size
+		check(absf(actual.aspect() - Vector2(size).aspect()) < 0.01, "world: aspect %s (%s)" % [size, actual])
+		var poses := 0
+		var leaks := 0
+		for target: Vector2 in EDGE_TARGETS:
+			for yaw in [0, 39, 90, 124, 180, 217, 270, 315]:
+				for zoom in [15, 36, 132, 500]:
+					stage.target = Vector3(target.x, 0.0, target.y)
+					stage.world_yaw = deg_to_rad(yaw)
+					stage.zoom = zoom
+					stage.update_camera(0.0, true)
+					poses += 1
+					for j in 11:
+						for i in 19:
+							if ray_exposed(stage.camera, actual * Vector2(i / 18.0, j / 10.0)):
+								leaks += 1
+		check(leaks == 0, "world: %s, %d camera poses, %d exposed edge rays" % [size, poses, leaks])
+	check(_water_rays > 0, "world: rays that would land outside the atlas: %d" % _water_rays)
+	clear_bodies()
+
+
+## The share of a 48 × 24 grid where no terrain or cloud bank covers the atlas edge.
 func void_share(stage) -> float:
 	var size: Vector2 = root.get_visible_rect().size
 	var miss := 0
@@ -1055,8 +1200,7 @@ func void_share(stage) -> float:
 		for i in 48:
 			var screen := Vector2((i + 0.5) / 48.0 * size.x, (j + 0.5) / 24.0 * size.y)
 			n += 1
-			# (round 11: a ray from an eye beyond the box may still come in and meet the ground)
-			if WorldAim.ray_leaves_map(stage, stage.camera.project_ray_origin(screen), stage.camera.project_ray_normal(screen)):
+			if ray_exposed(stage.camera, screen):
 				miss += 1
 	return float(miss) / n
 
@@ -1111,9 +1255,6 @@ func run_world(data: Dictionary) -> void:
 	var worst_beast := 1.0
 	var worst_soldiers := 1.0
 	var counted := 0
-	# Known residual (round 11 review): with the camera turned to look from the south (yaw 180, not the default) a
-	# few samples behind velkor-3-4's rock massif stay below target; the targets hold at every other yaw.
-	var behind := 0
 	for site: Dictionary in sites:
 		if not only.is_empty() and not String(site.id).begins_with(only):
 			continue
@@ -1129,17 +1270,12 @@ func run_world(data: Dictionary) -> void:
 					row.site = site.id
 					rows.append(row)
 					counted += 1
-					if absf(float(yaw) - PI) < 0.01:
-						if float(row.beast) < BEAST_MIN or float(row.soldiers) < SOLDIERS_MIN:
-							behind += 1
-					else:
-						worst_beast = minf(worst_beast, float(row.beast))
-						worst_soldiers = minf(worst_soldiers, float(row.soldiers))
+					worst_beast = minf(worst_beast, float(row.beast))
+					worst_soldiers = minf(worst_soldiers, float(row.soldiers))
 					print("FIGHT world %s at (%.1f, %.1f) zoom %d yaw %d: beast %.2f (raw %.2f), soldiers %.2f (raw %.2f) of %d (crowd %.1f m, plan %.1f m); hidden by %s; near: %s" % [site.id,
 						float(q.x), float(q.z), int(zoom), roundi(rad_to_deg(float(yaw))), row.beast, row.beast_raw, row.soldiers, row.soldiers_raw, row.count, row.spread, row.clear, row.by, row.occluders])
-	check(counted > 0 and worst_beast >= BEAST_MIN, "world: every creature's body seen at its site from the camera, %d fights × zoom × yaw (yaw 180 apart; worst %.0f %%, target %.0f %%)" % [counted, worst_beast * 100.0, BEAST_MIN * 100.0])
-	check(counted > 0 and worst_soldiers >= SOLDIERS_MIN, "world: the fighting soldiers seen (worst %.0f %%, target %.0f %%)" % [worst_soldiers * 100.0, SOLDIERS_MIN * 100.0])
-	check(behind <= 3, "world: at yaw 180 the known residual stays at most 3 samples below target (%d)" % behind)
+	check(counted > 0 and worst_beast == 1.0, "world: every creature's body seen at its site from the camera, %d fights × zoom × yaw (worst %.2f %%)" % [counted, worst_beast * 100.0])
+	check(counted > 0 and worst_soldiers == 1.0, "world: the fighting soldiers seen (worst %.2f %%)" % (worst_soldiers * 100.0))
 
 
 func world_fight(stage, state: Dictionary, site: Dictionary, q: Dictionary, zoom: float, yaw: float) -> Dictionary:
@@ -1174,7 +1310,7 @@ func world_fight(stage, state: Dictionary, site: Dictionary, q: Dictionary, zoom
 	if not shots.is_empty():
 		DirAccess.make_dir_recursive_absolute(shots)
 		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png("%s/%sworld_%s_%d_%d_z%d.png" % [shots, tag, site.id, roundi(beast.x), roundi(beast.y), int(zoom)])
+		root.get_texture().get_image().save_png("%s/%sworld_%s_%d_%d_z%d_y%d.png" % [shots, tag, site.id, roundi(beast.x), roundi(beast.y), int(zoom), roundi(rad_to_deg(yaw))])
 	var result := await measure(stage, Vector3(beast.x, 0.0, beast.y), site.id, "qa-fight")
 	var plan: Dictionary = stage.army_routes.get("qa-fight", {}).get("engage", {})
 	result.clear = snappedf(float(plan.get("clear", 0.0)), 0.01)
@@ -1622,6 +1758,9 @@ func to_camera(camera: Camera3D, p: Vector3) -> Vector3:
 
 ## The first thing between p and the camera: {seen (faded trees see-through), seen_raw}.
 func sight(p: Vector3, camera: Camera3D, by: Dictionary) -> Dictionary:
+	if world and framing and not camera.is_position_in_frustum(p):
+		by["offscreen"] = int(by.get("offscreen", 0)) + 1
+		return {"seen": false, "seen_raw": false}
 	var space := root.world_3d.direct_space_state
 	var dir := to_camera(camera, p)
 	var far := 160.0 if camera.projection == Camera3D.PROJECTION_ORTHOGONAL else camera.global_position.distance_to(p) - 0.5
@@ -1739,6 +1878,8 @@ func add_occluders(stage, at: Vector3) -> void:
 		add_meshes(stage.gate_node, centre, "wall")
 	if stage.map_name == "world":
 		add_world_scenery(stage, centre)
+		if framing:
+			add_world_terrain(stage)
 
 
 ## The world map's scenery as landscape.gd build_world_scenery places it (a multimesh keeps no transforms without a

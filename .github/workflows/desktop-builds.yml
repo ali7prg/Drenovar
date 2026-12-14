@@ -11,7 +11,7 @@ name: DRENOVAR PC builds (Windows, macOS, Linux)
 # archives become the assets of the pre-release desktop-v<version>-b<build>-pc<revision>.
 on:
   push:
-    branches: ['claude/drenovar-windows-x64-build-*', 'claude/drenovar-pc-*', 'claude/epic-mayer-dah2rd', 'claude/intelligent-ritchie-rumfo0', 'claude/relaxed-goldberg-m3ezfs']
+    branches: ['codex/windows-candidate-1036-*', 'claude/drenovar-windows-x64-build-*', 'claude/drenovar-pc-*', 'claude/epic-mayer-dah2rd', 'claude/intelligent-ritchie-rumfo0', 'claude/relaxed-goldberg-m3ezfs']
     paths: [godot/desktop-build-request.json]
   workflow_dispatch:
     inputs:
@@ -58,6 +58,9 @@ jobs:
             revision=$(python3 -c "import json;print(json.load(open('godot/desktop-build-request.json'))['revision'])")
             publish=$(python3 -c "import json;print(str(json.load(open('godot/desktop-build-request.json')).get('publish', False)).lower())")
           fi
+          # Integration builds produce test artifacts only. Release is a separate operation
+          # after staging and compatibility checks against the matching Worker.
+          if [[ "$GITHUB_REF_NAME" == codex/windows-candidate-1036-* ]]; then publish=false; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"

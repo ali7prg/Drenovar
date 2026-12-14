@@ -222,7 +222,7 @@ func plan(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, o
 # change between launches while no building is built or moved: the last plan is kept
 # on the device and the next launch only paints it (build 1021).
 const CACHE_PATH := "user://town-plan.json"
-const CACHE_VERSION := "town-plan-1"
+const CACHE_VERSION := "town-plan-2"
 
 func save_cached(key: String) -> void:
 	var file := FileAccess.open(CACHE_PATH, FileAccess.WRITE)
@@ -414,7 +414,18 @@ func add_shape(shape: Array, width: float, paved: bool) -> void:
 # they all cross a yard or a building, shapes that go round it (for the nearest pairs).
 func cheapest(pairs: Array, width: float, own: int) -> Array:
 	pairs.sort_custom(func(x, y): return absf(x[1].x - x[0].x) + absf(x[1].y - x[0].y) + x[2] < absf(y[1].x - y[0].x) + absf(y[1].y - y[0].y) + y[2])
-	pairs = pairs.slice(0, 6)
+	# Several street ends can coincide. Do not let duplicates crowd the
+	# only accessible entrance out of the six nearest choices.
+	var seen := {}
+	var candidates := []
+	for pair: Array in pairs:
+		var key := Vector4(pair[0].x, pair[0].y, pair[1].x, pair[1].y)
+		if not seen.has(key):
+			seen[key] = true
+			candidates.append(pair)
+			if candidates.size() == 6:
+				break
+	pairs = candidates
 	link_half = width * 0.5
 	link_own = own
 	link_grid = grid_for(link_half)

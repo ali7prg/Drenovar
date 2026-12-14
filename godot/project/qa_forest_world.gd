@@ -118,6 +118,9 @@ func run() -> void:
 	var ids := {}
 	for tree in stage.selectable_trees:
 		ids[tree.id] = tree
+	var woods := {}
+	for tree in data.woods:
+		woods[tree.id] = tree
 	check(ids.size() == legacy_ids.size(), "pickable resource ids changed: %d vs legacy %d" % [ids.size(), legacy_ids.size()])
 	var missing := 0
 	var changed_fields := 0
@@ -134,8 +137,11 @@ func run() -> void:
 		for field in ["name", "wood", "xp", "durationMs", "level", "variant", "village"]:
 			if a.get(field) != b.get(field):
 				changed_fields += 1
-		var old := Vector2(float(a.p[0]), float(a.p[2]))
+		# Both layers pick at the drawn position. Measure the plan against the original resource data.
+		var original: Array = woods[id].p
+		var old := Vector2(float(original[0]), float(original[2]))
 		var now := Vector2(float(b.p[0]), float(b.p[2]))
+		check(Vector2(float(a.p[0]), float(a.p[2])).distance_to(now) < 0.01, "pick position changed on layer swap for " + id)
 		if maxf(absf(old.x), absf(old.y)) <= 56.0:
 			# layout v2: inner (±56) trees are jittered off the spiral rows by ≤ 3.5 m, same id
 			inner_jitter.append(old.distance_to(now))
@@ -268,9 +274,6 @@ func run() -> void:
 	check(hiding_ambient == 0, "ambient trees whose crown hides a glade / arena / horse-spot unit: %d" % hiding_ambient)
 	notes.ambient_crowns_over_trails = over_trail
 	var listed: Array = layout.get("cameraOccluders", [])
-	var woods := {}
-	for tree in data.woods:
-		woods[tree.id] = tree
 	var hiding_resource := 0
 	var unlisted := 0
 	for section in ["resourceRemap", "innerRemap"]:
@@ -362,15 +365,26 @@ func run() -> void:
 				outside += 1
 	check(outside >= 1 and outside <= 4, "entrance corridor opens only a few cells beyond the town (%d)" % outside)
 	# ---- Locked projection hides POIs; unlocking never clears the forest by itself ------------
+	# The demo's Tenerys II patrol reveals terrain at site 12. A clear field gives no access
+	# to adventure actors, cages or mechanisms, including those exempt from fog culling.
 	world.apply_adventure({})
 	check(world.is_locked(), "no adventure → locked")
+	var overlap: Vector3 = world.atlas.site_by_id["lf_site_12"].center
+	for site in world.atlas.sites:
+		check(world.fog_cleared_at(site.center.x, site.center.z) == (site.id == "lf_site_12"),
+			"only the patrol's ground is clear while locked: " + site.id)
+	check(not world.actors_root().visible and not world.props_root().visible, "adventure hidden on clear ground")
+	# Removing the patrol restores the plain locked projection.
+	world.apply_state_hint({})
 	for site in world.atlas.sites:
 		check(not world.fog_cleared_at(site.center.x, site.center.z), "locked: site visible " + site.id)
 	check(world.fog_cleared_at(0, 0) and world.fog_cleared_at(-50, 50), "town must stay clear while locked")
 	var locked_adv := {"access": {"unlocked": false, "hallLevel": 2}, "fog": {"visibleBase64": Marshalls.raw_to_base64(town), "revision": 3},
 		"intro": {"status": "pending"}, "pois": []}
-	world.apply_adventure(locked_adv)
+	world.apply_state_hint({"adventure": locked_adv, "encounters": data.demo.encounters})
 	check(world.is_locked() and not world.fog_cleared_at(-20, -65), "hall 2 → locked")
+	check(world.fog_cleared_at(overlap.x, overlap.z), "hall 2 still sees the patrol")
+	check(not world.actors_root().visible and not world.props_root().visible, "hall 2 hides adventure at the patrol")
 	var unlocked_bits := town.duplicate()
 	for i in 392:
 		unlocked_bits[i] = unlocked_bits[i] | corridor[i]
@@ -379,6 +393,7 @@ func run() -> void:
 	world.set_reduced_motion(true)
 	world.apply_adventure(unlocked)
 	check(not world.is_locked(), "hall 3 → unlocked")
+	check(world.actors_root().visible and world.props_root().visible, "unlock restores adventure visibility")
 	check(not world.fog_cleared_at(-12, -60), "entrance corridor held until play_entrance_reveal")
 	world.play_entrance_reveal(1200)
 	check(world.fog_cleared_at(-12, -60), "entrance reveal opens the corridor")

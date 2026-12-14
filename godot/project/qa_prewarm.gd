@@ -24,10 +24,20 @@ func frames(count: int) -> void:
 func run() -> void:
 	root.size = Vector2i(1366, 630)
 	var game = load("res://main.tscn").instantiate()
+	game.endpoint = "http://127.0.0.1:9"
 	root.add_child(game)
 	while not is_instance_valid(game.stage) or game.scene_loading:
 		await process_frame
 	check(game.map_name == "city", "Did not start in the city")
+	# Town Hall I and II cannot enter or prewarm the world, even while idle.
+	var hall: Dictionary = game.state.city.buildings.filter(func(b): return b.type == "ECO-05").front()
+	hall.level = 2
+	game.last_interaction_msec -= 10000
+	game.scene_switch_msec -= 10000
+	await frames(10)
+	check(not game.world_map_open() and game.prewarm_name.is_empty() and not game.scene_cache.has("world"), "Locked world was prewarmed")
+	hall.level = 3
+	check(game.world_map_open() and game.two_scenes_fit(), "Prewarm requires an unlocked world and room for two scenes")
 	# Interaction keeps the build from starting.
 	game.last_interaction_msec = Time.get_ticks_msec()
 	await frames(10)

@@ -10,6 +10,8 @@ extends SceneTree
 # with 0.5.9; the ground, vegetation and parade are compared with a fresh full
 # build of the current code (the incremental update must equal a rebuild).
 
+const WorldReference = preload("res://tests/world_reference.gd")
+
 var failures: Array[String] = []
 var checks := 0
 
@@ -114,19 +116,18 @@ func note_reworked(stage: Node3D) -> void:
 	reworked_spots.clear()
 	for child: Node3D in stage.buildings.get_children():
 		if child.scene_file_path.contains("/architecture-v2/"):
-			reworked_spots[var_to_str(child.transform.origin)] = true
+			var at := child.transform.origin
+			reworked_spots[var_to_str(Vector2(at.x, at.z))] = Vector2(at.x, at.z)
 
 # Build 54: a reworked level places its own worker (worker_offset of the level scene),
 # so workers on plots of reworked buildings are not compared with 0.5.9.
 func workers_of_original(stage: Node3D) -> Array:
-	var spots: Array = []
-	for key in reworked_spots:
-		spots.append(str_to_var(key))
+	var spots := reworked_spots.values()
 	var rows: Array = []
 	for child: Node3D in stage.workers.get_children():
 		var near := false
-		for spot: Vector3 in spots:
-			if Vector2(child.position.x - spot.x, child.position.z - spot.z).length() < 7.5:
+		for spot: Vector2 in spots:
+			if Vector2(child.position.x, child.position.z).distance_to(spot) < 7.5:
 				near = true
 				break
 		if not near:
@@ -147,7 +148,9 @@ func town_rows(stage: Node3D) -> Array:
 	return rows
 
 func ground_snapshot(stage: Node3D) -> Dictionary:
-	return {"batches": batch_rows(stage), "trees": stage.selectable_trees.map(func(t): return t.id),
+	return {"buildings": node_rows(stage.buildings), "workers": node_rows(stage.workers),
+		"batches": batch_rows(stage), "trees": stage.selectable_trees.map(func(t): return t.id),
+		"tree_heights": stage.eligible_trees.map(func(t): return [t.tree.id, t.tree.p[1], t.p.y, t.transform.origin.y]),
 		"building_heights": stage.buildings.get_children().map(func(n): return snappedf(n.transform.origin.y, 0.0001)),
 		"marker_heights": stage.place_markers.map(func(m): return snappedf(m.position.y, 0.0001)),
 		"standing": stage.standing_tree_cells.size(), "parade": stage.parade_slots.map(func(s): return var_to_str(s.position)),
@@ -244,16 +247,15 @@ func run() -> void:
 	var world_after = candidate.new()
 	root.add_child(world_before)
 	root.add_child(world_after)
-	await world_before.setup(data, data.demo, "world", {})
+	await WorldReference.setup(world_before, data)
 	await world_after.setup(data, data.demo, "world", {})
 	check(world_before.render_batches.size() == world_after.render_batches.size(), "World batch count differs from 0.5.9")
 	for pose in [[Vector3.ZERO, 60.0, 0.0], [Vector3(40, 0, -30), 100.0, 0.7], [Vector3(-60, 0, 50), 260.0, 2.1], [Vector3(10, 0, 10), 45.0, -1.2]]:
-		for stage in [world_before, world_after]:
-			stage.target = pose[0]
-			stage.zoom = pose[1]
-			stage.world_yaw = pose[2]
-			stage.update_camera(0, true)
-			stage.update_visible_batches()
+		world_after.target = pose[0]
+		world_after.zoom = pose[1]
+		world_after.world_yaw = pose[2]
+		world_after.update_camera(0, true)
+		WorldReference.cull_at(world_before, world_after)
 		check(batch_rows(world_before, true) == batch_rows(world_after, true), "World batches differ from 0.5.9 at zoom %d" % int(pose[1]))
 		check(marker_rows(world_before.place_markers) == marker_rows(world_after.place_markers), "World markers differ")
 		check(marker_rows(world_before.empty_plots) == marker_rows(world_after.empty_plots), "World plots differ")

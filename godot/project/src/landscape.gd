@@ -626,9 +626,24 @@ func relevel_ground_cover(old_pads: Array, old_bounds: Rect2) -> void:
 		area = old_bounds if not area.has_area() else area.merge(old_bounds)
 	if not area.has_area():
 		return
+	# A remapped tree can stand on the slope of a pad. Refresh both its live
+	# LODs and the placements reused when a later felling rebuilds the trees.
+	if forest_world == null:
+		for entry: Dictionary in eligible_trees:
+			var p: Vector3 = entry.p
+			if not area.has_point(Vector2(p.x, p.z)):
+				continue
+			p.y = sample_city(p.x, p.z)
+			entry.p = p
+			entry.tree.p[1] = p.y  # The same placed copy is used for picking and felling.
+			var placement: Transform3D = entry.transform
+			placement.origin = p
+			entry.transform = placement
 	for batch: Dictionary in render_batches:
 		var node: Variant = batch.node
-		if not is_instance_valid(node) or (node as Node).get_parent() != city_ground_detail:
+		if not is_instance_valid(node):
+			continue
+		if (node as Node).get_parent() != city_ground_detail and not batch.layer.has("tree_lod"):
 			continue
 		var offset: Transform3D = batch.get("offset", Transform3D.IDENTITY)
 		# placed = placement * offset: the placement's origin (where the height was sampled) is
@@ -985,6 +1000,7 @@ func build_world_water() -> void:
 	mesh.material_override = material
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mesh)
+	preload("res://src/fog/world_edge.gd").build(self)
 
 func build_world_roads() -> void:
 	# The «path» surface cut out at 0.05, both faces (src/world_road.gdshader; 1023: was the
@@ -1187,13 +1203,13 @@ func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, s
 			if tree.village and not city.get("kingdom") is Dictionary:
 				continue
 			var drawn: Vector2 = FieldSpots.drawn_at(tree)  # [solids-1035 hook] where the server's solids and the forest layer have it
-			var at := Vector3(drawn.x, sample_city(drawn.x, drawn.y), drawn.y)
-			if walls.blocks(float(tree.p[0]), float(tree.p[2])):
-				continue  # [solids-1035 hook] its own spot on the wall band: not drawn (forest_world.gd, the server)
-			if inside_exclusions(at.x, at.z, exclusions) or on_street(Vector2(at.x, at.z), 1.5) or walls.blocks(at.x, at.z) or OwnerTrees.tree_gone(tree, yard_ctx):
+			if not OwnerTrees.resource_clear(self, tree, drawn, exclusions, yard_ctx):
 				continue
+			var at := Vector3(drawn.x, sample_city(drawn.x, drawn.y), drawn.y)
+			var placed: Dictionary = tree.duplicate()
+			placed.p = [at.x, at.y, at.z]
 			var detail: int = {"":0, "mid":1, "far":2}.get(tree.lod, 2)
-			eligible_trees.append({"tree": tree, "p": at, "cell": Vector2i(floori(at.x / 4.0), floori(at.z / 4.0)),
+			eligible_trees.append({"tree": placed, "p": at, "cell": Vector2i(floori(at.x / 4.0), floori(at.z / 4.0)),
 				"key": "tree" + str(int(tree.variant)) + str(detail), "model": "tree" + str(int(tree.variant)),
 				"detail": detail, "transform": model_transform(at.x, at.y, at.z, float(tree.angle), float(tree.scale))})
 		if staged:
@@ -5320,7 +5336,8 @@ func apply_camera_pose() -> void:
 		camera.look_at(camera_target, Vector3.UP)
 	else:
 		var world_target := Vector3(camera_target.x, WorldAim.height(self, camera_target), camera_target.z)  # [beasts-visible-1035 hook] was y 1
-		var direction := Vector3(0, sin(WORLD_CAMERA_TILT), cos(WORLD_CAMERA_TILT)).rotated(Vector3.UP, camera_yaw)
+		var tilt := WorldAim.tilt(self, camera_target, camera_zoom)
+		var direction := Vector3(0, sin(tilt), cos(tilt)).rotated(Vector3.UP, camera_yaw)
 		camera.position = world_target + direction * camera_zoom
 		camera.look_at(world_target, Vector3.UP)
 
@@ -5349,12 +5366,18 @@ func ground_at(screen_position: Vector2) -> Vector3:
 func drag_between(previous: Vector2, current: Vector2) -> void:
 	# Projection-aware: works with perspective, orthographic view, rotation and aspect ratio.
 	if map_name == "world":
-		shift_camera_target(WorldAim.drag_shift(self, previous, current))  # [beasts-visible-1035 hook] round 10: the land under the finger
+		target = WorldAim.gesture_target(self, WorldAim.anchor_at(self, previous), current, camera_zoom)
 	else:
 		shift_camera_target(ground_at(previous) - ground_at(current))
 	commit_direct_manipulation()
 
 func pinch_between(previous: Vector2, current: Vector2, ratio: float) -> void:
+	if map_name == "world":
+		var land := WorldAim.anchor_at(self, previous)
+		change_zoom(ratio)
+		target = WorldAim.gesture_target(self, land, current, zoom)
+		commit_direct_manipulation()
+		return
 	var anchor := ground_at(previous)
 	change_zoom(ratio)
 	commit_direct_manipulation()
@@ -5379,11 +5402,16 @@ func zoom_at(amount: float, position: Vector2) -> void:
 	change_zoom(amount)
 	if old_zoom == zoom:
 		return
+	if map_name == "world":
+		# Keep the wheel's accumulated zoom but anchor it to the displayed view.
+		world_yaw = camera_yaw
+		target = WorldAim.gesture_target(self, WorldAim.anchor_at(self, position), position, zoom)
+		return
 	var origin := camera.project_ray_origin(position)
 	var ray := camera.project_ray_normal(position)
 	if absf(ray.y) < 0.001:
 		return
-	var height := camera_target.y if map_name == "city" else 1.0
+	var height := camera_target.y
 	var anchor := origin + ray * ((height - origin.y) / ray.y)
 	shift_camera_target((anchor - camera_target) * (1.0 - zoom / old_zoom))
 

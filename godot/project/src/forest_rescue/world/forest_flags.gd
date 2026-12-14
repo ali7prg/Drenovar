@@ -62,7 +62,25 @@ static func set_override(value: int) -> void:
 const GAME_LAYER_SCRIPT := "res://src/forest_rescue/game/forest_game.gd"
 const WORLD_LAYER_SCRIPT := "res://src/forest_rescue/world/forest_world.gd"
 
-const GAME_LAYER := [
+# Both layers use WallGuard, which needs the same terrain, trees and lanes as city marches.
+# Landscape normally has these cached, but either layer must also load independently.
+const SHARED_LAYER := [
+	"res://src/i18n/loc.gd",
+	"res://src/pc/pc_graphics.gd",
+	"res://src/river/river_shape.gd",
+	"res://src/trees/yard_rule.gd",
+	"res://src/beasts/beast_glades.gd",
+	"res://src/field_march/field_rules.gd",
+	"res://src/trees/owner_tree.gdshader",
+	"res://src/trees/owner_tree_card.gdshader",
+	"res://src/trees/owner_trees.gd",
+	"res://src/march_lanes.gd",
+	"res://src/forest_rescue/game/wall_guard.gd",
+]
+
+static var GAME_LAYER := SHARED_LAYER + [
+	"res://src/creature_v2.gdshader",
+	"res://src/creature_visuals.gd",
 	"res://src/forest_rescue/game/adventure_content.gd",
 	"res://src/forest_rescue/game/adventure_client.gd",
 	"res://assets/ui/NotoSerif-Regular.ttf",
@@ -75,28 +93,25 @@ const GAME_LAYER := [
 	"res://src/forest_rescue/game/hud_style.gd",
 	"res://src/forest_rescue/game/hud_art.gd",
 	"res://src/forest_rescue/game/adventure_hud.gd",
+	"res://src/beast_card.gd",
 	"res://src/forest_rescue/game/adventure_panels.gd",
 	"res://src/forest_rescue/game/mechanism_ui.gd",
 	"res://src/forest_rescue/game/intro_director.gd",
 	"res://src/forest_rescue/world/forest_wind.gdshader",
 	"res://src/forest_rescue/world/forest_wind_cutout.gdshader",
 	"res://src/forest_rescue/world/forest_kit.gd",
-	"res://src/creature_v2.gdshader",
-	"res://src/creature_visuals.gd",
 	"res://src/forest_rescue/game/actor_rig.gd",
 	"res://src/forest_rescue/game/path_motion.gd",
 	"res://src/forest_rescue/game/boss_telegraphs.gd",
-	"res://src/forest_rescue/game/wall_guard.gd",
 	"res://src/forest_rescue/game/actor_director.gd",
 	"res://src/forest_rescue/game/reward_fx.gd",
 	"res://src/forest_rescue/game/adventure_audio.gd",
 	GAME_LAYER_SCRIPT,
 ]
 
-const WORLD_LAYER := [
+static var WORLD_LAYER := SHARED_LAYER + [
 	"res://src/forest_rescue/world/forest_masks.gd",
 	"res://src/forest_rescue/world/forest_atlas.gd",
-	"res://src/river/river_shape.gd",   # build 1035: the wide river (forest_terrain base_height; landscape.gd too)
 	"res://src/forest_rescue/world/forest_terrain.gd",
 	"res://src/forest_rescue/world/forest_wind.gdshader",
 	"res://src/forest_rescue/world/forest_wind_cutout.gdshader",
@@ -118,12 +133,7 @@ const WORLD_LAYER := [
 	"res://src/forest_rescue/world/forest_ground.gdshader",
 	"res://src/forest_rescue/world/forest_path.gdshader",
 	"res://src/forest_rescue/world/forest_river.gdshader",
-	"res://src/forest_rescue/game/wall_guard.gd",
-	# build 1035: the owner's trees (also preloaded by landscape.gd / city_works.gd: cached by then)
-	"res://src/trees/owner_tree.gdshader",
-	"res://src/trees/owner_tree_card.gdshader",
-	"res://src/trees/yard_rule.gd",
-	"res://src/trees/owner_trees.gd",
+	"res://src/beasts/beast_fight_fade.gd",
 	WORLD_LAYER_SCRIPT,
 ]
 

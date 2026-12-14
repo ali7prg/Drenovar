@@ -12,6 +12,31 @@ func check(value: bool, description: String) -> void:
 func _initialize() -> void:
 	call_deferred("run")
 
+# Independent oracle: sample along the view ray until the first crossing
+# with the triangulated heightfield. A point projected onto the aim plane
+# cannot track hillside parallax in a perspective view.
+func surface(stage, screen: Vector2) -> Vector3:
+	if stage.map_name == "city":
+		return stage.ground_at(screen)
+	var eye: Vector3 = stage.camera.project_ray_origin(screen)
+	var ray: Vector3 = stage.camera.project_ray_normal(screen)
+	var near := eye
+	for i in range(1, 12000):
+		var far := eye + ray * (0.1 * i)
+		if far.y < -10.0:
+			break
+		if absf(far.x) <= 150.0 and absf(far.z) <= 120.0 and far.y <= stage.terrain_y(far):
+			for j in 16:
+				var mid := near.lerp(far, 0.5)
+				if mid.y <= stage.terrain_y(mid):
+					far = mid
+				else:
+					near = mid
+			return far
+		near = far
+	check(false, "No terrain below the test gesture at %s" % screen)
+	return Vector3.INF
+
 func run() -> void:
 	root.size = Vector2i(1366, 630)
 	var game = load("res://main.tscn").instantiate()
@@ -33,6 +58,9 @@ func run() -> void:
 		for key in game.resource_buttons:
 			var b: Button = game.resource_buttons[key]
 			var rect := b.get_global_rect()
+			if previous_end > 0.0:
+				var gap := Vector2((previous_end + rect.position.x) * 0.5, rect.get_center().y)
+				check(game.pointer_over_ui(gap), "Resource separator leaks a mouse click to the map")
 			check(rect.position.x >= previous_end and rect.end.x <= logical_size.x - 40, "HUD resource overlap or clipping: " + key)
 			check(rect.size.y <= 44.1, "Resource strip unexpectedly tall")
 			check(b.get_theme_stylebox("normal").bg_color.a == 0, "Resource card background remains")
@@ -49,7 +77,7 @@ func run() -> void:
 				stage.begin_direct_manipulation()
 				var origin := logical_size * Vector2(0.45, 0.48)
 				var destination := origin + Vector2(37, 19)
-				var anchor: Vector3 = stage.ground_at(origin)
+				var anchor := surface(stage, origin)
 				stage.drag_between(origin, destination)
 				print("ANCHOR ", scene, " z=", view_zoom, " error=", stage.camera.unproject_position(anchor).distance_to(destination))
 				check(stage.camera.unproject_position(anchor).distance_to(destination) < 0.1, "Drag anchor drift: " + scene)
@@ -57,10 +85,16 @@ func run() -> void:
 				var before: Vector3 = stage.camera.position
 				stage.update_camera(1.0 / 60.0)
 				check(stage.camera.position.is_equal_approx(before), "Camera continues chasing after finger stops")
-				anchor = stage.ground_at(destination)
+				anchor = surface(stage, destination)
 				stage.pinch_between(destination, destination + Vector2(11, -7), 1.2)
 				check(stage.camera.unproject_position(anchor).distance_to(destination + Vector2(11, -7)) < 0.1, "Pinch anchor drift: " + scene)
 				check(is_equal_approx(stage.camera_zoom, stage.zoom), "Pinch still interpolates")
+				if scene == "world":
+					var cursor := logical_size * Vector2(0.54, 0.49)
+					anchor = surface(stage, cursor)
+					stage.zoom_at(1.1, cursor)
+					stage.update_camera(0, true)
+					check(stage.camera.unproject_position(anchor).distance_to(cursor) < 0.1, "Wheel anchor drift")
 			# Scripted centering remains smooth; taking over does not jump to its target.
 			stage.target += Vector3(12, 0, 6)
 			stage.update_camera(1.0 / 60.0)

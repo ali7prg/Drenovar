@@ -89,6 +89,7 @@ signal prewarm_finished
 var map_name := "city"
 var hud := CanvasLayer.new()
 var resource_buttons: Dictionary = {}
+var resource_band: Control
 var resource_amounts: Dictionary = {}
 var resource_icons: Dictionary = {}
 var nav_buttons: Dictionary = {}
@@ -611,6 +612,7 @@ func build_ui() -> void:
 		window_controls = WindowControls.new(self)
 		root.add_child(window_controls)
 	# One soft oak ribbon behind the counters (the counters themselves stay plate-less).
+	resource_band = wallet
 	wallet.draw.connect(draw_wallet_band.bind(wallet))
 	wallet.sort_children.connect(wallet.queue_redraw)
 	var navigation := HBoxContainer.new()
@@ -4578,7 +4580,10 @@ func compose_march(kind: String, id: String, title: String) -> void:
 	if v6_panels.enabled() and kind == "pvp":
 		v6_panels.formation(id, title)
 		return
-	var city := kind == "city" or kind == "field"  # [field-march-1035 hook] the open field's window is a city march's
+	# Keep the field formation editor on either map. Unlike the city,
+	# the world relies on the server preview for the complete route.
+	var city := kind == "city" or kind == "field"
+	var world_field := kind == "field" and map_name == "world"
 	open_modal(Lang.t("Создать войско") if city else Lang.t("Сбор отряда"), "wide" if city else "right",
 		Lang.t("DRENOVAR · ПОХОД") if city else Lang.t("ДРЕНОВАР · ВОЕННЫЙ СОВЕТ"))
 	var layout := HBoxContainer.new()
@@ -4705,7 +4710,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		retry.hide()
 		# The party can be sent at once; the route preview only draws the path and the
 		# arrival time, the server computes the real route for the order anyway.
-		send.disabled = total == 0 or submit.sending
+		send.disabled = total == 0 or submit.sending or world_field
 		send.set_meta("route_ready", false)
 		stage.clear_route()
 		route_map.set_path([])
@@ -4719,7 +4724,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		if not why.is_empty():  # [field-march-1035 hook]
 			send.disabled = true; timer.stop(); quote.text = Lang.t(why); return
 		quote.text = Lang.t("Прокладываем путь…") if city else Lang.t("Рассчитываем маршрут…")
-		if city and show_local_march(id, route_map):
+		if city and not world_field and show_local_march(id, route_map):
 			quote.text = Lang.t("Путь через главные ворота · уточняем время…")
 		timer.start()
 	party_ui["field"] = update  # [field-march-1035 hook] round 5: asked again once the party's way is known
@@ -4893,6 +4898,11 @@ func compose_march(kind: String, id: String, title: String) -> void:
 			close_modal()
 			show_account()
 			return
+		if world_field and (not response.get("path") is Array or response.path.size() < 2):
+			quote.text = response.get("error", Lang.t("Путь недоступен"))
+			retry.show()
+			send.disabled = true
+			return
 		if not response.has("path"):
 			if city and response.get("error", "") == BLOCKED_ROUTE and not submit.sending:
 				if predicted <= 300.0:
@@ -4976,6 +4986,8 @@ func compose_march(kind: String, id: String, title: String) -> void:
 				return
 		orders.dispatch.call())
 	orders.dispatch = func():
+		if world_field and (submit.order.is_empty() or map_name != "world"):
+			return
 		if submit.sending or preview.units.is_empty():
 			return
 		timer.stop()
@@ -7677,6 +7689,13 @@ func _unhandled_input(event: InputEvent) -> void:
 ## pointer; plain layout containers (boxes, margins) do not count, anything that draws does
 ## (panels, buttons, lists, pictures, text fields). Controls that ignore the mouse are not seen.
 func pointer_over_ui(at: Vector2) -> bool:
+	# The separators between the resource buttons are painted by a
+	# mouse-ignoring layout. A click there must not issue a field order.
+	if is_instance_valid(resource_band) and resource_band.is_visible_in_tree() and resource_band.get_global_rect().has_point(at):
+		var first := resource_band.get_child(0) as Control
+		var last := resource_band.get_child(-1) as Control
+		if first != null and last != null and first.get_global_rect().merge(last.get_global_rect()).has_point(at):
+			return true
 	var control: Control = get_viewport().gui_get_hovered_control()
 	if control == null or not control.get_global_rect().has_point(at):
 		control = null
@@ -7779,6 +7798,8 @@ func pick_marker(screen_position: Vector2) -> void:
 			if not modal.visible: field_march.tap_ground(screen_position)  # [field-march-1035 hook] «Открытое поле»
 		else:
 			pick_world_feature(screen_position)
+			if not modal.visible and stage.camera_zoom <= 132.0:
+				field_march.tap_ground(screen_position)
 
 func inspect_army(army: Dictionary) -> void:
 	v6_panels.world_view.army(army)

@@ -23,7 +23,7 @@ func trail_path(from_id: String, to_id: String) -> PackedVector3Array   # v3.3: 
 func arena_entrance_yaw_deg() -> float               # v3.3: atlas entranceYawDeg of the boss arena
 func actors_root() -> Node3D                        # parent for adventure actors (fog-aware culling)
 func props_root() -> Node3D                         # parent for site props (cages, mechanisms)
-func fog_cleared_at(x: float, z: float) -> bool     # projection says visible (for hiding POIs/actors)
+func fog_cleared_at(x: float, z: float) -> bool     # terrain visibility, including city patrols
 func play_entrance_reveal(duration_ms: int) -> void # hall III unlock corridor (instant if reduced motion)
 func set_reduced_motion(on: bool) -> void
 func pin_area(id: String, center: Vector3, radius: float) -> void   # keep chunks full-detail
@@ -261,4 +261,7 @@ LOD), `fog_culled` (instances removed because they stand deeper than 3 m inside 
     (arena pillars + bones modules around a bare white tree built from kit bark), a camp at every glade (13)
     with per-glade styles (tent / bare frame / fire ring / fire + bench, supplies, lanterns, rope, signposts,
     stone wall, split-rail fences, hide racks, drying frames, lean-tos; mirrored/rotated, no two neighbours alike).
+* The ground near a city patrol can be visible while the adventure is locked. `apply_adventure()`
+  hides `actors_root()` and `props_root()` until access opens, even for children exempt from fog culling.
+  Check `is_locked()` before offering adventure actions on clear terrain.
 

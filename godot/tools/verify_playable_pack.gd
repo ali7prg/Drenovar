@@ -47,6 +47,27 @@ func run() -> void:
 	for data_file in ["res://assets/environment/scenery-footprints.json", "res://assets/city/town_lots.json"]:
 		if not FileAccess.file_exists(data_file): failures.append("missing " + data_file)
 	if load("res://src/march_lanes.gd").footprint_table().size() < 70: failures.append("scenery footprints not loaded")
+	# Check the imported files through the release remaps, not the source tree.
+	for name in ["evergreen", "oak", "leafy"]:
+		var tree := load("res://assets/trees/owner/owner_%s.glb" % name) as PackedScene
+		if tree == null:
+			failures.append("missing owner tree " + name)
+			continue
+		var instance := tree.instantiate()
+		if instance.find_children("*", "MeshInstance3D", true, false).is_empty():
+			failures.append("empty owner tree " + name)
+		instance.free()
+	for species in ["tenerys", "kamneklyk", "velkor", "kornelom"]:
+		for asset in ["beast", "head", "scene"]:
+			if not load("res://assets/ui/creatures/%s_%s.webp" % [species, asset]) is Texture2D:
+				failures.append("missing creature art %s/%s" % [species, asset])
+		for cue in ["attack", "roar", "death"]:
+			var audio := load("res://assets/audio/sfx/creature/%s/%s_0.ogg" % [species, cue]) as AudioStream
+			if audio == null or audio.get_length() <= 0.0:
+				failures.append("missing voice %s/%s" % [species, cue])
+	for shader in ["fog/world_edge", "trees/owner_tree", "trees/owner_tree_card", "river/river_water", "fx_impact"]:
+		if not load("res://src/%s.gdshader" % shader) is Shader:
+			failures.append("missing shader " + shader)
 	var models := 0
 	var architecture := 0
 	for id in game.data.unitModels:
@@ -68,6 +89,7 @@ func run() -> void:
 			else: architecture += 1
 			model.free()
 	await game.show_scene("world")
+	if not game.stage.has_node("WorldEdgeClouds"): failures.append("world edge not instantiated")
 	if game.map_name != "world" or not is_instance_valid(game.stage.combat_view): failures.append("world combat presentation missing")
 	await game.show_scene("city")
 	# Build 1022: five-unit roster (ENG-01, 02, 03, 04, 06) x preview+field, plus the siege ram field model.

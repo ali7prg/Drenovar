@@ -46,6 +46,7 @@ void vertex() {
 }
 
 void fragment() {
+	float exposed = 0.0;
 	vec3 land = meadow_variation(texture(grass, UV).rgb, terrain_position.xz);
 	if (settlement) {
 		land = mix(land, texture(earth, UV).rgb, UV2.x);
@@ -62,13 +63,20 @@ void fragment() {
 		// Geometric slope from screen derivatives: smooth vertex normals hide the river cliffs.
 		vec3 facet = normalize(cross(dFdx(terrain_position), dFdy(terrain_position)));
 		float steep = smoothstep(0.45, 0.72, 1.0 - abs(facet.y));
-		land = mix(land, stone * vec3(0.78, 0.8, 0.82), max(UV2.y, steep));
-		land = mix(land, vec3(0.79, 0.82, 0.8), clamp((terrain_position.y - 25.0) / 4.0, 0.0, 1.0));
+		exposed = max(UV2.y, steep);
+		land = mix(land, stone * vec3(0.78, 0.8, 0.82), exposed);
+		// Keep the triplanar surface visible on the summits. Snow collects
+		// on ledges and breaks up along the existing rock grain.
+		float grain = dot(stone, vec3(0.3, 0.59, 0.11));
+		float snow = smoothstep(24.5, 29.5, terrain_position.y + 2.5 * (grain - 0.35));
+		snow *= smoothstep(0.28, 0.84, abs(terrain_normal.y));
+		land = mix(land, vec3(0.79, 0.82, 0.8) * (0.85 + 0.35 * grain), snow);
+		exposed = max(exposed, snow);
 	}
 	ALBEDO = land * COLOR.rgb;
 	NORMAL_MAP = texture(normal_texture, UV).rgb;
-	NORMAL_MAP_DEPTH = settlement ? 0.51 : 0.24;
-	ROUGHNESS = texture(roughness_texture, UV).r;
+	NORMAL_MAP_DEPTH = settlement ? 0.51 : mix(0.24, 0.04, exposed);
+	ROUGHNESS = mix(texture(roughness_texture, UV).r, 0.86, exposed);
 	if (settlement) {
 		vec3 detail = mix(NORMAL_MAP * 2.0 - 1.0, texture(soil_normal, UV).rgb * 2.0 - 1.0, UV2.x);
 		detail = mix(detail, texture(stone_normal, UV).rgb * 2.0 - 1.0, UV2.y);

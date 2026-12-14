@@ -105,8 +105,6 @@ var impostor_signature_parts: Array = [] # entry probe: which signature part dif
 var remap: Dictionary = {}               # resource id -> Vector2 (visual position, layout)
 var resource_look: Dictionary = {}       # resource id -> [kit variant, height m, owner species index (Rules 6..8)]
 var visual_pos: Dictionary = {}          # resource id -> Vector2 actually rendered (last build)
-## Build 1035: outer trees whose plan slot the grown town may claim carry a spare slot beyond its reach.
-var resource_spare: Dictionary = {}      # resource id -> Vector2
 var mesh_keys: Dictionary = {}
 var city_state: Dictionary = {}
 var arena_state := "locked"
@@ -184,8 +182,6 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 		for id in layout.get(section, {}):
 			var entry: Array = layout[section][id]
 			remap[id] = Vector2(float(entry[0]), float(entry[1]))
-			if section == "resourceRemap" and entry.size() >= 8:
-				resource_spare[id] = Vector2(float(entry[6]), float(entry[7]))
 			if section == "innerRemap" and entry.size() >= 7:
 				resource_look[id] = [int(entry[3]), float(entry[4]), int(entry[5]), int(entry[6])]
 			elif entry.size() >= 6:
@@ -788,46 +784,7 @@ func _resource_owner_look(tree: Dictionary) -> Array:
 	return [Rules.OWNER_FIRST + int(own[0]), float(own[1])]
 
 
-## Build 1035: where a resource tree stands when the town covers its planned spot (a street, a plot, the
-## wall band, a gate road, the drill yard): its spare grove slot (outer trees near the town), else the
-## nearest clear spot within 3.8 m of its server spot (inner trees stay that close to it) off the trails,
-## glades and the squad's reception / the mare's spot, else the server spot itself (as before 1035).
-func _fallback_spot(id: String, original: Vector2, exclusions: Array) -> Vector2:
-	var spare: Vector2 = resource_spare.get(id, Vector2.INF)
-	if spare != Vector2.INF and not _city_blocked(spare, exclusions, 1.5) and not _on_bent_trail(spare):
-		return spare
-	var start := float(hash(id) & 0xff) / 255.0 * TAU
-	for ring in [1.6, 2.6, 3.6]:
-		for k in 8:
-			var q: Vector2 = original + Vector2.from_angle(start + k * TAU / 8.0) * float(ring)
-			if _city_blocked(q, exclusions, 1.5) or not _clear_of_paths(q):
-				continue
-			return q
-	return original
-
-
-func _clear_of_paths(q: Vector2) -> bool:
-	if q.distance_to(ForestAtlas.HOME_RECEPTION) < 3.0 or q.distance_to(Vector2(atlas.horse_origin.x, atlas.horse_origin.z)) < 3.0:
-		return false
-	if float(atlas.nearest_route(q.x, q.y, true).get("distance", 99.0)) < 2.3 or _on_bent_trail(q, 2.3):
-		return false
-	return masks == null or not masks.inside_any(q.x, q.y, 0.0, ["glade", "arena", "bridge"])
-
-
-## Build 1035: the server trees out of the game (src/trees/yard_rule.gd, the server's forest-yard rule):
-## the meadow ids at every hall level, and from Town Hall III the trees inside the server's yard line plus
-## its margin. Such a tree is neither drawn nor offered for felling and leaves no stump. The two switches
-## (OwnerTrees.thin_inner_meadows / hide_resource_inside_wall, both on) exist for QA comparisons only.
 static var _woods_by_id: Dictionary = {}
-
-
-func _tree_removed(tree: Dictionary, ctx: Dictionary) -> bool:
-	var id := String(tree.id)
-	if OwnerTrees.thin_inner_meadows and YardRule.is_meadow(id):
-		return true
-	if OwnerTrees.hide_resource_inside_wall:
-		return YardRule.in_yard_drawn(tree, ctx)  # field march round 5 (R5.2): its drawn slot in the meadow band too
-	return false
 
 
 ## Field march round 5 (R5.2): the meadow band round the town (from Town Hall III the server's yard line plus
@@ -849,9 +806,7 @@ func _yard_context(city: Dictionary) -> Dictionary:
 	return ctx
 
 
-## Build 1035: from Town Hall III no decor tree stands inside the settlement wall or within 1 m of it (the
-## server's trees there are gone by the forest-yard rule, _tree_removed; a kept one planned inside is drawn
-## at its server spot).
+## From Town Hall III, scenery stays clear of the drawn wall and a metre beyond it.
 func _decor_blocked_by_wall(p: Vector2) -> bool:
 	var walls: Variant = stage.get("walls")
 	return walls != null and walls.visible and int(walls.hall_level) >= 3 and walls.inside(p.x, p.y, -1.0)
@@ -925,8 +880,7 @@ func _shaded_asset(asset: Dictionary, tag: String, params: Dictionary, prefix :=
 	return copy
 
 
-## Visual position of a resource tree (natural slot from the layout; the original spot when the
-## slot is blocked by the player's property). Same point the pick list uses.
+## The pick list, felling animation and server collision table share this resource position.
 func resource_tree_position(id: String) -> Vector3:
 	if visual_pos.has(id):
 		var v: Vector2 = visual_pos[id]
@@ -1004,22 +958,11 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false, kee
 	for tree in data.woods:
 		if tree.village and not kingdom:
 			continue
-		# Pickable set exactly as the legacy forest (decided on the original spot); the visual
-		# slot falls back to the original spot when the player's property covers it.
-		var original := Vector2(float(tree.p[0]), float(tree.p[2]))
-		if _city_blocked(original, exclusions, 1.5):
+		var xz := YardRule.drawn_spot(tree)
+		if not OwnerTrees.resource_clear(stage, tree, xz, exclusions, yard_ctx):
 			continue
-		var xz := _tree_xz(tree)
-		if xz != original and (_city_blocked(xz, exclusions, 1.5) or _on_bent_trail(xz)):
-			xz = _fallback_spot(tree.id, original, exclusions)
-		if _tree_removed(tree, yard_ctx):
+		if _on_bent_trail(xz) or _decor_blocked_by_wall(xz):
 			continue
-		if BeastGlades.covers(YardRule.drawn_spot(tree), 0.0, yard_ctx.glades):
-			continue  # [beasts-visible-1035 hook] its drawn spot in a beast's glade: not drawn, offered, solid, no stump
-		# from hall III a kept tree never stands inside the drawn wall (or within 1 m of it): its planned
-		# spot may, its server spot does not (YardRule's margin is measured for that)
-		if xz != original and _decor_blocked_by_wall(xz):
-			xz = original
 		visual_pos[tree.id] = xz
 		var y := height_at(xz.x, xz.y)
 		var entry: Dictionary = tree.duplicate()
@@ -1415,7 +1358,7 @@ func _update_occluders(delta: float) -> void:
 		return
 	_occluder_targets.clear()
 	var zoom: float = stage.camera_zoom
-	if zoom <= OCCLUDER_MAX_ZOOM:
+	if not locked and zoom <= OCCLUDER_MAX_ZOOM:
 		var focus := Vector2(stage.camera_target.x, stage.camera_target.z)
 		var reach := zoom * 1.1
 		_gather_targets(_actors, 2.0, focus, reach)
@@ -1451,6 +1394,10 @@ func apply_adventure(adv: Dictionary) -> void:
 	server_time_ms = float(adventure.get("serverTime", 0.0))
 	var access: Dictionary = adventure.get("access", {}) if adventure.get("access") is Dictionary else {}
 	locked = adventure.is_empty() or access.get("unlocked", false) != true
+	# A patrol can clear the ground under a site before the adventure unlocks.
+	# Gate the adventure roots independently of fog, including effects that bypass fog culling.
+	_actors.visible = not locked
+	_props.visible = not locked
 	var fog_state: Dictionary = adventure.get("fog", {}) if adventure.get("fog") is Dictionary else {}
 	var text: String = String(fog_state.get("visibleBase64", ""))
 	var bits := ForestFog.decode_base64(text)

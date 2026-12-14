@@ -1,5 +1,7 @@
 extends SceneTree
 
+const WorldReference = preload("res://tests/world_reference.gd")
+
 func _initialize() -> void:
 	call_deferred("run")
 
@@ -56,25 +58,28 @@ func run() -> void:
 		var after = new_scene.new()
 		root.add_child(before)
 		root.add_child(after)
-		await before.setup(data, data.demo, scene, {})
+		if scene == "world":
+			await WorldReference.setup(before, data)
+		else:
+			await before.setup(data, data.demo, scene, {})
 		await after.setup(data, data.demo, scene, {})
 		for zoom: float in ([32.0, 70.0, 110.0] if scene == "city" else [60.0, 100.0, 260.0]):
 			var counts := [Vector2i.ZERO, Vector2i.ZERO]
 			var times := [[], []]
 			for i in 20:
+				after.target = Vector3(5 + sin(i * 0.25) * 30, 0, -4 + cos(i * 0.25) * 18)
+				after.zoom = zoom
+				after.world_yaw = 0.5 if scene == "world" else 0.0
+				after.update_camera(0, true)
+				WorldReference.cull_at(before, after)
 				for j in 2:
 					var stage = [before, after][j]
-					stage.target = Vector3(5 + sin(i * 0.25) * 30, 0, -4 + cos(i * 0.25) * 18)
-					stage.zoom = zoom
-					stage.world_yaw = 0.5 if scene == "world" else 0.0
-					var start := Time.get_ticks_usec()
-					stage.update_camera(0, true)
-					times[j].append((Time.get_ticks_usec() - start) / 1000.0)
+					times[j].append(stage.last_cull_ms)
 					counts[j] += submitted(stage)
 				# Build 52 changed what stands in the town (yards and straight streets, no
 				# stumps or undergrowth), so city batches no longer match 0.5.3 one to one.
 				# The culling itself is unchanged and is still compared on the world map,
-				# whose scenery is the same; the city reports its costs only.
+				# with the same inputs; the city reports its costs only.
 				if scene == "city":
 					continue
 				if before.render_batches.size() != after.render_batches.size() or not check_batches(before, after):

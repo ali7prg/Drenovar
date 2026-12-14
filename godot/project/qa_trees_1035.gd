@@ -769,7 +769,14 @@ func rule_checks(OwnerTrees) -> void:
 			if OwnerTrees.tree_gone(tree, ctx):
 				gone.append(String(tree.id))
 		gone.sort()
-		report.rule.dump.append({"label": label, "city": city, "gone": gone})
+		var lines := []
+		for line: PackedVector2Array in ctx.glades:
+			var points := []
+			for q: Vector2 in line:
+				points.append({"x": q.x, "z": q.y})
+			lines.append(points)
+		var drawn_spots := {}
+		report.rule.dump.append({"label": label, "city": city, "gone": gone, "glades": lines, "drawn": drawn_spots})
 		var offered := {}
 		for tree in stage.selectable_trees:
 			offered[tree.id] = tree
@@ -788,6 +795,9 @@ func rule_checks(OwnerTrees) -> void:
 				continue
 			standing += 1
 			var t: Dictionary = woods[id]
+			var spot: Vector2 = world.visual_pos[id]
+			drawn_spots[id] = [spot.x, spot.y]
+			check(spot.distance_to(YardRule.drawn_spot(t)) < 0.01, "%s: %s drawn outside its navigation slot at %s" % [label, id, spot])
 			var sp := Vector2(float(t.p[0]), float(t.p[2]))
 			if sp.length() <= 36.0:
 				level1 += 1
@@ -808,7 +818,7 @@ func rule_checks(OwnerTrees) -> void:
 			clear_empty.append(OwnerTrees.clearing_empty(grove, city, game.data, offered))
 		if int(c[0]) >= 3:
 			check(not clear_empty.has(false), "%s: a clearing still has trees from hall III %s" % [label, str(clear_empty)])
-		if int(c[0]) == 1:
+		if int(c[0]) <= 2:
 			check(level1 > 0 and nearest_d < 40.0, "%s: a level-1 tree near the hall for the first quest (%s)" % [label, nearest])
 		var row := {"gone": gone.size(), "standing": standing, "level1": level1, "nearestLevel1": nearest, "insideWall": inside,
 			"clearingsEmpty": clear_empty}

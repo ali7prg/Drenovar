@@ -412,7 +412,15 @@ func headless_checks() -> void:
 		await use_state(key)
 		var bits: PackedByteArray = world.displayed_bits
 		check(bits.size() == ForestFog.BYTES, "%s: displayed bits" % key)
-		check(fog.target_bits == bits, "%s: the fog shows the displayed bits" % key)
+		var terrain: PackedByteArray = fog.target_bits
+		var unexpected := 0
+		for i in bits.size():
+			var protected_byte: int = world._trail_guard[i] if not world._trail_guard.is_empty() else 255
+			if (bits[i] & ~terrain[i]) or ((terrain[i] & ~bits[i]) & protected_byte):
+				unexpected += 1
+		check(unexpected == 0, "%s: all discovered ground is clear and hidden trails and tasks stay covered" % key)
+		if key in ["locked", "prologue"]:
+			check(bits == terrain, "%s: no landscape infill before discovery" % key)
 		var stats := {"clear_inner": 0, "clear_edge": 0, "fog_edge": 0, "fog_deep": 0, "bad": 0, "cleared_at_mismatch": 0}
 		var worst := {"clear_inner": 0.0, "clear_edge": 0.0, "fog_edge": 1.0, "fog_deep": 1.0}
 		for row in ForestFog.ROWS:
@@ -425,7 +433,7 @@ func headless_checks() -> void:
 					continue
 				var d: float = fog.sdf_at(c.x, c.y)
 				var cover: Vector3 = fog.coverage_range(c.x, c.y)   # least / middle / most the wisps allow
-				if open:
+				if ForestFog.bit(terrain, column, row):
 					var cls := "clear_inner" if d >= 8.0 else "clear_edge"
 					stats[cls] += 1
 					var high := cover.z
@@ -448,6 +456,21 @@ func headless_checks() -> void:
 		check(stats.cleared_at_mismatch == 0, "%s: fog_cleared_at() follows the bits (%d cells differ)" % [key, stats.cleared_at_mismatch])
 		if mirror:
 			check(stats.bad == 0, "%s: coverage at cell centres and explored corners follows the grid (%d cells off: %s)" % [key, stats.bad, JSON.stringify(worst)])
+	var guard := PackedByteArray()
+	guard.resize(ForestFog.BYTES)
+	var pocket := PackedByteArray()
+	pocket.resize(ForestFog.BYTES)
+	for row in range(44, 52):
+		for col in range(44, 52):
+			if not (row == 47 and col in [47, 48]):
+				ForestFog.set_bit(pocket, col, row)
+	var interior := ForestFog.scenery_gaps(pocket, guard)
+	check(ForestFog.count_bits(interior) == 2 and ForestFog.bit(interior, 47, 47) and ForestFog.bit(interior, 48, 47),
+		"two unreachable landscape cells between passes leave no detached cloud")
+	ForestFog.set_bit(guard, 47, 47)
+	check(ForestFog.count_bits(ForestFog.scenery_gaps(pocket, guard)) == 0,
+		"a hidden path keeps its buffer even in a small pocket")
+	check(not ForestFog.bit(pocket, 47, 47), "the filter never writes back to exploration")
 	check(is_zero_approx(fog.dim_strength), "a saved journey stays bright when the party goes home")
 	current_key = ""
 	await apply(fixture("locked_hall2"))
@@ -663,7 +686,7 @@ func render_checks() -> void:
 			str(game.stage.camera.get_viewport().get_visible_rect().size), str(screen_of(spec[1]))])
 		debug_view(false)
 		var marked := image.duplicate()
-		var bits: PackedByteArray = world.displayed_bits
+		var bits: PackedByteArray = fog.target_bits
 		var stats := {"clear_inner_bad": 0, "clear_edge_bad": 0, "fog_edge_bad": 0, "fog_deep_bad": 0, "sampled": 0}
 		for row in ForestFog.ROWS:
 			for column in ForestFog.COLUMNS:

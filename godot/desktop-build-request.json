@@ -1,8 +1,8 @@
 {
   "revision": "1",
-  "candidate": 17,
+  "candidate": 18,
   "publish": false,
   "platforms": ["windows"],
-  "note": "Private Windows 1036 PC1 RC17. Paired with SideStore 1036.12. Check discovered forest routes, map brightness, scene changes and saved preferences.",
+  "note": "Private Windows 1036 PC1 RC18. Paired with SideStore 1036.13. Check forest clearings between adjacent trails, unrevealed quests, brightness and scene changes.",
   "qa": "qa/acceptance-1036/windows.py"
 }

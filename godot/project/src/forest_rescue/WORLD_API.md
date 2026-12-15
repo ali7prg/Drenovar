@@ -122,6 +122,10 @@ LOD), `fog_culled` (instances removed because they stand deeper than 3 m inside 
   - Gameplay layer (forest_game.gd): while the squad or an escort is under way the client reads `/api/state`
     every 1.2 s of server time, so each committed checkpoint reveal dissolves on its own (~2 s per cell)
     instead of all at once on arrival.
+* 1036.13 · The cloud mask suppresses narrow slivers of inaccessible scenery between
+  confirmed trails using a two-cell closing. Unseen routes (both server and drawn paths),
+  sites and landmarks retain a buffer. This is display-only. The server projection,
+  `displayed_bits` and `fog_cleared_at` still govern gameplay. The cloud mask is never saved.
 * 1036.12 · Explored cells, including their corners, are clear at all distances from the party.
   The ground and receivers clip the wind, cliff blend and shadows on the unknown side of the frontier.
   A saved journey restores without a fade. New checkpoints dissolve for 0.8 seconds (lead 0.45 seconds).

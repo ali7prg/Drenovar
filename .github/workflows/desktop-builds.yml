@@ -71,7 +71,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/codex/drenovar-continuation-2026-11-15 ]]; then
             test "$revision" = 1
             test "$publish" = false
-            jq -e '.revision=="1" and .candidate==17 and .publish==false and .platforms==["windows"] and .qa=="qa/acceptance-1036/windows.py"' godot/desktop-build-request.json
+            jq -e '.revision=="1" and .candidate==18 and .publish==false and .platforms==["windows"] and .qa=="qa/acceptance-1036/windows.py"' godot/desktop-build-request.json
             test -s qa/acceptance-1036/windows.py
             grep -Fx 'application/file_version="0.6.0.1036"' godot/project/export_presets.cfg
             grep -Fx 'custom_features="drenovar_pc"' godot/project/export_presets.cfg
@@ -99,7 +99,7 @@ jobs:
           set -euo pipefail
           echo "9dd439597c73e79f6f27b0250d9446d1c5c5e3724170621f19271ba724b11c90  godot/project/tests/river_1035/server_river.json" | sha256sum -c -
           echo "b57415a0b09bb0e050a822f166277899cc0e700df3824bbc7a332501630adc86  godot/tools/map-1035-compat.json" | sha256sum -c -
-          grep -Fx 'config/ios_revision="1036.12"' godot/project/project.godot
+          grep -Fx 'config/ios_revision="1036.13"' godot/project/project.godot
           grep -Fx 'config/build_number="1036"' godot/project/project.godot
           grep -Fx 'config/version="0.6.0"' godot/project/project.godot
           test -s godot/tools/qa_profile_host.gd
@@ -107,9 +107,9 @@ jobs:
           test -s godot/tools/qa_wire_body.gd
           test -s godot/tools/qa_wire_body.py
           test -s godot/project/qa_civilian_portraits.gd
-          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="desktop-v0.6.0-b1036-pc1-rc17") | .id')
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="desktop-v0.6.0-b1036-pc1-rc18") | .id')
           if [ -n "$existing" ]; then
-            echo "::error::desktop-v0.6.0-b1036-pc1-rc17 already exists. No replacement allowed."
+            echo "::error::desktop-v0.6.0-b1036-pc1-rc18 already exists. No replacement allowed."
             exit 1
           fi
       - name: Install Godot and the desktop export templates
@@ -228,15 +228,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=desktop-v0.6.0-b1036-pc1-rc17
+          tag=desktop-v0.6.0-b1036-pc1-rc18
           dist="$RUNNER_TEMP/dist"
           file=DRENOVAR-Windows-x64.zip
           check=SHA256.txt
           python3 godot/tools/package_desktop.py "$OUT" "$dist" --version 0.6.0 --build 1036 --commit "$GITHUB_SHA" --only windows
           (cd "$dist"; head -1 "$check" | sha256sum -c -; grep -Fx "commit $GITHUB_SHA" "$check")
           gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
-            --title "DRENOVAR 0.6.0 · Windows x64 · 1036 PC1 RC17" \
-            --notes "Закрытая проверка Windows 10/11 x64. Распакуйте DRENOVAR-Windows-x64.zip в отдельную папку. Запустите DRENOVAR.exe рядом с DRENOVAR.pck. Для входа в существующий город используйте привязанную почту. Яркость настраивается в «Меню → Карта и вид → Яркость карты». Значение сохраняется на компьютере. При значении 50 сохраняется освещение RC16. Туман уходит с разведанных участков леса и не возвращается после ухода отряда. При повторном входе в поселение игра освобождает старые модели отряда и лошади. Сопровождение спасённых жителей ускорено в 3,5 раза. Тенерис II держится на расстоянии от стен. Для марша щёлкните по свободному месту за стенами. Перетаскивайте свой отряд левой кнопкой мыши. Для возвращения выберите отряд и нажмите «Вернуть». Исходный коммит $GITHUB_SHA." \
+            --title "DRENOVAR 0.6.0 · Windows x64 · 1036 PC1 RC18" \
+            --notes "Закрытая проверка Windows 10/11 x64. Распакуйте DRENOVAR-Windows-x64.zip в отдельную папку. Запустите DRENOVAR.exe рядом с DRENOVAR.pck. Для входа в существующий город используйте привязанную почту. Яркость настраивается в «Меню → Карта и вид → Яркость карты». Значение сохраняется на компьютере. При значении 50 сохраняется освещение RC16. Туман рассеивается на разведанных дорогах и в узких просветах между ними. Закрытые задания остаются скрытыми. При повторном входе в поселение игра освобождает старые модели отряда и лошади. Сопровождение спасённых жителей ускорено в 3,5 раза. Тенерис II держится на расстоянии от стен. Для марша щёлкните по свободному месту за стенами. Перетаскивайте свой отряд левой кнопкой мыши. Для возвращения выберите отряд и нажмите «Вернуть». Исходный коммит $GITHUB_SHA." \
             "$dist/$file" "$dist/$check" > "$RUNNER_TEMP/created-draft.txt"
           tmp=$(mktemp -d)
           gh release download "$tag" --dir "$tmp" --pattern "$file" --pattern "$check"
@@ -285,7 +285,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download desktop-v0.6.0-b1036-pc1-rc17 --repo "$env:GITHUB_REPOSITORY" --pattern DRENOVAR-Windows-x64.zip --dir "$env:RUNNER_TEMP/artifact"
+          gh release download desktop-v0.6.0-b1036-pc1-rc18 --repo "$env:GITHUB_REPOSITORY" --pattern DRENOVAR-Windows-x64.zip --dir "$env:RUNNER_TEMP/artifact"
       - name: Verify ZIP and PCK then open the email form with no account or live endpoints
         env:
           EXPECTED_ZIP_SHA256: ${{ needs.export.outputs.zip_sha }}
@@ -295,7 +295,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-1036-PC1-RC17-${{ matrix.size }}-${{ matrix.lang }}
+          name: Windows-1036-PC1-RC18-${{ matrix.size }}-${{ matrix.lang }}
           path: |
             ${{ runner.temp }}/standalone/reports/summary.json
             ${{ runner.temp }}/standalone/reports/??-first-launch-loading.png

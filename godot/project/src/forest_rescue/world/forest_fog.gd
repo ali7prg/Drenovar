@@ -569,6 +569,56 @@ static func count_bits(bytes: PackedByteArray) -> int:
 	return total
 
 
+## A row of server terrain cells fits in one signed 64-bit integer.
+const ROW_MASK := (1 << COLUMNS) - 1
+
+static func _fog_row(bits: PackedByteArray, row: int) -> int:
+	var pos := row * 7
+	return bits.decode_u32(pos) | (bits.decode_u16(pos + 4) << 32) | (bits[pos + 6] << 48)
+
+
+## Dilation by a two-cell diamond, used for both halves of a morphological
+## closing. This acts on the 56 rows at checkpoints, never on camera frames.
+static func _expand_rows(rows: PackedInt64Array) -> PackedInt64Array:
+	var out := PackedInt64Array()
+	out.resize(ROWS)
+	for i in ROWS:
+		var mid := rows[i]
+		var sides := (rows[i - 1] if i > 0 else 0) | (rows[i + 1] if i + 1 < ROWS else 0)
+		var ends := (rows[i - 2] if i > 1 else 0) | (rows[i + 2] if i + 2 < ROWS else 0)
+		var band := mid | sides
+		out[i] = (ends | band | (band << 1) | (band >> 1) | (mid << 2) | (mid >> 2)) & ROW_MASK
+	return out
+
+
+## Only landscape can fill a gap between overlapping exploration discs. Preserve
+## every unseen trail, task and landmark plus a buffer. No changes to server
+## bits, fog_cleared_at, actors, targeting or the provisional lead of a move.
+static func scenery_gaps(bits: PackedByteArray, protected: PackedByteArray) -> PackedByteArray:
+	if bits.size() != BYTES or protected.size() != BYTES:
+		return PackedByteArray()
+	var visible := PackedInt64Array()
+	var blocked := PackedInt64Array()
+	visible.resize(ROWS)
+	blocked.resize(ROWS)
+	for i in ROWS:
+		visible[i] = _fog_row(bits, i)
+		blocked[i] = _fog_row(protected, i) & ~visible[i]
+	var expanded := _expand_rows(visible)
+	for i in ROWS:
+		expanded[i] = ROW_MASK ^ expanded[i]
+	var exterior := _expand_rows(expanded)
+	var keep := _expand_rows(blocked)
+	var result := PackedByteArray()
+	result.resize(BYTES)
+	# A missing neighbour at the atlas boundary is never considered explored.
+	for i in range(2, ROWS - 2):
+		var gap := ~(visible[i] | exterior[i] | keep[i]) & ((ROW_MASK >> 2) & ~3)
+		for j in 7:
+			result[i * 7 + j] = (gap >> (j * 8)) & 255
+	return result
+
+
 ## Chamfer distance (cells) to the nearest cell with mask == value, over the GRID×GRID grid.
 static func _chamfer(mask: PackedByteArray, value: int) -> PackedFloat32Array:
 	var n := GRID

@@ -393,7 +393,10 @@ void fragment() {
 		float steep = max(max(steep_at(surface.xz), steep_at(land_blur)), smoothstep(1.5, 5.0, abs(t_hit - t_blur)));
 		if (steep > 0.0) {
 			vec4 s_blur = texture(state_tex, state_uv(land_blur));
-			c_l = mix(c_l, cover_seen(s_blur, sdf_blend(s_blur, local_reveal(land_blur)), w_l), steep);
+			// A submerged river bed can land several metres beyond the
+			// smoothed bank. Deep in unknown land retain the full cover.
+			float edge_mix = steep * (1.0 - smoothstep(6.0, 11.0, -d_l));
+			c_l = mix(c_l, cover_seen(s_blur, sdf_blend(s_blur, local_reveal(land_blur)), w_l), edge_mix);
 		}
 		c_l *= outside_town;
 		// the cloud rolls back into a brighter rim ahead of the parting front

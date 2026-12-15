@@ -1,2 +1,2 @@
-1036.12 (0.6.0) · Private SideStore update with clear explored routes, darker daylight and a saved brightness control for all maps.
+1036.13 (0.6.0) · Private SideStore update with clear forest trails, no stray mist between explored tracks and saved map brightness.
 Keep com.drenovar.game.v6test.rc1036 and retain the existing profiles.

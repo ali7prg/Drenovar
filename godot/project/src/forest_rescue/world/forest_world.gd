@@ -1442,6 +1442,57 @@ func _cull_fogged_children(root: Node3D) -> void:
 # ============================================================================================
 # Adventure state → fog
 
+var _trail_guard := PackedByteArray()
+var _gap_key := ""
+var _scenery_gaps := PackedByteArray()
+
+
+func _protect_trails() -> void:
+	_trail_guard.resize(ForestFog.BYTES)
+	for route in atlas.routes:
+		if route.get("decor", false):
+			continue
+		for samples: PackedVector3Array in [route.server_points, route.points]:
+			for p in samples:
+				var cell := ForestFog.cell_of(p.x, p.z)
+				ForestFog.set_bit(_trail_guard, cell.x, cell.y)
+	for site in atlas.sites:
+		ForestFog.stamp_disc(_trail_guard, Vector2(site.center.x, site.center.z), site.radius)
+	for landmark in atlas.landmark_by_id.values():
+		var cell := ForestFog.cell_of(landmark.center.x, landmark.center.z)
+		ForestFog.set_bit(_trail_guard, cell.x, cell.y)
+
+
+## Filter only the cloud layer. Use confirmed exploration before adding patrols
+## or the horse's moving lead, so temporary visibility cannot clear a pocket.
+func _refresh_gaps(encoded: String, confirmed: PackedByteArray) -> bool:
+	var key := ""
+	if not locked and hold_bits.is_empty() and confirmed.size() == ForestFog.BYTES:
+		for poi in adventure.get("pois", []):
+			if poi is Dictionary and poi.get("kind") == "site" and poi.get("discovered") == true:
+				key = encoded
+				break
+	if key == _gap_key:
+		return false
+	_gap_key = key
+	if key.is_empty():
+		_scenery_gaps = PackedByteArray()
+	else:
+		if _trail_guard.is_empty():
+			_protect_trails()
+		_scenery_gaps = ForestFog.scenery_gaps(confirmed, _trail_guard)
+	return true
+
+
+func cloud_mask(shown: PackedByteArray) -> PackedByteArray:
+	if _scenery_gaps.is_empty():
+		return shown
+	var mask := shown.duplicate()
+	for i in ForestFog.BYTES:
+		mask[i] |= _scenery_gaps[i]
+	return mask
+
+
 func apply_adventure(adv: Dictionary) -> void:
 	var was_locked := locked
 	adventure = adv if adv != null else {}
@@ -1455,7 +1506,8 @@ func apply_adventure(adv: Dictionary) -> void:
 	_props.visible = not locked
 	var fog_state: Dictionary = adventure.get("fog", {}) if adventure.get("fog") is Dictionary else {}
 	var text: String = String(fog_state.get("visibleBase64", ""))
-	var bits := ForestFog.decode_base64(text)
+	var confirmed := ForestFog.decode_base64(text)
+	var bits := confirmed.duplicate()
 	if bits.is_empty():
 		if not text.is_empty():
 			push_warning("ForestWorld: invalid fog projection → locked town default (fail closed)")
@@ -1484,9 +1536,10 @@ func apply_adventure(adv: Dictionary) -> void:
 			entrance_released = true
 	if locked or hold_bits.size() == ForestFog.BYTES:
 		lead_bits = PackedByteArray()
+	var gaps_changed := _refresh_gaps(text, confirmed)
 	var shown := _shown_bits()
 	var key := Marshalls.raw_to_base64(shown) + ("L" if locked else "U")
-	if fog != null and key != last_fog_key:
+	if fog != null and (key != last_fog_key or gaps_changed):
 		var first := last_fog_key.is_empty()
 		last_fog_key = key
 		displayed_bits = shown
@@ -1494,7 +1547,7 @@ func apply_adventure(adv: Dictionary) -> void:
 		# Only live discoveries and the scripted entrance should part the clouds.
 		var restored := was_locked and not locked and String(intro.get("status", "acknowledged")) == "acknowledged"
 		fog.set_dim(0.0)
-		fog.set_target(shown, anchor_bits, not first and not restored and not reduced_motion)
+		fog.set_target(cloud_mask(shown), anchor_bits, not first and not restored and not reduced_motion)
 	var boss: Dictionary = adventure.get("boss", {}) if adventure.get("boss") is Dictionary else {}
 	if boss.has("state"):
 		set_boss_arena_state(String(boss.state))
@@ -1613,7 +1666,7 @@ func _push_shown(lead_reveal: bool) -> void:
 		return
 	last_fog_key = key
 	displayed_bits = shown
-	fog.set_target(shown, anchor_bits, not reduced_motion, LEAD_REVEAL_SECONDS if lead_reveal else ForestFog.REVEAL_SECONDS)
+	fog.set_target(cloud_mask(shown), anchor_bits, not reduced_motion, LEAD_REVEAL_SECONDS if lead_reveal else ForestFog.REVEAL_SECONDS)
 
 
 func _refresh_local_anchors() -> void:
@@ -1866,7 +1919,7 @@ func play_entrance_reveal(duration_ms: int) -> void:
 	var key := Marshalls.raw_to_base64(shown) + "U"
 	last_fog_key = key
 	displayed_bits = shown
-	fog.set_target(shown, anchor_bits, not reduced_motion, duration_ms / 1000.0)
+	fog.set_target(cloud_mask(shown), anchor_bits, not reduced_motion, duration_ms / 1000.0)
 	_apply_fog_cull()
 	if canopy != null and stage != null and stage.camera != null:
 		on_camera_changed()

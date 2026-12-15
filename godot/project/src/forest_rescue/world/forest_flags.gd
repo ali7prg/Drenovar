@@ -65,6 +65,7 @@ const WORLD_LAYER_SCRIPT := "res://src/forest_rescue/world/forest_world.gd"
 # Both layers use WallGuard, which needs the same terrain, trees and lanes as city marches.
 # Landscape normally has these cached, but either layer must also load independently.
 const SHARED_LAYER := [
+	"res://src/weathered_surfaces.gd",
 	"res://src/i18n/loc.gd",
 	"res://src/pc/pc_graphics.gd",
 	"res://src/river/river_shape.gd",

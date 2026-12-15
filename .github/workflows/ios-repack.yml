@@ -7,7 +7,7 @@ name: DRENOVAR iOS test IPA (repack on Linux)
 # reused byte-for-byte, the game pack is exported here from this commit.
 # The IPA is unsigned; SideStore/AltStore re-sign it on install.
 
-# Drafts for 1036.12 only build on a request file change or explicit dispatch.
+# Drafts for 1036.13 only build on a request file change or explicit dispatch.
 on:
   workflow_dispatch:
   push:
@@ -57,7 +57,7 @@ jobs:
           )
           test -n "$version" && test -n "$build" || { echo "::error::no iOS preset version in export_presets.cfg"; exit 1; }
           if [ "$GITHUB_REF" = "refs/heads/codex/drenovar-continuation-2026-11-15" ]; then
-            test "$build" = "1036.12"
+            test "$build" = "1036.13"
             test "$bundle" = "com.drenovar.game.v6test.rc1036"
             test "$version" = "0.6.0"
           fi
@@ -76,7 +76,7 @@ jobs:
           set -euo pipefail
           echo "9dd439597c73e79f6f27b0250d9446d1c5c5e3724170621f19271ba724b11c90  godot/project/tests/river_1035/server_river.json" | sha256sum -c -
           echo "b57415a0b09bb0e050a822f166277899cc0e700df3824bbc7a332501630adc86  godot/tools/map-1035-compat.json" | sha256sum -c -
-          grep -Fx 'config/ios_revision="1036.12"' godot/project/project.godot
+          grep -Fx 'config/ios_revision="1036.13"' godot/project/project.godot
           grep -Fx 'config/build_number="1036"' godot/project/project.godot
           grep -Fx 'config/version="0.6.0"' godot/project/project.godot
           test -s godot/tools/qa_profile_host.gd
@@ -84,9 +84,9 @@ jobs:
           test -s godot/tools/qa_wire_body.gd
           test -s godot/tools/qa_wire_body.py
           test -s godot/project/qa_civilian_portraits.gd
-          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="ios-sidestore-v0.6.0-b1036-12") | .id')
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="ios-sidestore-v0.6.0-b1036-13") | .id')
           if [ -n "$existing" ]; then
-            echo "::error::ios-sidestore-v0.6.0-b1036-12 already exists. No replacement allowed."
+            echo "::error::ios-sidestore-v0.6.0-b1036-13 already exists. No replacement allowed."
             exit 1
           fi
       - name: Verify the engine capsule (pinned hashes)
@@ -106,7 +106,7 @@ jobs:
           python3 godot/tools/ios-template.py "$templates/ios.zip"
           echo "${GODOT_VERSION}.stable" > "$templates/version.txt"
       - name: Reuse verified building assets shared by both maps
-        if: github.ref == 'refs/heads/codex/drenovar-continuation-2026-11-15' && steps.meta.outputs.build == '1036.12'
+        if: github.ref == 'refs/heads/codex/drenovar-continuation-2026-11-15' && steps.meta.outputs.build == '1036.13'
         id: art
         env:
           GH_TOKEN: ${{ github.token }}
@@ -190,19 +190,19 @@ jobs:
             ${{ runner.temp }}/DRENOVAR-game-${{ steps.meta.outputs.build }}.pck
             ${{ runner.temp }}/DRENOVAR-game-evidence-${{ steps.meta.outputs.build }}.zip
           retention-days: 3
-      - name: Attach the isolated 1036.12 build to a new owner draft
-        if: github.ref == 'refs/heads/codex/drenovar-continuation-2026-11-15' && steps.meta.outputs.bundle == 'com.drenovar.game.v6test.rc1036' && steps.meta.outputs.build == '1036.12'
+      - name: Attach the isolated 1036.13 build to a new owner draft
+        if: github.ref == 'refs/heads/codex/drenovar-continuation-2026-11-15' && steps.meta.outputs.bundle == 'com.drenovar.game.v6test.rc1036' && steps.meta.outputs.build == '1036.13'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=ios-sidestore-v0.6.0-b1036-12
-          ipa=DRENOVAR-game-1036.12.ipa
+          tag=ios-sidestore-v0.6.0-b1036-13
+          ipa=DRENOVAR-game-1036.13.ipa
           (cd "$RUNNER_TEMP" && sha256sum "$ipa" > "$ipa.sha256")
           # No clobber, publishing or reuse of the previous candidate's assets.
           gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
-            --title "DRENOVAR 1036.12 · iPhone для SideStore · Освещение и яркость карты" \
-            --notes-file godot/runtime-audit-1036.12/RELEASE-RU.md \
+            --title "DRENOVAR 1036.13 · iPhone для SideStore · Разведанные тропы" \
+            --notes-file godot/runtime-audit-1036.13/RELEASE-RU.md \
             "$RUNNER_TEMP/$ipa" "$RUNNER_TEMP/$ipa.sha256" > "$RUNNER_TEMP/created-draft.txt"
       - name: Download the private candidate, compare checksums and re-open the exact archive
         if: github.ref == 'refs/heads/codex/drenovar-continuation-2026-11-15'
@@ -210,8 +210,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=ios-sidestore-v0.6.0-b1036-12
-          ipa=DRENOVAR-game-1036.12.ipa
+          tag=ios-sidestore-v0.6.0-b1036-13
+          ipa=DRENOVAR-game-1036.13.ipa
           tmp=$(mktemp -d)
           gh release download "$tag" --dir "$tmp" --pattern "$ipa*"
           cmp "$RUNNER_TEMP/$ipa.sha256" "$tmp/$ipa.sha256"

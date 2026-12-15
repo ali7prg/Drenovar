@@ -3,8 +3,8 @@
   "generation": "v3 skinned portrait and wrist geometry on painted v2 body",
   "rig": "human_shared",
   "tris": {
-    "LOD0": 14780,
-    "LOD1": 6958,
+    "LOD0": 16354,
+    "LOD1": 7866,
     "LOD2": 2132
   },
   "bones": {
@@ -162,12 +162,7 @@
       "rootTranslation": "in_place",
       "groundSpeed_mps": 1.0,
       "strideLength_m": 1.12,
-      "markers": {},
-      "footSlip_mm": {
-        "Left": 0.0,
-        "Right": 20.0
-      },
-      "ikOverreach_m": 0.0
+      "markers": {}
     },
     "lf_civilian_follow": {
       "seconds": 1.1,
@@ -175,27 +170,15 @@
       "rootTranslation": "in_place",
       "groundSpeed_mps": 1.2,
       "strideLength_m": 1.32,
-      "markers": {},
-      "footSlip_mm": {
-        "Left": 0.0,
-        "Right": 0.0
-      },
-      "ikOverreach_m": 0.0,
-      "loopSeamMaxQuatDiff": 0.0
+      "markers": {}
     },
     "lf_civilian_follow_tired": {
-      "seconds": 1.25,
+      "seconds": 1.2666666666666666,
       "loop": true,
       "rootTranslation": "in_place",
       "groundSpeed_mps": 0.95,
-      "strideLength_m": 1.1875,
-      "markers": {},
-      "footSlip_mm": {
-        "Left": 0.0,
-        "Right": 15.83
-      },
-      "ikOverreach_m": 0.0,
-      "loopSeamMaxQuatDiff": 0.0
+      "strideLength_m": 1.2033333333333334,
+      "markers": {}
     },
     "lf_civilian_wait": {
       "seconds": 4.4,

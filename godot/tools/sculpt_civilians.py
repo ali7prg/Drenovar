@@ -1,6 +1,6 @@
 """From godot/project run python ../tools/sculpt_civilians.py ORIGINAL_DIRECTORY.
 Use the six unmodified GLBs from desktop-v0.6.0-b1035-pc1 as input. Requires NumPy and SciPy.
-The original animation buffers, body UVs, drape morphs and distance meshes are preserved.
+The original body UVs, drape morphs and distance meshes are preserved.
 """
 
 import numpy as np
@@ -300,6 +300,189 @@ def sculpt():
         oval((0, y, -9), (r, 14, r * 0.96), color, 0.06)
 
 
+from scipy.spatial.transform import Rotation
+
+
+def turn(angles):
+    return Rotation.from_euler("xyz", angles, degrees=True).as_matrix()
+
+
+def align(source, target):
+    # Shortest arc with no axial twist, including the near-parallel case.
+    a = source / np.linalg.norm(source)
+    b = target / np.linalg.norm(target)
+    return Rotation.from_quat([*np.cross(a, b), 1 + a @ b]).as_matrix()
+
+
+def smooth(t):
+    u = min(1.0, max(0.0, t))
+    return u * u * (3 - 2 * u)
+
+
+def gait(anim, speed, loaded):
+    # In-place locomotion. Solve both feet in the same frame, in metres.
+    # Contact starts on the heel and ends on the ball of the foot.
+    channels = {
+        (d["nodes"][c["target"]["node"]]["name"], c["target"]["path"]): anim[
+            "samplers"
+        ][c["sampler"]]
+        for c in anim["channels"]
+        if "node" in c["target"]
+    }
+    root = channels["Hips", "translation"]
+    times = arr(root["input"])[:, 0].astype(float)
+    times = np.linspace(0, times[-1], 2 * (len(times) - 1) + 1)
+    sample_input = add(times, "SCALAR")
+    period = 1.12 if anim["name"] == "lf_civilian_exit" else times[-1]
+    stride = period * speed
+    stance = 0.60
+    values = {}
+
+    def write(n, k, val):
+        key = (n, k)
+        if key not in channels:
+            return
+        values.setdefault(key, []).append(val)
+
+    def orientation(n, parent, delta):
+        r = delta @ rest[n][:3, :3]
+        local = r if parent is None else (world[parent]).T @ r
+        world[n] = r
+        write(n, "rotation", Rotation.from_matrix(local).as_quat())
+
+    for time in times:
+        phase = (time / period) % 1
+        cycle = phase * 2 * pi
+        world = {}
+        rock = sin(cycle - 0.15)
+        hip = turn([0, -4.5 * cos(cycle), -1.65 * rock])
+        orientation("Hips", None, hip)
+        pelvis = origin("Hips") + np.array(
+            [0.021 * rock, -0.027 - 0.019 * cos(cycle * 2 - 0.65), 0.0]
+        )
+        if loaded:
+            pelvis[1] -= 0.012
+        legs = []
+        for side, sign in [("Left", 1), ("Right", -1)]:
+            thigh, knee, foot = [side + k for k in ("UpperLeg", "LowerLeg", "Foot")]
+            h = hip @ (origin(thigh) - origin("Hips"))
+            upper = origin(knee) - origin(thigh)
+            lower = origin(foot) - origin(knee)
+            a, bone = np.linalg.norm(upper), np.linalg.norm(lower)
+            t = (phase + (0 if sign == 1 else 0.5)) % 1
+            progress = (t - stance) / (1 - stance)
+            z = stride * (0.275 - t)
+            lift = 0.0
+            if t <= stance:
+                pitch = -11 * (1 - smooth(t / 0.105)) + 30 * smooth((t - 0.432) / 0.168)
+            else:
+                z += stride * smooth(progress)
+                pitch = (
+                    30
+                    + 7 * smooth(progress / 0.24)
+                    - 48 * smooth((progress - 0.24) / 0.7)
+                )
+                lift = (0.049 if loaded else 0.060) * sin(pi * progress) ** 2
+            # Rotate about the contact patch, keeping it planted while the pelvis advances.
+            rot = turn([pitch, 0, 0])
+            pivot = np.array([0, -origin(foot)[1], 0.158 if pitch >= 0 else -0.056])
+            ankle = (
+                np.array(
+                    [
+                        sign * (0.091 if idx in (2, 3) else 0.078),
+                        origin(foot)[1] + lift,
+                        z - 0.025,
+                    ]
+                )
+                + pivot
+                - rot @ pivot
+            )
+            reach = ankle - pelvis - h
+            vertical = np.sqrt(
+                max(0.01, (a + bone - 0.004) ** 2 - reach[0] ** 2 - reach[2] ** 2)
+            )
+            pelvis[1] = min(pelvis[1], ankle[1] - h[1] + vertical)
+            legs.append((side, sign, h, ankle, upper, lower, a, bone, rot, pitch))
+        write("Hips", "translation", pelvis)
+        angles = []
+        for side, sign, h, ankle, upper, lower, a, bone, rot, pitch in legs:
+            reach = ankle - pelvis - h
+            dist = np.linalg.norm(reach)
+            axis = reach / dist
+            pole = np.array([0.085 * sign, 0.0, 1.0])
+            pole -= axis * (axis @ pole)
+            straight = (a * a - bone * bone + dist * dist) / (2 * dist)
+            bend = np.sqrt(max(0.0, a * a - straight * straight))
+            upper_pose = axis * straight + pole * (bend / np.linalg.norm(pole))
+            lower_pose = reach - upper_pose
+            angles.append(np.degrees(np.arctan2(upper_pose[2], -upper_pose[1])))
+            orientation(side + "UpperLeg", "Hips", align(upper, upper_pose))
+            orientation(side + "LowerLeg", side + "UpperLeg", align(lower, lower_pose))
+            orientation(side + "Foot", side + "LowerLeg", rot)
+            orientation(
+                side + "Toes", side + "Foot", turn([max(0, pitch - 22) * 0.5, 0, 0])
+            )
+        # Counter-rotate the chest. The head stays almost level while the shoulders swing.
+        lean = 10 if loaded else 6
+        for joint, parent, f in [
+            ("Spine", "Hips", 0.34),
+            ("Chest", "Spine", 0.7),
+            ("UpperChest", "Chest", 1),
+            ("Neck", "UpperChest", 0.73),
+            ("Head", "Neck", 0.57),
+        ]:
+            orientation(
+                joint,
+                parent,
+                turn([lean * f, (8 * f - 4.5) * cos(cycle), (-1.65 + 2 * f) * rock]),
+            )
+        for side, sign in [("Left", 1), ("Right", -1)]:
+            orientation(
+                side + "Shoulder",
+                "UpperChest",
+                turn([lean, 3.5 * cos(cycle), 0.35 * rock]),
+            )
+            swing = -sign * cos(cycle - 0.2)
+            shoulder = (9 if loaded else 16) * swing - 6
+            elbow = 19 + 5 * swing + (7 if loaded else 0)
+
+            def direction(angle, spread):
+                return turn([-angle, 0, sign * spread]) @ np.array([0.0, -1.0, 0.0])
+
+            u = origin(side + "LowerArm") - origin(side + "UpperArm")
+            l = origin(side + "Hand") - origin(side + "LowerArm")
+            up = align(u, direction(shoulder, 14 if idx != 3 else 19))
+            fore = align(l, direction(shoulder + elbow, 5))
+            orientation(side + "UpperArm", side + "Shoulder", up)
+            orientation(side + "LowerArm", side + "UpperArm", fore)
+            orientation(
+                side + "Hand", side + "LowerArm", fore @ turn([4, -sign * 8, 0])
+            )
+        front = max(0, max(angles))
+        rear = min(0, min(angles))
+        for part, angle in [
+            ("Front1", front),
+            ("Front2", front * 0.87),
+            ("Back1", rear),
+            ("Back2", rear * 0.83),
+            ("Left", angles[0] * 0.76),
+            ("Right", angles[1] * 0.76),
+        ]:
+            orientation(
+                "Skirt" + part,
+                "Skirt" + part[:-1] + "1" if part.endswith("2") else "Hips",
+                hip @ turn([-angle, 0, 0]),
+            )
+    for key, samples in values.items():
+        sampler = channels[key]
+        sampler["input"] = sample_input
+        if key[1] == "rotation":
+            for i in range(1, len(samples)):
+                if samples[i] @ samples[i - 1] < 0:
+                    samples[i] *= -1
+        sampler["output"] = add(samples, "VEC4" if key[1] == "rotation" else "VEC3")
+
+
 for idx, role in enumerate(
     ["quarry_worker", "courier", "ferryman", "miller", "cooper", "herbalist"]
 ):
@@ -308,6 +491,26 @@ for idx, role in enumerate(
     assert not any(m["name"].endswith("_portrait") for m in d["materials"])
     s = d["skins"][0]
     names = [d["nodes"][i]["name"] for i in s["joints"]]
+    rest = {
+        n: np.linalg.inv(mat.reshape(4, 4).T.astype(float))
+        for n, mat in zip(names, arr(s["inverseBindMatrices"]))
+    }
+
+    def origin(n):
+        return rest[n][:3, 3]
+
+    for anim in d["animations"]:
+        if anim["name"] in [
+            "lf_civilian_follow",
+            "lf_civilian_follow_tired",
+            "lf_civilian_exit",
+        ]:
+            loaded = anim["name"].endswith("_tired")
+            gait(
+                anim,
+                0.95 if loaded else (1.0 if anim["name"].endswith("_exit") else 1.2),
+                loaded,
+            )
     head = names.index("Head")
     neck = names.index("Neck")
     y = float(np.linalg.inv(arr(s["inverseBindMatrices"])[head].reshape(4, 4))[3, 1])
@@ -316,62 +519,6 @@ for idx, role in enumerate(
         p = mesh["primitives"][0]
         a = p["attributes"]
         v = arr(a["POSITION"])
-        # The quarry tunic's original "skirt" extended up to the shoulders.
-        # Transfer those vertices to the same limb/spine controls as the skin
-        # directly underneath. Preserve skirt motion below the belt.
-        if idx == 0:
-            from scipy.spatial import cKDTree
-
-            joint = arr(a["JOINTS_0"])
-            weight = arr(a["WEIGHTS_0"])
-            skirt = np.isin(
-                joint, [i for i, n in enumerate(names) if n.startswith("Skirt")]
-            )
-            cloth = (weight * skirt).sum(1) > 0.1
-            body = np.isin(
-                joint,
-                [
-                    i
-                    for i, n in enumerate(names)
-                    if n
-                    in (
-                        "Hips",
-                        "Spine",
-                        "Chest",
-                        "UpperChest",
-                        "LeftUpperArm",
-                        "RightUpperArm",
-                        "LeftLowerArm",
-                        "RightLowerArm",
-                        "LeftHand",
-                        "RightHand",
-                    )
-                ],
-            )
-            good = (weight * body).sum(1) > 0.8
-            allowed = np.flatnonzero(good & ~cloth & (v[:, 1] > 0.80))
-            match = cKDTree(v[allowed])
-            affected = np.flatnonzero(
-                cloth & ((v[:, 1] > 0.96) | (abs(v[:, 0]) > 0.245))
-            )
-            distance, ids = match.query(v[affected], k=6)
-            for i, near, dist in zip(affected, allowed[ids], distance):
-                amount = (
-                    min(1.0, max(0.0, (v[i, 1] - 0.96) / 0.075))
-                    if abs(v[i, 0]) < 0.245
-                    else 1.0
-                )
-                blend = np.bincount(
-                    joint[near].flatten(),
-                    (weight[near] / (0.001 + dist[:, None]) ** 2).flatten(),
-                    minlength=len(names),
-                )
-                blend *= amount / blend.sum()
-                np.add.at(blend, joint[i], weight[i] * (1 - amount))
-                joint[i] = np.argsort(-blend)[:4]
-                weight[i] = blend[joint[i]] / blend[joint[i]].sum()
-            a["JOINTS_0"] = add(joint, "VEC4", 5123)
-            a["WEIGHTS_0"] = add(weight, "VEC4")
         tri = arr(p["indices"]).reshape(-1, 3)
         # Reweight complete garment panels (including seam duplicates), not
         # individual triangles. Fade from the belt to the authored swing at the hem.
@@ -391,6 +538,22 @@ for idx, role in enumerate(
         controls = [i for i, n in enumerate(names) if n.startswith("Skirt")]
         garment = (weight * np.isin(joint, controls)).sum(1)
         for panel in np.unique(labels[garment > 0.25]):
+            if idx == 0:
+                # This vest was bound as a skirt all the way to the clavicles.
+                upper = (labels == panel) & (v[:, 1] >= 0.99)
+                spine = [
+                    names.index(n) for n in ("Hips", "Spine", "Chest", "UpperChest")
+                ]
+                span = np.array([0.99, 1.09, 1.23, 1.34])
+                blend = np.interp(v[upper, 1], span, np.arange(4))
+                joint[upper] = spine
+                weight[upper] = np.maximum(
+                    0.0, 1.0 - np.abs(blend[:, None] - np.arange(4))
+                )
+                panel_x = v[labels == panel, 0]
+                v[labels == panel, 0] = np.sign(panel_x) * np.minimum(
+                    abs(panel_x), 0.187 + 0.15 * np.maximum(0.0, abs(panel_x) - 0.187)
+                )
             mask = (labels == panel) & (v[:, 1] < 0.99)
             if not mask.any():
                 continue
@@ -419,8 +582,73 @@ for idx, role in enumerate(
                     amount * side,
                 ]
             )
+        # Keep the quarry belt fitted to the vest through hip rotation.
+        if idx == 0:
+            hips = (weight * (joint == names.index("Hips"))).sum(1)
+            belt = (hips > 0.98) & (v[:, 1] > 0.90) & (v[:, 1] < 0.99)
+            v[belt, 0] = np.clip(v[belt, 0], -0.195, 0.195)
+        # Remove the old disconnected palms and digits by connected component.
+        digits = [
+            i
+            for i, n in enumerate(names)
+            if any(
+                tag in n
+                for tag in ("Hand", "Thumb", "Index", "Middle", "Ring", "Pinky")
+            )
+        ]
+        hand_weights = (weight * np.isin(joint, digits)).sum(1)
+        hand_labels = [
+            k
+            for k in np.unique(labels[hand_weights > 0.5])
+            if hand_weights[labels == k].mean() > 0.45
+        ]
+        tri = tri[~np.isin(labels[tri[:, 0]], hand_labels)]
+        # Close the sleeve around the anatomical forearm, moving the cuff with
+        # the actual wrist joint. The torso retains its own weights.
+        for side in ["Left", "Right"]:
+            arm = names.index(side + "LowerArm")
+            wrist = origin(side + "Hand")
+            elbow = origin(side + "LowerArm")
+            along = np.clip((v[:, 1] - wrist[1]) / (elbow[1] - wrist[1]), 0.0, 1.0)
+            center = wrist + (elbow - wrist) * along[:, None]
+            amount = (weight * (joint == arm)).sum(1)
+            near = (amount > 0.38) & (along < 0.96)
+            # Centre each sleeve section on its own radius, then taper from
+            # the elbow to the carpal joint. Sharing weights at the cut avoids
+            # a step in the silhouette when the forearm turns.
+            for bin_index in range(8):
+                section = near & (np.floor(along * 8) == bin_index)
+                if not section.any():
+                    continue
+                sample = near & (np.abs(along - (bin_index + 0.5) / 8) < 0.15)
+                for axis in (0, 2):
+                    values = v[sample, axis] - center[sample, axis]
+                    mid = (np.percentile(values, 3) + np.percentile(values, 97)) * 0.5
+                    v[section, axis] -= mid * np.clip((1 - along[section]) * 2, 0, 1)
+            # Tuck the last ring completely into the cuff.
+            v[near, 1] = np.maximum(v[near, 1], wrist[1] + 0.012)
+            joint[near] = [arm, names.index(side + "UpperArm"), 0, 0]
+            f = np.clip((along[near] - 0.71) * 1.65, 0, 0.45)
+            weight[near] = np.column_stack([1 - f, f, 0 * f, 0 * f])
+            offset = v[:, [0, 2]] - center[:, [0, 2]]
+            radius = np.linalg.norm(offset, axis=1)
+            cap = 0.017 + 0.036 * along
+            offset *= np.minimum(1.0, cap / np.maximum(radius, 0.0001))[:, None]
+            v[near, 0] = center[near, 0] + offset[near, 0]
+            v[near, 2] = center[near, 2] + offset[near, 1]
         a["JOINTS_0"] = add(joint, "VEC4", 5123)
         a["WEIGHTS_0"] = add(weight, "VEC4")
+        # Shape the torso around its spine, and narrow the old oversized boots
+        # about each ankle, keeping the positions of both soles unchanged.
+        arm_ids = [i for i, n in enumerate(names) if n.endswith("Arm")]
+        arm_weight = (weight * np.isin(joint, arm_ids)).sum(1)
+        bulk = [0.90, 0.97, 0.92, 0.89, 0.94, 0.98][idx]
+        body = (1 - arm_weight) * np.clip((v[:, 1] - 0.48) / 0.36, 0, 1)
+        v[:, 0] *= 1 - (1 - bulk) * body
+        v[:, 2] *= 1 - 0.065 * body
+        foot = np.clip((0.34 - v[:, 1]) / 0.18, 0, 1)
+        v[:, 0] -= 0.12 * foot * (v[:, 0] - np.sign(v[:, 0]) * origin("LeftFoot")[0])
+        v[:, 2] -= 0.07 * foot * (v[:, 2] - 0.035)
         centres = v[tri].mean(axis=1)
         tri = tri[
             centres[:, 1] < y - 0.056 + np.clip(abs(centres[:, 0]) - 0.075, 0, 0.04)
@@ -452,27 +680,157 @@ for idx, role in enumerate(
         zero = np.zeros(len(V))
         joints = [[head, neck, 0, 0]] * len(V)
         weights = np.stack([wt, 1 - wt, zero, zero], axis=1).tolist()
-        # Bridge the open sleeve ends to the hands, following wrist flexion.
-        for side in ["Left", "Right"]:
-            hand = names.index(side + "Hand")
+        # Continuous carpal bridge and tapered metacarpals, then five separate
+        # digits per hand. Each phalanx blends over the knuckle, never to the
+        # neighbouring finger. Rest palm faces the thigh, thumb toward +Z.
+        for side, sign in [("Left", 1), ("Right", -1)]:
+            palm = names.index(side + "Hand")
             arm = names.index(side + "LowerArm")
-            pivot = np.linalg.inv(arr(s["inverseBindMatrices"])[hand].reshape(4, 4))[
-                3, :3
-            ]
-            start = len(V)
-            for h, width, r, col in [
-                (13, 33, 46, "553426"),
-                (-11, 10, 48, "975a32"),
-                (34, 9, 49, "a96c38"),
-                (27, 5, 50, "e1b764"),
+            wrist = origin(side + "Hand")
+            skin = rgb(
+                ["b7805e", "c79475", "ac7954", "b88365", "b57e5c", "ad795c"][idx]
+            )
+            size = [0.99, 0.92, 1.05, 1.04, 0.99, 0.91][idx]
+            axis = origin(side + "LowerArm") - wrist
+
+            def rings(rows, bones, base, segments=12):
+                start = len(V)
+                n = segments if level == 0 else max(6, segments // 2)
+                # y, lateral, forward, two radii, value, weight on second bone
+                for row, (h, x, z, rx, rz, value, factor) in enumerate(rows):
+                    for i in range(n):
+                        angle = 2 * pi * i / n
+                        off = np.array(
+                            [sign * (x + rx * sin(angle)), h, z + rz * cos(angle)]
+                        )
+                        delta = off * (0.001 * size)
+                        if h > 0:
+                            delta += axis * (delta[1] / axis[1]) - np.array(
+                                [0, delta[1], 0]
+                            )
+                        V.append(wrist + delta)
+                        C.append(
+                            base
+                            * value
+                            * (0.91 + 0.10 * sin(angle) + 0.04 * cos(angle))
+                        )
+                        joints.append([bones[0], bones[1], 0, 0])
+                        weights.append([1 - factor, factor, 0, 0])
+                        if row:
+                            a = start + (row - 1) * n + i
+                            c = start + (row - 1) * n + (i + 1) % n
+                            faces = [a, c, a + n, c, c + n, a + n]
+                            F.extend(faces if sign > 0 else faces[::-1])
+
+            rings(
+                [
+                    (-101, 0, 4, 2, 15, 0.77, 0),
+                    (-93, 0, 3, 12, 33, 0.90, 0),
+                    (-86, 1, 3, 16, 39, 1.08, 0),
+                    (-71, 1, 3, 18, 41, 1, 0),
+                    (-50, -1, 4, 21, 39, 1.05, 0.04),
+                    (-28, -1, 2, 20, 32, 0.94, 0.13),
+                    (-16, 0, 0, 19, 28, 0.92, 0.26),
+                    (0, 0, 0, 20, 29, 0.96, 0.5),
+                    (24, -1, 0, 23, 31, 1, 0.82),
+                    (49, 0, 0, 20, 23, 0.94, 1),
+                    (78, 0, 0, 16, 18, 0.82, 1),
+                    (94, 0, 0, 5, 5, 0.74, 1),
+                ],
+                (palm, arm),
+                skin,
+                16,
+            )
+            rings(
+                [
+                    (-10, 0, 0, 22, 31, 0.64, 0.28),
+                    (-6, 0, 0, 24, 33, 0.86, 0.34),
+                    (0, 0, 0, 25, 34, 1, 0.5),
+                    (22, -2, -1, 27, 36, 0.79, 0.85),
+                    (26, -2, -1, 28, 36, 1, 0.88),
+                    (32, 0, 0, 30, 38, 0.7, 0.94),
+                    (43, 0, 0, 32, 39, 0.89, 1),
+                    (46, 0, 0, 31, 38, 0.66, 1),
+                ],
+                (palm, arm),
+                rgb("76462d"),
+            )
+            for finger, z, length, radius, tilt in [
+                ("Index", 32, 72, 9.3, 2),
+                ("Middle", 12, 80, 9.7, 1),
+                ("Ring", -8, 73, 9.1, -1),
+                ("Pinky", -26, 57, 7.7, -3),
             ]:
-                oval((0, h, 0), (r * 0.84, width, r), rgb(col), n=12, m=4)
-            oval((0, -39, 0), (29, 55, 41), rgb("ba805e"))
-            for i in range(start, len(V)):
-                V[i] = np.array(V[i]) * 0.001 + pivot
-                joints.append([hand, arm, 0, 0])
-                blend = np.clip((V[i][1] - pivot[1] + 0.035) / 0.07, 0, 1)
-                weights.append([1 - blend, blend, 0, 0])
+                first = names.index(side + finger + "1")
+                second = (
+                    names.index(side + finger + "2")
+                    if finger in ("Index", "Middle")
+                    else first
+                )
+                start = len(V)
+                base = -84 if finger != "Pinky" else -79
+                rows = []
+                for t, r, shade in [
+                    (1, 0.15, 0.84),
+                    (0.966, 0.68, 0.95),
+                    (0.90, 0.79, 1.08),
+                    (0.78, 0.76, 1),
+                    (0.72, 0.85, 0.92),
+                    (0.64, 0.80, 1),
+                    (0.49, 0.95, 0.94),
+                    (0.44, 1, 1.09),
+                    (0.32, 0.92, 1),
+                    (0.13, 1, 1),
+                    (0.02, 1.1, 1.04),
+                    (-0.1, 0.8, 0.89),
+                ]:
+                    rows.append(
+                        (
+                            base - t * length,
+                            1 - 5 * t * t,
+                            z + t * tilt,
+                            radius * r,
+                            radius * r * 0.95,
+                            shade,
+                            smooth((t - 0.28) / 0.33),
+                        )
+                    )
+                rings(rows, (first, second), skin, 10)
+                for i in range(start, len(V)):
+                    at = (base - (V[i][1] - wrist[1]) * 1000 / size) / length
+                    if at < 0.2:
+                        amount = smooth((at + 0.09) / 0.29)
+                        joints[i] = [palm, first, 0, 0]
+                        weights[i] = [1 - amount, amount, 0, 0]
+                if level == 0:
+                    start = len(V)
+                    oval(
+                        (sign * 5.2, base - 0.851 * length, z + tilt * 0.84),
+                        (1.8, 7.4, 5.55),
+                        skin * 1.07,
+                        n=8,
+                        m=4,
+                    )
+                    for i in range(start, len(V)):
+                        V[i] = wrist + V[i] * 0.001 * size
+                        joints.append([second, 0, 0, 0])
+                        weights.append([1, 0, 0, 0])
+            thumb = names.index(side + "Thumb1")
+            tip = names.index(side + "Thumb2")
+            rings(
+                [
+                    (-92, -26, 60, 2, 2, 0.9, 1),
+                    (-88, -25, 60, 8, 8, 1.04, 1),
+                    (-79, -23, 61, 10, 11, 1, 1),
+                    (-65, -20, 58, 10, 11, 0.94, 0.68),
+                    (-53, -17, 53, 12, 12, 1.06, 0.4),
+                    (-38, -13, 43, 14, 15, 1, 0.13),
+                    (-22, -9, 32, 14, 16, 0.94, 0),
+                    (-12, -5, 20, 11, 10, 0.88, 0),
+                ],
+                (thumb, tip),
+                skin,
+            )
         pts = np.vstack([pts, V[len(pts) :]])
         f = np.array(F).reshape(-1, 3)
         q = pts[f]
@@ -515,6 +873,13 @@ for idx, role in enumerate(
     meta = Path("assets/forest_rescue/humans/" + name + ".meta.json")
     info = json.loads(meta.read_text())
     info["generation"] = "v3 skinned portrait and wrist geometry on painted v2 body"
+    for key in ("lf_civilian_follow", "lf_civilian_follow_tired", "lf_civilian_exit"):
+        clip = info["clips"][key]
+        for old in ("footSlip_mm", "loopSeamMaxQuatDiff", "ikOverreach_m"):
+            clip.pop(old, None)
+        if key == "lf_civilian_follow_tired":
+            clip["seconds"] = 38 / 30
+            clip["strideLength_m"] = 0.95 * 38 / 30
     info["originalBodyBudget"] = info.pop("budget", info.get("originalBodyBudget"))
     for level, mesh in enumerate(d["meshes"][:2]):
         info["tris"]["LOD" + str(level)] = sum(

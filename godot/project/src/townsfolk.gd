@@ -44,8 +44,8 @@ enum { C_IDLE, C_WALK, C_LOADED, C_LOOK, C_THANK, C_REACT }
 ## Length of the one-shot clips (s, playback 1).
 const GESTURE_SECONDS: Array[float] = [0.0, 0.0, 0.0, 1.6, 2.3, 1.4]
 ## Ground speed of the walk clips at scale 1 and playback 1 (m/s): the speed of the planted
-## foot measured over the flat stance (lf_civilian_follow 1.193, _tired 0.944; qa_townsfolk).
-const STRIDE_SPEED: Array[float] = [0.0, 1.193, 0.944, 0.0, 0.0, 0.0]
+## foot measured over the flat stance (lf_civilian_follow 1.200, _tired 0.950; qa_townsfolk).
+const STRIDE_SPEED: Array[float] = [0.0, 1.200, 0.950, 0.0, 0.0, 0.0]
 const BLEND := 0.25
 const TURN_RATE := 5.0
 const RAMP := 0.45

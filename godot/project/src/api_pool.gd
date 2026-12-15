@@ -317,6 +317,8 @@ class Attempt extends RefCounted:
 	var code := 0
 	var headers := PackedStringArray()
 	var body := PackedByteArray()
+	var expected_bytes := -1
+	var chunked := false
 	var answered := false   # the status line and headers of an answer arrived
 
 	func _init(owner: ApiPool, connection: HTTPClient, reused: bool) -> void:
@@ -378,6 +380,8 @@ class Attempt extends RefCounted:
 					answered = true
 					pool.note_link()
 					code = client.get_response_code()
+					expected_bytes = client.get_response_body_length()
+					chunked = client.is_response_chunked()
 					headers = client.get_response_headers()
 					# A 304 or 204 never has a body, whatever its headers say (RFC 9112 §6.3). HTTPClient reads
 					# one when a Content-Length above 0 or Transfer-Encoding: chunked comes with it (an
@@ -395,6 +399,9 @@ class Attempt extends RefCounted:
 			BODY:
 				while client.get_status() == HTTPClient.STATUS_BODY:
 					client.poll()
+					# A peer can hang up inside poll(), after the loop condition.
+					if client.get_status() != HTTPClient.STATUS_BODY:
+						break
 					var chunk := client.read_response_body_chunk()
 					if chunk.is_empty():
 						return   # more next turn
@@ -402,6 +409,12 @@ class Attempt extends RefCounted:
 					if body.size() > int(job.limit):
 						finish(HTTPRequest.RESULT_BODY_SIZE_LIMIT_EXCEEDED, false, false)
 						return
+				# Validate the HTTP wire bytes before gzip decoding. A partial 200 is
+				# a transport failure, even if its prefix looks like complete JSON.
+				# Never retry a partially answered POST as a fresh connection.
+				if (expected_bytes >= 0 and body.size() != expected_bytes) or (chunked and client.get_status() != HTTPClient.STATUS_CONNECTED):
+					finish(HTTPRequest.RESULT_CONNECTION_ERROR, false, false)
+					return
 				var keep := not closes_after()
 				var status := client.get_status()
 				if status != HTTPClient.STATUS_CONNECTED:

@@ -141,6 +141,7 @@ jobs:
           XDG_DATA_HOME="$(mktemp -d /tmp/isolated.XXXXXXXX)" timeout 90 "$GODOT_BIN" --headless --main-pack "$RUNNER_TEMP/export/DRENOVAR.pck" -s "$GITHUB_WORKSPACE/godot/tools/qa_profile_isolation.gd" 2>&1 | tee "$RUNNER_TEMP/profiles.log"
           if grep -q 'SCRIPT ERROR\|ERROR:' "$RUNNER_TEMP/profiles.log"; then exit 1; fi
           grep -F '"failed":[]' "$RUNNER_TEMP/profiles.log"
+          python3 godot/tools/qa_wire_body.py "$GODOT_BIN" "$RUNNER_TEMP/export/DRENOVAR.pck"
       - name: Repack onto the engine capsule
         run: |
           python3 godot/tools/repack_engine_capsule.py "$CAPSULE" "$RUNNER_TEMP/export/DRENOVAR.pck" \

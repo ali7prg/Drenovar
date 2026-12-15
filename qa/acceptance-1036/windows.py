@@ -54,8 +54,44 @@ env = {**os.environ, 'APPDATA':str(profiles), 'DRENOVAR_PC_WINDOW':'keep','DRENO
 # Override only the display settings in this disposable test directory.
 # The SHA-verified EXE and PCK are untouched. Assert screenshot dimensions.
 width,height=map(int,size.split('x'))
+# A hosted virtual desktop can be 1024x768. Windows clamps framed windows
+# there, even with --resolution. Select a supported larger virtual desktop
+# for this disposable CI session only. No registry writes or game changes.
+import ctypes as win
+from ctypes import wintypes
+user=win.windll.user32
+user.SetProcessDPIAware()
+class Mode(win.Structure):
+    _fields_ = [('device',wintypes.WCHAR*32), ('spec',wintypes.WORD),
+                ('driver',wintypes.WORD), ('size',wintypes.WORD), ('extra',wintypes.WORD),
+                ('fields',wintypes.DWORD), ('union',win.c_byte*16), ('other',win.c_short*5),
+                ('form',wintypes.WCHAR*32), ('dpi',wintypes.WORD),
+                ('bpp',wintypes.DWORD), ('width',wintypes.DWORD), ('height',wintypes.DWORD),
+                ('flags',wintypes.DWORD), ('frequency',wintypes.DWORD), ('suffix',wintypes.DWORD*8)]
+assert win.sizeof(Mode)==220
+def desktop():
+    return (user.GetSystemMetrics(0),user.GetSystemMetrics(1))
+def select_display():
+    modes=[]
+    for idx in range(512):
+        m=Mode()
+        m.size=win.sizeof(Mode)
+        if not user.EnumDisplaySettingsW(None,idx,win.byref(m)):
+            break
+        if m.bpp==32:
+            modes.append(m)
+    print('VIRTUAL_MODES',desktop(), sorted(set((m.width,m.height) for m in modes))[:45],flush=True)
+    for m in sorted(modes,key=lambda m:(m.width*m.height,m.frequency)):
+        if m.width<width or m.height<height:
+            continue
+        test=user.ChangeDisplaySettingsW(win.byref(m),2) # CDS_TEST
+        if test==0 and user.ChangeDisplaySettingsW(win.byref(m),0)==0:
+            time.sleep(1)
+            break
+    print('VIRTUAL_CURRENT',desktop(),flush=True)
+select_display()
 (exe.parent/'override.cfg').write_text(
-    '[display]\nwindow/size/mode=0\nwindow/size/mode.drenovar_pc=0\n'
+    '[display]\nwindow/size/mode=0\nwindow/size/mode.drenovar_pc=0\nwindow/size/borderless=true\n'
     f'window/size/window_width_override.drenovar_pc={width}\n'
     f'window/size/window_height_override.drenovar_pc={height}\n','utf-8')
 log = root/'engine.log'

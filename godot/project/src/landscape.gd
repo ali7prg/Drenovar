@@ -265,9 +265,11 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	env.background_color = Color("#8b9874") if is_city else Color("#8baba7")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#ccdff2") if is_city else Color("#d4e1eb")
-	env.ambient_light_energy = 0.54 if is_city else 0.59
+	# Preserve shadow detail under roofs and crowns while reducing direct sun
+	# on pale stone, treetops and paths. HUD and portraits use their own light.
+	env.ambient_light_energy = 0.57 if is_city else 0.60
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.0 if is_city else 0.77
+	env.tonemap_exposure = 0.77 if is_city else 0.72
 	env.fog_enabled = true
 	env.fog_light_color = env.background_color
 	env.fog_mode = Environment.FOG_MODE_DEPTH
@@ -286,7 +288,7 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	sun.rotation_degrees = Vector3(-48, -32, 0)
 	shadow_direction = -sun.basis.z
 	sun.light_color = Color("#ffe4b8") if is_city else Color("#ffefd0")
-	sun.light_energy = 2.04 if is_city else 1.72
+	sun.light_energy = 1.66 if is_city else 1.57
 	sun.shadow_blur = 1.18
 	sun.shadow_normal_bias = 0.85
 	sun.shadow_enabled = true

@@ -1,2 +1,2 @@
-1036.9 (0.6.0) · Private SideStore update for the 1036.8 settlement loading stall.
+1036.10 (0.6.0) · Private SideStore update for saved games, smooth movement and world tree rendering.
 Keep com.drenovar.game.v6test.rc1036 and retain the existing profiles.

@@ -42,7 +42,7 @@ func run() -> void:
 		failures.append("mobile export must have profiles without desktop controls")
 	if str(ProjectSettings.get_setting("application/config/build_number")) != "1036":
 		failures.append("wrong desktop build")
-	if mobile_accounts and game.display_build() != "1036.9":
+	if mobile_accounts and game.display_build() != "1036.10":
 		failures.append("wrong iPhone package revision")
 	if profile.legacy:
 		failures.append("production must start directly on map 1036")
@@ -115,6 +115,10 @@ func run() -> void:
 	await game.show_scene("world")
 	if not game.stage.has_node("WorldEdgeClouds"): failures.append("world edge not instantiated")
 	if game.map_name != "world" or not is_instance_valid(game.stage.combat_view): failures.append("world combat presentation missing")
+	game.stage.target = Vector3(-9.7, 6.2, 82.7)
+	game.stage.zoom = 22.5
+	game.stage.update_camera(0, true)
+	var patch_trees := 0
 	var species := {}
 	for batch in game.stage.render_batches:
 		var layer: Dictionary = batch.layer
@@ -124,11 +128,26 @@ func run() -> void:
 			failures.append("legacy world tree")
 			continue
 		if not layer.get("far", false):
+			if layer.get("resource", false):
+				patch_trees += int(batch.total)
+			if batch.get("near_trees", []).size() != 2:
+				failures.append("missing high detail tree batches")
+			elif batch.node.visible:
+				var expected := [0, 0, 0]
+				for cell in batch.mask.size():
+					var tier := int(batch.mask[cell]) - 1
+					if tier >= 0:
+						expected[tier] += int(batch.clusters[cell].size() / 12)
+				if expected != [batch.visible, batch.near_trees[0].visible, batch.near_trees[1].visible]:
+					failures.append("tree instances lost or duplicated between detail levels")
 			var kind := int(layer.owner_tree)
 			species[kind] = true
 			var trees = game.stage.OwnerTrees
 			if layer.get("tree_meshes", []) != trees.lods(kind) or batch.node.material_override != trees.lit_material(kind):
 				failures.append("mismatched tree mesh or palette")
+	if patch_trees == 0:
+		failures.append("missing timber site trees")
+	print("World timber site trees=", patch_trees)
 	if species.size() != 3:
 		failures.append("expected all three settlement tree species on world map")
 	await game.show_scene("city")

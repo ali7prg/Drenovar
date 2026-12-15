@@ -267,6 +267,7 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	env.ambient_light_color = Color("#ccdff2") if is_city else Color("#d4e1eb")
 	env.ambient_light_energy = 0.54 if is_city else 0.59
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.0 if is_city else 0.77
 	env.fog_enabled = true
 	env.fog_light_color = env.background_color
 	env.fog_mode = Environment.FOG_MODE_DEPTH
@@ -285,7 +286,7 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	sun.rotation_degrees = Vector3(-48, -32, 0)
 	shadow_direction = -sun.basis.z
 	sun.light_color = Color("#ffe4b8") if is_city else Color("#ffefd0")
-	sun.light_energy = 2.04
+	sun.light_energy = 2.04 if is_city else 1.72
 	sun.shadow_blur = 1.18
 	sun.shadow_normal_bias = 0.85
 	sun.shadow_enabled = true
@@ -1149,7 +1150,9 @@ func batch_mesh(parent: Node3D, mesh: Mesh, offset: Transform3D, cells: Dictiona
 		all_bounds = bounds if clusters.is_empty() else all_bounds.merge(bounds)
 		# Include offscreen casters only for batches that actually cast shadows.
 		if casts_shadow:
-			var reach := maxf(0.0, bounds.end.y + 6.0) / maxf(0.05, -shadow_direction.y)
+			# A crown's shadow depends on its height above local terrain, not sea level.
+			var rise := bounds.size.y + 2.5 if layer.has("tree_meshes") else bounds.end.y + 6.0
+			var reach := maxf(0.0, rise) / maxf(0.05, -shadow_direction.y)
 			bounds = bounds.merge(AABB(bounds.position + shadow_direction * reach, bounds.size))
 		bounds = bounds.grow(4.0 if casts_shadow else 3.0)
 		clusters.append(buffer)
@@ -1164,9 +1167,24 @@ func batch_mesh(parent: Node3D, mesh: Mesh, offset: Transform3D, cells: Dictiona
 	if not casts_shadow:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(node)
-	render_batches.append({"node":node, "clusters":clusters, "mask":PackedByteArray(),
+	var batch := {"node":node, "clusters":clusters, "mask":PackedByteArray(),
 		"origins":origins_by_cell, "low":low_by_cell, "high":high_by_cell,
-		"total":count, "visible":0, "capacity":0, "layer":layer, "offset":offset})
+		"total":count, "visible":0, "capacity":0, "layer":layer, "offset":offset}
+	render_batches.append(batch)
+	if layer.has("tree_meshes"):
+		# Additional near batches share the placement buffers and culling result.
+		# No instance is uploaded to two levels. Children hide with the base tier.
+		batch.near_trees = []
+		for tier in 2:
+			var near := MultiMeshInstance3D.new()
+			near.multimesh = MultiMesh.new()
+			near.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+			near.multimesh.mesh = layer.tree_meshes[tier]
+			near.multimesh.custom_aabb = all_bounds
+			near.material_override = appearance
+			near.cast_shadow = node.cast_shadow
+			node.add_child(near)
+			batch.near_trees.append({"node":near, "capacity":0, "total":count, "visible":0})
 
 ## keep_shown (PC, a later update with the world layer): the canopy keeps drawing the current
 ## trees while the new instance buffers fill over the next frames (forest_world.build_city_forest),
@@ -1412,13 +1430,25 @@ func build_world_scenery() -> void:
 	var counted := 0
 	var owner_trees: Array = []  # build 1035: the world map's trees are the owner's three models
 	var owner_on := OwnerTrees.available()
+	# Reuse the landscape stone maps in world space across boulders and outcrops.
+	var rock := StandardMaterial3D.new()
+	rock.albedo_texture = load(data.stoneTexture)
+	rock.albedo_color = Color(0.78, 0.77, 0.74)
+	rock.normal_enabled = true
+	rock.normal_texture = load(SURFACES + "stone-normal.png")
+	rock.normal_scale = 0.87
+	rock.roughness_texture = load(SURFACES + "stone-roughness.png")
+	rock.uv1_triplanar = true
+	rock.uv1_world_triplanar = true
+	rock.uv1_scale = Vector3.ONE * 0.47
+	rock.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	for item in data.environment:
 		counted += 1
 		if counted % 256 == 0:
 			slice_started = await setup_slice(slice_started)
 		if BeastGlades.world_covers(item, data.environmentModels.get(item.id, {}), MarchLanes.world_table()):
 			continue  # [beasts-visible-1035 hook] open ground round a world creature's site (the shared table's glades)
-		if owner_on and (OwnerTrees.WORLD_TREES.has(item.id) or data.environmentModels[item.id].tree):
+		if owner_on and (OwnerTrees.WORLD_TREES.has(item.id) or data.environmentModels[item.id].tree or item.id in OwnerTrees.TIMBER_STANDS):
 			owner_trees.append(item)
 			continue
 		if not batches.has(item.id):
@@ -1445,6 +1475,8 @@ func build_world_scenery() -> void:
 		var has_silhouette: bool = spec.canopy is Dictionary and float(spec.canopy.scale) < 0.65
 		# Forest trees carry their own material (foliage atlas); other scenery shares the atlas material.
 		var material: Material = null if str(spec.near).contains("/forest60/") else scenery_material
+		if id in ["broken_rock", "cluster_boulders", "large_boulder", "rock_massif", "rock_spire", "jagged_spires", "rock_ridge", "cliff_edge"]:
+			material = rock
 		for far in [false, true]:
 			batch_model(scenery, spec.far if far else spec.near, transforms, material,
 				{"far":far, "tree":spec.tree, "detail":spec.detail, "resource":spec.resource, "canopy":has_silhouette}, cells)
@@ -1478,6 +1510,8 @@ func update_visible_batches() -> void:
 	# them further out and at higher zooms (PcGraphics.detail_reach).
 	var reach := PcGraphics.detail_reach
 	var world_tree_lod := OwnerTrees.world_lod(camera_zoom, reach)
+	var crown_near := pow(9.0 * reach, 2.0) if world_tree_lod == 0 else 0.0
+	var crown_mid := pow(20.0 * reach, 2.0) if world_tree_lod <= 1 else 0.0
 	var city_near_squared := pow(27.0 * reach, 2.0) if camera_zoom <= 47.0 * (1.0 + (reach - 1.0) * 0.6) else 0.0
 	var city_mid_radius := clampf(camera_zoom * 0.52, 31.0, 46.0) * reach
 	var city_mid_squared := city_mid_radius * city_mid_radius
@@ -1507,8 +1541,7 @@ func update_visible_batches() -> void:
 				node.hide()
 				continue
 		if layer.has("tree_meshes"):
-			# Reuse the visible instance buffer and draw count at all four LODs.
-			var wanted_mesh: Mesh = layer.tree_meshes[world_tree_lod]
+			var wanted_mesh: Mesh = layer.tree_meshes[maxi(world_tree_lod, 2)]
 			if node.multimesh.mesh != wanted_mesh:
 				node.multimesh.mesh = wanted_mesh
 		var mask := PackedByteArray()
@@ -1523,7 +1556,9 @@ func update_visible_batches() -> void:
 		var world_radius_squared := (TOWN_DETAIL_RADIUS * TOWN_DETAIL_RADIUS if town else 2500.0) * reach * reach
 		var far: bool = layer.get("far", false)
 		var best: int = layer.get("tree_best", 0)
+		var tiered := batch.has("near_trees") and crown_mid > 0.0
 		for i in buffers.size():
+			var selection := 1
 			if city_tree_lod >= 0:
 				var origin: Vector3 = cell_origins[i]
 				var dx := origin.x - camera_target.x
@@ -1538,7 +1573,10 @@ func update_visible_batches() -> void:
 					var origin: Vector3 = cell_origins[i]
 					var x := origin.x - camera_target.x
 					var z := origin.z - camera_target.z
-					near = x * x + z * z < world_radius_squared
+					var d2 := x * x + z * z
+					near = d2 < world_radius_squared
+					if tiered and d2 < crown_mid:
+						selection = 2 if d2 < crown_near else 3
 				if near == far:
 					continue
 			var minimum := low[i]
@@ -1550,37 +1588,52 @@ func update_visible_batches() -> void:
 			gap = rest * centre - rest_abs * half_size - rest_limit
 			if gap.x > 0.0 or gap.y > 0.0 or gap.z > 0.0:
 				continue
-			mask[i] = 1
+			mask[i] = selection
 			visible_count += 1
 		node.visible = visible_count > 0
 		if batch.mask == mask:
 			continue
 		batch.mask = mask
-		var visible_transforms := PackedFloat32Array()
-		for i in mask.size():
-			if mask[i]:
-				visible_transforms.append_array(buffers[i])
-		batch.visible = int(visible_transforms.size() / 12.0)
-		if not visible_transforms.is_empty():
-			if batch.visible > batch.capacity:
-				var capacity := maxi(16, int(batch.capacity))
-				while capacity < batch.visible:
-					capacity *= 2
-				batch.capacity = mini(capacity, int(batch.total))
-				node.multimesh.instance_count = batch.capacity
-			visible_transforms.resize(batch.capacity * 12)
-			node.multimesh.buffer = visible_transforms
-			uploaded_transform_bytes += visible_transforms.size() * 4
-		node.multimesh.visible_instance_count = batch.visible
+		if batch.has("near_trees"):
+			var by_tier := [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
+			for i in mask.size():
+				if mask[i] > 0:
+					by_tier[mask[i] - 1].append_array(buffers[i])
+			upload_batch(batch, by_tier[0])
+			for tier in 2:
+				upload_batch(batch.near_trees[tier], by_tier[tier + 1])
+		else:
+			var visible_transforms := PackedFloat32Array()
+			for i in mask.size():
+				if mask[i]:
+					visible_transforms.append_array(buffers[i])
+			upload_batch(batch, visible_transforms)
 	last_cull_ms = (Time.get_ticks_usec() - started) / 1000.0
 	if forest_world != null:
 		forest_world.on_camera_changed()  # [forest_rescue_v1 hook]
+
+func upload_batch(batch: Dictionary, transforms: PackedFloat32Array) -> void:
+	var multi: MultiMesh = batch.node.multimesh
+	batch.visible = int(transforms.size() / 12.0)
+	if batch.visible > 0:
+		if batch.visible > batch.capacity:
+			var capacity := maxi(16, int(batch.capacity))
+			while capacity < batch.visible:
+				capacity *= 2
+			batch.capacity = mini(capacity, int(batch.total))
+			multi.instance_count = batch.capacity
+		transforms.resize(batch.capacity * 12)
+		multi.buffer = transforms
+		uploaded_transform_bytes += transforms.size() * 4
+	multi.visible_instance_count = batch.visible
 
 func batch_counts() -> Vector2i:
 	var counts := Vector2i.ZERO
 	for batch in render_batches:
 		if batch.node.visible:
 			counts.x += int(batch.visible)
+			for near in batch.get("near_trees", []):
+				counts.x += int(near.visible)
 		counts.y += int(batch.total)
 	return counts
 
@@ -1595,6 +1648,8 @@ func world_lod_counts() -> Vector3i:
 				counts.y += int(batch.visible)
 			elif layer.get("town_counter", false):
 				counts.x += int(batch.visible)
+			for near in batch.get("near_trees", []):
+				counts.x += int(near.visible)
 		elif layer.get("silhouette", false):
 			counts.z += int(batch.visible)
 	return counts

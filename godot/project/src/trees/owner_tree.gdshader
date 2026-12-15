@@ -24,7 +24,7 @@ varying float height_share;
 void vertex() {
 	tree_origin = MODEL_MATRIX[3].xyz;
 	float seed = fract(dot(tree_origin.xz, vec2(0.7548777, 0.5698403)));
-	leaf_tint = mix(vec3(0.76, 0.88, 0.87), vec3(1.08, 1.01, 0.82), seed);
+	leaf_tint = mix(vec3(0.78, 0.88, 0.91), vec3(1.02, 1.04, 0.84), seed);
 	height_share = clamp(VERTEX.y, 0.0, 1.0);
 	// Smooth broad facets toward the crown envelope, retaining branch relief.
 	vec3 radial = vec3(VERTEX.x, VERTEX.y * 0.55 - 0.18, VERTEX.z);
@@ -61,7 +61,7 @@ void fragment() {
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}
-	ALBEDO = c * leaf_tint;
+	ALBEDO = c * leaf_tint * vec3(0.62, 0.76, 0.63);
 	AO = 0.74 + 0.26 * smoothstep(0.05, 0.67, height_share);
 	ROUGHNESS = clamp(0.92 - l * 0.43, 0.67, 0.94);
 	SPECULAR = 0.2;

@@ -408,32 +408,73 @@ static func batch_city_forest(stage: Node3D, group: Node3D, entries: Array, fell
 
 
 # ---------------------------------------------------------------------------------------- world map
+## Twelve timber sites used baked clusters, bypassing the ordinary tree
+## mapping. Keep their logs, footprint, resource toggle and server centres.
+const TIMBER_STANDS := ["small_timber_patch", "timber_forest"]
+const PATCH := [
+	[1.30, 0.0, EVERGREEN, 2.2], [-0.96, 0.88, LEAFY, 2.3],
+	[0.12, -1.30, EVERGREEN, 2.1], [0.79, 1.03, LEAFY, 1.84], [-1.30, -0.23, OAK, 1.56],
+]
+
+static func add_timber(stage: Node3D, parent: Node3D, sites: Array, groups: Dictionary) -> void:
+	if sites.is_empty():
+		return
+	var logs := []
+	for item: Dictionary in sites:
+		var xf: Transform3D = stage.model_transform(item.x, item.y, item.z, item.rotation, item.scale)
+		for index in (2 if item.id == TIMBER_STANDS[0] else 5):
+			var row: Array = PATCH[index]
+			var key := "%d:0:1" % int(row[2])
+			if not groups.has(key):
+				groups[key] = []
+			groups[key].append(xf * transform_for(row[0], -0.04, row[1], index * 2.4, row[3]))
+		for pos in [Vector3(0, 0.16, 1.90), Vector3(0.15, 0.14, 1.60), Vector3(0.06, 0.38, 1.75)]:
+			logs.append(xf * Transform3D(Basis(Vector3.FORWARD, PI / 2), pos))
+	var log_mesh := CylinderMesh.new()
+	log_mesh.top_radius = 0.122
+	log_mesh.bottom_radius = 0.15
+	log_mesh.height = 1.6
+	log_mesh.radial_segments = 12
+	log_mesh.rings = 1
+	var oak := StandardMaterial3D.new()
+	preload("res://src/weathered_surfaces.gd").apply(oak, "oak")
+	var cells: Dictionary = stage.group_placements(logs)
+	for far in [false, true]:
+		stage.batch_mesh(parent, log_mesh, Transform3D.IDENTITY, cells, logs.size(), oak,
+			{"far":far, "tree":false, "resource":true, "detail":false})
+
 ## The world map's trees (landscape.build_world_scenery): per species a near batch (LOD0–3), a far batch
 ## (crossed cards, no shadows) and, for the trees that had one, an overview silhouette batch.
 ## items: data.environment entries whose id is in WORLD_TREES; specs: data.environmentModels.
 static func batch_world_trees(stage: Node3D, parent: Node3D, items: Array, specs: Dictionary, tilt: float, slice_started := -1) -> int:
-	var groups := {}         # "species:canopy" -> [transforms]
+	var groups := {}         # "species:canopy:resource" -> [transforms]
+	var timber := []
 	var processed := 0
 	for item: Dictionary in items:
 		processed += 1
 		if slice_started >= 0 and processed % 256 == 0:
 			slice_started = await stage.setup_slice(slice_started)
+		if item.id in TIMBER_STANDS:
+			timber.append(item)
+			continue
 		var mapped: Array = WORLD_TREES.get(String(item.id), [LEAFY, 4.0])
 		var spec: Dictionary = specs.get(String(item.id), {})
 		var canopy: Variant = spec.get("canopy")
 		var silhouette: bool = canopy is Dictionary and float(canopy.scale) < 0.65
-		var key := "%d:%d" % [int(mapped[0]), 1 if silhouette else 0]
+		var key := "%d:%d:0" % [int(mapped[0]), 1 if silhouette else 0]
 		if not groups.has(key):
 			groups[key] = []
 		var height := float(mapped[1]) * float(item.scale)
 		groups[key].append(transform_for(float(item.x), float(item.y), float(item.z), float(item.rotation), height))
+	add_timber(stage, parent, timber, groups)
 	var count := 0
 	for key: String in groups:
 		var parts := key.split(":")
 		var species := int(parts[0])
 		var silhouette := parts[1] == "1"
+		var resource := parts[2] == "1"
 		var transforms: Array = groups[key]
-		var cells: Dictionary = stage.group_placements(transforms)
+		var cells: Dictionary = stage.group_placements(transforms, 8.0)
 		var meshes := lods(species)
 		if meshes.is_empty():
 			continue
@@ -441,17 +482,17 @@ static func batch_world_trees(stage: Node3D, parent: Node3D, items: Array, specs
 		if slice_started >= 0:
 			slice_started = await stage.setup_slice(slice_started)
 		stage.batch_mesh(parent, meshes[3], Transform3D.IDENTITY, cells, transforms.size(), lit_material(species),
-			{"far": false, "tree": true, "detail": false, "resource": false, "canopy": silhouette, "owner_tree": species,
+			{"far": false, "tree": true, "detail": false, "resource": resource, "canopy": silhouette, "owner_tree": species,
 			"tree_meshes": meshes})
 		if slice_started >= 0:
 			slice_started = await stage.setup_slice(slice_started)
 		stage.batch_mesh(parent, card_mesh(species), Transform3D.IDENTITY, cells, transforms.size(), card_material(),
-			{"far": true, "tree": true, "detail": false, "resource": false, "canopy": silhouette, "owner_tree": species})
+			{"far": true, "tree": true, "detail": false, "resource": resource, "canopy": silhouette, "owner_tree": species})
 		if silhouette:
 			if slice_started >= 0:
 				slice_started = await stage.setup_slice(slice_started)
 			stage.batch_mesh(parent, top_mesh(species, tilt), Transform3D.IDENTITY, cells, transforms.size(), card_material(),
-				{"far": true, "tree": true, "detail": false, "resource": false, "silhouette": true, "canopy": true, "owner_tree": species})
+				{"far": true, "tree": true, "detail": false, "resource": resource, "silhouette": true, "canopy": true, "owner_tree": species})
 	return count
 
 

@@ -25,6 +25,8 @@ func sweep(label: String, pos: Vector3, zoom: float, yaw := 0.0) -> void:
 		for batch in stage.render_batches:
 			if batch.node.visible:
 				count += batch.visible
+				for near in batch.get("near_trees", []):
+					count += near.visible
 				masks += hash(batch.mask)
 	records.sort()
 	print("BENCH ", label, " p50 ", records[40], " P95 ", records[75],

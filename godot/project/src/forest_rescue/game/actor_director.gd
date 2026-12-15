@@ -2861,6 +2861,7 @@ func update_battle_hud(now: float) -> void:
 			if elapsed < 4.62:
 				game.hud.hide_battle()
 				return
+			game.hud.battle_header.modulate.a = smoothstep(4.62,5.12,elapsed)
 			title = game.content.species_name(species).to_upper()
 			sub = game.content.text("boss.phase." + phase) if grave_frame.hint == "" else game.content.text("boss.telegraph." + grave_frame.hint)
 	game.hud.show_battle(title, hp, hp_max, sub, true, clock)
@@ -2921,8 +2922,8 @@ func update_boss(now: float, delta: float) -> void:
 		boss_framed_for = str(fight.reportId)
 		var reveal := 1.0 if not modern or game.reduced_motion else smoothstep(2.15, 5.9, elapsed)
 		if game.world != null:
-			game.world.focus_on(arena.lerp(boss_fight_frame(), .47 + .53 * reveal) + Vector3.UP * 1.9, 24.)
-			game.stage.zoom = lerpf(16., 24., reveal)
+			game.world.focus_on(arena.lerp(boss_fight_frame(), .39 + .12 * reveal) + Vector3.UP * (2.56 + 2.68 * reveal), 24.)
+			game.stage.zoom = lerpf(16.8, 23., reveal)
 	if active and modern:
 		var db := -25. * smoothstep(.04, 1.86, elapsed) * (1. - smoothstep(4.67, 6.44, elapsed))
 		if pose.hint == "grave_beneath_roots":

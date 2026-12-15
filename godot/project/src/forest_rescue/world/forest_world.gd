@@ -1781,7 +1781,14 @@ func height_at(x: float, z: float) -> float:
 
 
 func ground_point(x: float, z: float) -> Vector3:
-	return Vector3(x, height_at(x, z), z)
+	var y := height_at(x, z)
+	# The arena GLB is laid over a 30 cm hollow. Its walkable top, unlike
+	# the dirt beneath, varies between -9 mm and +49 mm over the inner ring.
+	if atlas != null:
+		var d2 := Vector2(x-atlas.arena_center.x,z-atlas.arena_center.z).length_squared()
+		if d2 < 256.:
+			y = lerpf(maxf(y,atlas.arena_center.y+.021),y,smoothstep(196.,256.,d2))
+	return Vector3(x,y,z)
 
 
 func site_anchor(site_id: String) -> Dictionary:

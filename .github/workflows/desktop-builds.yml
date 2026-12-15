@@ -29,7 +29,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: desktop-builds-gravedigger-${{ github.ref_name }}
+  group: desktop-builds-grave-release-${{ github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -71,7 +71,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/codex/drenovar-continuation-2026-11-15 ]]; then
             test "$revision" = 1
             test "$publish" = false
-            jq -e '.revision=="1" and .candidate==21 and .publish==false and .platforms==["windows"] and .qa=="qa/acceptance-1036/windows.py"' godot/desktop-build-request.json
+            jq -e '.revision=="1" and .candidate==22 and .publish==false and .platforms==["windows"] and .qa=="qa/acceptance-1036/windows.py"' godot/desktop-build-request.json
             test -s qa/acceptance-1036/windows.py
             grep -Fx 'application/file_version="0.6.0.1036"' godot/project/export_presets.cfg
             grep -Fx 'custom_features="drenovar_pc"' godot/project/export_presets.cfg
@@ -107,9 +107,9 @@ jobs:
           test -s godot/tools/qa_wire_body.gd
           test -s godot/tools/qa_wire_body.py
           test -s godot/project/qa_civilian_portraits.gd
-          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="desktop-v0.6.0-b1036-pc1-rc21") | .id')
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="desktop-v0.6.0-b1036-pc1-rc22") | .id')
           if [ -n "$existing" ]; then
-            echo "::error::desktop-v0.6.0-b1036-pc1-rc21 already exists. No replacement allowed."
+            echo "::error::desktop-v0.6.0-b1036-pc1-rc22 already exists. No replacement allowed."
             exit 1
           fi
       - name: Install Godot and the desktop export templates
@@ -147,6 +147,10 @@ jobs:
         run: |
           python3 godot/tools/texture_import_policy.py godot/project --check
           python3 godot/tools/desktop_texture_policy.py godot/project
+          # Windows consumes S3TC/BPTC. Skip all mobile-only ASTC encodes on this runner.
+          if [ "${{ steps.meta.outputs.only }}" = windows ]; then
+            sed -i 's~^textures/vram_compression/import_etc2_astc=true$~textures/vram_compression/import_etc2_astc=false~' godot/project/project.godot
+          fi
       - name: Import
         working-directory: godot/project
         run: |
@@ -237,7 +241,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=desktop-v0.6.0-b1036-pc1-rc21
+          tag=desktop-v0.6.0-b1036-pc1-rc22
           dist="$RUNNER_TEMP/dist"
           file=DRENOVAR-Windows-x64.zip
           check=SHA256.txt
@@ -252,7 +256,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/codex/drenovar-continuation-2026-11-15'
         with:
-          name: DRENOVAR-Windows-x64-RC21
+          name: DRENOVAR-Windows-x64-RC22
           path: |
             ${{ runner.temp }}/dist/DRENOVAR-Windows-x64.zip
             ${{ runner.temp }}/dist/SHA256.txt
@@ -284,7 +288,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: DRENOVAR-Windows-x64-RC21
+          name: DRENOVAR-Windows-x64-RC22
           path: ${{ runner.temp }}/artifact
       - name: Verify ZIP and PCK then open the email form with no account or live endpoints
         env:
@@ -297,7 +301,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && matrix.lang == 'en'
         with:
-          name: Gravedigger-RC21-Windows
+          name: Gravedigger-RC22-Windows
           path: ${{ runner.temp }}/grave
           retention-days: 2
           compression-level: 0
@@ -305,7 +309,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-1036-PC1-RC21-${{ matrix.size }}-${{ matrix.lang }}
+          name: Windows-1036-PC1-RC22-${{ matrix.size }}-${{ matrix.lang }}
           path: |
             ${{ runner.temp }}/standalone/reports/summary.json
             ${{ runner.temp }}/standalone/reports/??-first-launch-loading.png

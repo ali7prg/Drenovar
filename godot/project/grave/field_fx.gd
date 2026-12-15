@@ -155,7 +155,7 @@ func plume(p: Vector3,t: float,k: float,n: int,seed_n: int,high:=false) -> void:
 			var h:=sin(PI*a/1.49)
 			put(3,b+Vector3.UP*(.15+(1.1+f)*h),Vector3(.195,.032,.115)*h,Color(.16+.27*f,.18+.12*f,.05),theta+a*9.)
 		if i%4==0 and a<1.87:
-			var spread:=(1.36+1.75*a)*sqrt(k)
+			var spread:=(1.72+1.91*a)*sqrt(k)
 			var opacity:=.51*(1.-smoothstep(.08,1.85,a))
 			put(2,p+v*(.69+a*1.93)*k+Vector3.UP*(.59+a*(.42+f)),Vector3.ONE*spread,Color(.45,.32,.2,opacity))
 
@@ -183,7 +183,9 @@ func filament(zone: Array,k: int,t: float,fire: float,w: float) -> void:
 			pos.y+=.063*sin(u*PI*12.+2.09*strand)+.07*sin(t*14.+u*22.)*(1.-charging)
 			var hot:=exp(-34.*absf(charging-u))
 			var colour:=tint.lerp(CREAM,maxf(hot,glow))
-			beam(prior,pos,.023+.024*glow+.023*hot,Color(colour,fade),Vector3.BACK)
+			beam(prior,pos,.038+.038*glow+.032*hot,Color(colour*1.48,fade),Vector3.BACK)
+			if strand==0:
+				beam(prior,pos,.10+.23*glow,Color(RUBY,.24*fade),Vector3.UP)
 			if strand==0:
 				if i%3==0:put(1,pos,Vector3(.117,.175,.117)*fade,WEB,0.)
 				if hot>.2 or glow>.25:
@@ -208,8 +210,10 @@ func grave(p: Vector3,r: float,age: float) -> void:
 			var u:=(j+1)*.2
 			var b:=p+v.rotated(Vector3.UP,u*.18)*(r-.38*u*u)
 			b.y=floor_at(b).y+h*u
-			put(0,base.lerp(b,.5),Vector3(.38-u*.25,h*.35,.35-u*.22),Color(.175,.075,.029),u*.51)
-			beam(base,b,.10*(1.-u*.62),Color(.29,.135,.047,f),Vector3.BACK)
+			var long := (base.distance_to(b)+.16)
+			put(0,base.lerp(b,.5),Vector3(.43-u*.27,long*.90,.39-u*.24),Color(.185,.088,.032),u*.2)
+			beam(base,b,.146*(1.-u*.62),Color(.29,.135,.047,f),Vector3.BACK)
+			beam(base,b,.046*(1.-u*.7),Color(GOLD,.66*f),Vector3.RIGHT)
 			base=b
 	for i in 8:
 		if age>.37+.235*i:
@@ -251,6 +255,7 @@ func draw(score: RefCounted,s: Dictionary) -> void:
 	light.light_energy=s.roar*2.6+s.charge*1.7+s.thud*2.4+float(s.flinch)*.92
 	shakes=.085*Score.pulse(t-4.33,.38)
 	if t<6.:
+		plume(Vector3(-1.,0,-1.2),t-.83,.69,15,12,true)
 		if t>1.72: cracks(Vector3.ZERO,8.,smoothstep(1.72,4.,t),Color(.51,.18,.07,1.-smoothstep(4.1,5.65,t)))
 		plume(Vector3(-5.87,0,7.38),t-2.98,1.14,33,1)
 		plume(Vector3(5.87,0,7.38),t-3.62,1.22,33,2)

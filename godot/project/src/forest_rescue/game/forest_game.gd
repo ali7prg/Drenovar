@@ -457,12 +457,30 @@ func locked_reason() -> String:
 	return "unavailable" if not client.available() else "locked"
 
 # ------------------------------------------------------------------ frame loop
+var grave_cinema := false
+var outer_shown := false
+
+func cinematic_controls(engaged: bool) -> void:
+	if engaged == grave_cinema:
+		return
+	grave_cinema = engaged
+	if engaged:
+		outer_shown = main.hud_outer.visible
+		main.hud_outer.hide()
+		hud.hide_banner()
+	else:
+		main.hud_outer.visible = outer_shown
+		actors.release_grave()
+	hud.legendary(engaged)
+
 func _process(delta: float) -> void:
 	var probe_t := Time.get_ticks_usec()
 	track_stage()
 	maybe_attach_world()
 	main.probe_add("forest_attach_step", probe_t)
 	var active := city_active()
+	var battle: Dictionary = client.battle()
+	cinematic_controls(active and world_ready() and battle.get("outcome","pending")=="pending" and actors.GraveScore.supports(battle))
 	hud.visible = active and not story_presenting()
 	mech.visible = active and mech.is_open()
 	if not active:
@@ -500,13 +518,13 @@ func update_visibility() -> void:
 	var modal_open: bool = main.modal.visible
 	var unlocked := client.unlocked()
 	var presenting := intro.presenting()
-	var show_bar := unlocked and world_ready() and not modal_open and not presenting and not mech.is_open()
+	var show_bar := unlocked and not grave_cinema and world_ready() and not modal_open and not presenting and not mech.is_open()
 	if hud.bar.visible != show_bar:
 		hud.bar.visible = show_bar
 		hud.layout()
 	hud.hint.visible = show_bar and not hud.hint_label.text.is_empty()
 	# The adventure row covers the bottom message line: mirror its text as a toast instead.
-	main.message.modulate.a = 0.0 if show_bar else 1.0
+	main.message.modulate.a = 0.0 if show_bar or grave_cinema else 1.0
 	if show_bar and main.message.text != mirrored_message:
 		mirrored_message = main.message.text
 		if not mirrored_message.is_empty():

@@ -1,8 +1,8 @@
 {
   "revision": "1",
-  "candidate": 21,
+  "candidate": 22,
   "publish": false,
   "platforms": ["windows"],
-  "note": "Windows 1036 PC1 RC21. The Gravedigger, V6 report playback and Windows capture. Includes RC20 cavalry and recruitment updates.",
+  "note": "Windows 1036 PC1 RC22. The Gravedigger, V6 report playback and Windows capture. Includes RC20 cavalry and recruitment updates.",
   "qa": "qa/acceptance-1036/windows.py"
 }

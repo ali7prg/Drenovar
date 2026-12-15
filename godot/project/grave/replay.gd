@@ -68,8 +68,12 @@ func run(game: Node) -> void:
 	game.battle_results.pending.clear()
 	game.result_notice.hide()
 	game.close_modal()
+	# Offline capture can prepare the mesh and fog before rendering the first shot.
+	if rendered and (capture or still):
+		RenderingServer.render_loop_enabled=false
 	print("GRAVE loading arena")
 	if not await forest.ensure_world(210000):
+		RenderingServer.render_loop_enabled=true
 		fail("arena timeout")
 		return
 	var deadline := Time.get_ticks_msec()+180000
@@ -86,12 +90,21 @@ func run(game: Node) -> void:
 			forest.world.landmarks.finish_arena_load()
 		if (not waiting or warmed>0) and forest.actors.grave_body!=null:
 			warmed += 1
+	if rendered and (capture or still):
+		RenderingServer.render_loop_enabled=true
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
 	if forest.actors.grave_body==null:
 		fail("boss unavailable "+str(forest.actors.rigs.keys()))
 		return
 	game.stage.update_camera(.05,true)
 	forest.hud.hide_banner()
 	print("GRAVE ready ",RenderingServer.get_video_adapter_name()," ",get_viewport().size," ",duration)
+	var viewport_id := get_viewport().get_viewport_rid()
+	var cpu_ms := []
+	var gpu_ms := []
+	if rendered:
+		RenderingServer.viewport_set_measure_render_time(viewport_id,true)
 	var began := Time.get_ticks_usec()
 	var settled := false
 	var t := 0.
@@ -120,6 +133,9 @@ func run(game: Node) -> void:
 			await RenderingServer.frame_post_draw
 		var usec := Time.get_ticks_usec()-before
 		frame_times.append(usec)
+		if rendered:
+			cpu_ms.append(RenderingServer.viewport_get_measured_render_time_cpu(viewport_id))
+			gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(viewport_id))
 		var body: RefCounted=forest.actors.grave_body
 		poses[body.state]=true
 		max_error=maxf(max_error,body.foot_error)
@@ -137,7 +153,7 @@ func run(game: Node) -> void:
 				return
 		n+=1
 	frames=n
-	var stats := {"frames":n,"timer_usec":frame_times,"samples":samples,"mode":"stills" if still else ("fixed" if capture or fast else "realtime"),"fps_clock":RATE,"peak_draws":peak_draws,"peak_primitives":peak_objects,"peak_static":peak_memory,"peak_video":peak_vram,"max_ik_error":max_error,"states":poses,"cpu":OS.get_processor_name(),"system":OS.get_name(),"renderer":RenderingServer.get_video_adapter_name(),"size":str(get_viewport().size),"settled":settled}
+	var stats := {"cpu_render_ms":cpu_ms,"gpu_render_ms":gpu_ms,"frames":n,"timer_usec":frame_times,"samples":samples,"mode":"stills" if still else ("fixed" if capture or fast else "realtime"),"fps_clock":RATE,"peak_draws":peak_draws,"peak_primitives":peak_objects,"peak_static":peak_memory,"peak_video":peak_vram,"max_ik_error":max_error,"states":poses,"cpu":OS.get_processor_name(),"system":OS.get_name(),"renderer":RenderingServer.get_video_adapter_name(),"size":str(get_viewport().size),"settled":settled}
 	if not output.is_empty():
 		var file := FileAccess.open(output.path_join("stats.json"),FileAccess.WRITE)
 		file.store_string(JSON.stringify(stats))

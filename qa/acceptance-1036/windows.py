@@ -40,7 +40,8 @@ if sha != expected_zip:
     raise ValueError('Archive changed')
 with zipfile.ZipFile(path) as archive:
     files = archive.namelist()
-    required = {'DRENOVAR/DRENOVAR.exe', 'DRENOVAR/DRENOVAR.pck', 'DRENOVAR/README.txt'}
+    required = {'DRENOVAR/DRENOVAR.exe', 'DRENOVAR/DRENOVAR.pck', 'DRENOVAR/README.txt','DRENOVAR/Gravedigger.cmd'}
+    assert archive.read('DRENOVAR/Gravedigger.cmd') == b'@echo off\r\n"%~dp0DRENOVAR.exe" -- --gravedigger-replay\r\n'
     extras = set(files) - required
     if not required <= set(files) or len(set(files)) != len(files) or any(
             not re.fullmatch(r'DRENOVAR/[A-Za-z0-9_.-]+[.]dll', f, re.I) for f in extras):

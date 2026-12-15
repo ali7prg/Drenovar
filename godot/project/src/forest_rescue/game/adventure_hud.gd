@@ -685,6 +685,17 @@ func build_battle_header() -> void:
 	column.add_child(battle_sub)
 	battle_header.hide()
 
+var legendary_mode := false
+func legendary(active: bool) -> void:
+	legendary_mode = active
+	battle_title.add_theme_font_size_override("font_size",23 if active else 16)
+	battle_sub.add_theme_font_size_override("font_size",16 if active else 13)
+	battle_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if active else HORIZONTAL_ALIGNMENT_LEFT
+	battle_title.custom_minimum_size.x = 273 if active else 210
+	battle_bar.custom_minimum_size.y = 13 if active else 10
+	battle_header.modulate.a = 1.
+	layout()
+
 func show_battle(title: String, hp: float, hp_max: float, sub: String, can_retreat: bool, timer := "") -> void:
 	battle_title.text = title
 	battle_bar.max_value = maxf(1.0, hp_max)
@@ -873,7 +884,7 @@ func layout() -> void:
 		# Top edge, between the profile button and the resource row (≈ 57 % of the width).
 		var lane_left := 150.0
 		var lane_right := maxf(lane_left + size_now.x, view.x * 0.56)
-		battle_header.position = Vector2(lane_left + (lane_right - lane_left - size_now.x) * 0.5, 6)
+		battle_header.position = Vector2((view.x-size_now.x)*.5,9.) if legendary_mode else Vector2(lane_left + (lane_right - lane_left - size_now.x) * 0.5, 6)
 	last_nav_edge = right_edge
 	last_safe_revision = SafeArea.revision
 

@@ -1063,7 +1063,9 @@ const ARENA_ENTRANCE_REACH := 24.0      # m: its length from the arena centre
 
 func _shape_arena(node: Node3D) -> void:
 	for rig: Node3D in node.find_children("banner_*_rig*", "Node3D", true, false):
-		rig.scale = rig.scale * ARENA_BANNER_LIFT
+		# Leave the entrance and the three warning lanes legible from the city camera.
+		rig.position.x *= 2.7
+		rig.scale = rig.scale * ARENA_BANNER_LIFT * .80
 	for part: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
 		var pname := String(part.name)
 		var parent_name := String(part.get_parent().name) if part.get_parent() != null else ""

@@ -50,8 +50,9 @@ keys are stored for your Windows user (DPAPI); updating keeps your settlement.
 START = {
     "Windows 10/11 (64-bit)": """  1. Unzip the archive (right click > Extract All), open the DRENOVAR folder.
   2. Run DRENOVAR.exe. Keep DRENOVAR.pck next to it.
-  3. The build is not signed by a publisher: if Windows shows "Windows protected your PC",
-     click "More info" > "Run anyway".""",
+  3. To watch the offline battle, run Gravedigger.cmd instead. It plays a test server
+     recording inside the game without opening your account or granting rewards.
+     This release candidate is unsigned.""",
     "macOS 11 or later (Apple Silicon and Intel)": """  1. Unzip the archive (double click) and move DRENOVAR.app to Applications.
   2. The app is not notarized by Apple. Open it once with right click > Open > Open.
      On macOS 15 or later: open it, then System Settings > Privacy & Security >
@@ -112,6 +113,7 @@ def main():
             for extra in sorted(os.listdir(os.path.join(args.export, "windows"))):
                 if extra.lower().endswith(".dll"):
                     add_file(z, os.path.join(args.export, "windows", extra), "DRENOVAR/" + extra)
+            z.writestr(info("DRENOVAR/Gravedigger.cmd", stat.S_IFREG | 0o644), b'@echo off\r\n"%~dp0DRENOVAR.exe" -- --gravedigger-replay\r\n')
             z.writestr(info("DRENOVAR/README.txt", stat.S_IFREG | 0o644), readme("Windows 10/11 (64-bit)", args).replace(b"\n", b"\r\n"))
         made.append(windows)
 

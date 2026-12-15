@@ -44,7 +44,7 @@ func bind(model: Node3D) -> void:
 
 # FABRIK in skeleton space, rebuilt from the original bent chain so the pole
 # cannot flip or accumulate integration error when the clock skips a frame.
-func solve(i: int, target: Vector3) -> void:
+func solve(i: int, target: Vector3, folded: float) -> void:
 	var leg: Dictionary = legs[i]
 	var chain: Array = CHAINS[i]
 	var start: PackedVector3Array = leg.rest
@@ -68,7 +68,8 @@ func solve(i: int, target: Vector3) -> void:
 	for j in n:
 		var idx: int = chain[j]
 		var q := Quaternion((start[j+1]-start[j]).normalized(),(points[j+1]-points[j]).normalized())
-		sk.set_bone_global_pose(idx,Transform3D(Basis(q)*rest[idx].basis,points[j]))
+		var buried := Vector3.DOWN*(.095+.115*minf(1.,float(j)))*folded
+		sk.set_bone_global_pose(idx,Transform3D(Basis(q)*rest[idx].basis,points[j]+buried))
 	anchors[i] = sk.global_transform*points[n]
 	foot_error = maxf(foot_error,points[n].distance_to(target)*METRES)
 
@@ -109,7 +110,7 @@ func pose(actor: Node3D, s: Dictionary, ground: Callable) -> void:
 	var part: Node3D = actor.model
 	part.scale = Vector3.ONE*METRES
 	part.rotation = Vector3(bank, -PI*.5, pitch)
-	part.position = Vector3(.13*weight*sin(gait),heave-4.52*intro-10.2*under-1.67*collapse+.14*shake,0.0)
+	part.position = Vector3(.13*weight*sin(gait),heave-(4.82-2.00*smoothstep(1.72,2.56,t))*intro-10.2*under-1.67*collapse+.14*shake,0.0)
 	turn_bone(1,Vector3.UP,twist*1.35+.041*sin(t*.91)*alive)
 	turn_bone(38,Vector3.FORWARD,.065*roaring-.024*sin(t*1.82)*alive)
 	var jaw := (.08+.06*sin(t*3.9)+.12*pow(maxf(0.0,sin(t*2.2)),9)+.46*roaring+.23*charge)*alive
@@ -138,11 +139,16 @@ func pose(actor: Node3D, s: Dictionary, ground: Callable) -> void:
 		var phase := fposmod(t*1.12*urgency+.5*group,1.)
 		if reset or leg.planted==Vector3.INF:
 			leg.planted=neutral
+			leg.goal=neutral
 			leg.since=t-2.
-		var travel: float = leg.planted.distance_to(neutral)
 		var u: float = clampf((t-leg.since)*2.75*urgency,0.,1.)
+		# Commit a landing before scheduling the next stride. When running
+		# backwards after an eruption the old stance can already be out of reach.
+		if u>=1.0 and leg.goal!=Vector3.INF:
+			leg.planted=leg.goal
+		var travel: float = leg.planted.distance_to(neutral)
 		var idle_step: bool = int(floor(t*.53))%8==i and fposmod(t*.53,1.)<.075 and not s.freeze
-		if u>=1.0 and phase<.44 and (travel>.25 or idle_step) and t>5.5 and dead<0.0:
+		if u>=1.0 and (phase<.44 or travel>1.85) and (travel>.25 or idle_step) and t>5.5 and dead<0.0:
 			leg.start=leg.planted
 			leg.goal=neutral+(neutral-leg.planted).limit_length(.54)*weight
 			leg.goal.y=ground.call(leg.goal.x,leg.goal.z).y+.016
@@ -151,15 +157,13 @@ func pose(actor: Node3D, s: Dictionary, ground: Callable) -> void:
 		var foot: Vector3 = leg.planted
 		if u<1.0:
 			foot=leg.start.lerp(leg.goal,smoothstep(0.,1.,u))+Vector3.UP*(.24+.48*weight)*sin(u*PI)
-		elif leg.goal!=Vector3.INF and t-leg.since<1.0:
-			foot=leg.goal
-			leg.planted=foot
 		if i<2:
-			var at := 2.36+.64*i
+			var hand := 1-i
+			var at := 2.36+.64*hand
 			if t<4.15:
 				foot.y+=2.65*sin(PI*smoothstep(at,at+.62,t))
-			if s.feet.has(i):
-				var cue: Dictionary = s.feet[i]
+			if s.feet.has(hand):
+				var cue: Dictionary = s.feet[hand]
 				foot=foot.lerp(cue.point,cue.mix)
 				foot.y+=cue.raise_by
 		var limb_fall := smoothstep(.04+i*.135,.96+i*.14,dead)
@@ -167,7 +171,7 @@ func pose(actor: Node3D, s: Dictionary, ground: Callable) -> void:
 		foot.y+=.28*sin(PI*limb_fall)
 		var local := inv*foot
 		# Fold the distal joints during concealment, extend the two hands first.
-		var folded := maxf(under, intro*(1.-smoothstep(2.36+i*.64,2.92+i*.64,t)) if i<2 else intro)
+		var folded := maxf(under, intro*(1.-smoothstep(2.36+(1-i)*.64,2.92+(1-i)*.64,t)) if i<2 else intro)
 		if folded>0.:
 			local=local.lerp(TIPS[i]*.72+Vector3.UP*.055,folded)
-		solve(i,local)
+		solve(i,local,folded)

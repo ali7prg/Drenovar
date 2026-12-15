@@ -2,6 +2,7 @@ extends SceneTree
 ## Exercise cloud loading independently of navigation. Drop the host during
 ## each wait, keep the tree running, then load a new copy and verify the result.
 
+const Grade = preload("res://src/town_grade.gd")
 const CityEdge = preload("res://src/fog/edge_clouds.gd")
 const WorldEdge = preload("res://src/fog/world_edge.gd")
 const ForestFog = preload("res://src/forest_rescue/world/forest_fog.gd")
@@ -14,7 +15,9 @@ class Host:
 	var forest_attach_state := "off"
 	var shadow_direction := Vector3.ZERO
 	var world_heights: PackedFloat32Array
-	var data := {"lots": [{"x": 0, "z": 0, "rx": 4, "rz": 4, "y": 6.0}]}
+	# Observe the copied height away from the new plateau as well as at its centre.
+	var data := {"lots": [{"x": 0, "z": 0, "rx": 4, "rz": 4, "y": 6.0},
+		{"x": -96, "z": 0, "rx": 4, "rz": 4, "y": 6.0}]}
 
 	static func raw_height_for_lots(x: float, z: float, lots: Array) -> float:
 		return landscape.raw_height_for_lots(x, z, lots)
@@ -61,10 +64,12 @@ func _initialize() -> void:
 	var grid = city.get_node("EdgeClouds")._grid
 	check(grid != null and grid.task >= 0, "city bake started")
 	city.data.lots[0].y = 100.0
+	city.data.lots[1].y = 100.0
 	city.free()
 	while grid != null and grid.task >= 0 and Time.get_ticks_msec() < deadline:
 		await process_frame
-	check(grid != null and grid.task < 0 and grid.ground(0.0, 0.0) == 6.0, "retired city bake joined with its own lot snapshot")
+	check(grid != null and grid.task < 0 and grid.ground(-96.0, 0.0) == 6.0, "retired city bake joined with its own lot snapshot")
+	check(grid != null and is_equal_approx(grid.ground(0.0, 0.0), Grade.LEVEL), "city cloud field follows the level base")
 	city = start_city()
 	var bank := city.get_node("EdgeClouds") as CityEdge
 	while bank.building and Time.get_ticks_msec() < deadline:

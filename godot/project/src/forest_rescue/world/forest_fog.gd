@@ -17,6 +17,7 @@ extends Node3D
 signal reveal_finished
 
 const SHADER := preload("res://src/forest_rescue/world/forest_fog.gdshader")
+const MapProfile = preload("res://src/map_profile.gd")
 const PcGraphics = preload("res://src/pc/pc_graphics.gd")
 const COLUMNS := 56
 const ROWS := 56
@@ -93,7 +94,7 @@ static func _finish_noise_task() -> void:
 static var _dome_texture: ImageTexture
 static var _shell_mesh: ArrayMesh
 static var _shell_key := ""
-const SHELL_KEY := "shell_v8"     # v8: extra ground samples in the strip around the walls
+const SHELL_KEY := "shell_v9"     # town grade and profile-specific river
 static var _height_texture: ImageTexture
 ## 1022 (iPhone entry): the CPU part of build() — shell grid, height map, dome billows (~0.5 s in one
 ## frame on desktop) — is prepared on a worker thread (prepare_build); build() creates the resources.
@@ -145,6 +146,11 @@ func build(height_fn: Callable, light_dir: Vector3, own := {}) -> void:
 			_noise3d.create(Image.FORMAT_L8, 48, 48, 24, false, _noise3d_images)
 		else:
 			_noise3d = make_noise_3d(48, 48, 24)
+	# A Worker may negotiate a different river and reload Main in this
+	# process. Never install a height field prepared for the previous map.
+	var key := _surface_key()
+	if own.is_empty() and _prepared.get("key", "") != key:
+		_prepared = {}
 	var source: Dictionary = own if not own.is_empty() else _prepared
 	if _dome_texture == null:
 		_dome_texture = ImageTexture.create_from_image(source.dome) if source.has("dome") else make_dome_texture(256)
@@ -153,10 +159,10 @@ func build(height_fn: Callable, light_dir: Vector3, own := {}) -> void:
 		shell_mesh = shell_mesh_from(own.shell)
 		height_texture = ImageTexture.create_from_image(own.height)
 	else:
-		if _shell_mesh == null or _shell_key != SHELL_KEY:
+		if _shell_mesh == null or _shell_key != key:
 			_shell_mesh = shell_mesh_from(_prepared.shell) if _prepared.has("shell") else make_shell_mesh(height_fn)
 			_height_texture = ImageTexture.create_from_image(_prepared.height) if _prepared.has("height") else make_height_texture(height_fn)
-			_shell_key = SHELL_KEY
+			_shell_key = key
 		_prepared = {}
 		shell_mesh = _shell_mesh
 		height_texture = _height_texture
@@ -230,13 +236,19 @@ static func smoothed_ground(height_fn: Callable, x: float, z: float) -> float:
 	return h
 
 
+static func _surface_key() -> String:
+	return SHELL_KEY + ("_1035" if MapProfile.legacy else "_1036")
+
+
 ## Worker-thread part of build() (pure array / image work; height_fn must be read-only).
 static func prepare_build(height_fn: Callable) -> void:
+	var key := _surface_key()
 	var ready := {}
-	if _shell_mesh == null or _shell_key != SHELL_KEY:
+	if _shell_mesh == null or _shell_key != key:
 		ready = _prepare_surface(height_fn)
 	if _dome_texture == null:
 		ready.dome = make_dome_image(256)
+	ready.key = key
 	_prepared = ready
 
 

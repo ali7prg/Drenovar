@@ -47,6 +47,9 @@ jobs:
       only: ${{ steps.meta.outputs.only }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            godot
       - name: Read version
         id: meta
         run: |
@@ -86,6 +89,12 @@ jobs:
       - name: Import
         working-directory: godot/project
         run: timeout 7000 "$GODOT_BIN" --headless --path . --editor --import 2>&1 | grep -vE '^\[ *[0-9]+% \]' | tail -40
+      - name: Verify civilian portraits and intro motion
+        working-directory: godot/project
+        run: |
+          set -o pipefail
+          timeout 90 "$GODOT_BIN" --headless --path . --script qa_civilian_portraits.gd 2>&1 | tee "$RUNNER_TEMP/civilian.log"
+          grep -q 'PASS: eight faces' "$RUNNER_TEMP/civilian.log"
       - name: Display and Vulkan for the shader baker (Mesa lavapipe)
         run: |
           sudo apt-get update -q

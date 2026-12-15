@@ -292,10 +292,10 @@ def sculpt():
     oval((0, -49, -12), (54, 77, 59), rgb("a47155"))
     cloth = rgb(["544636", "824633", "514739", "82422c", "674129", "44462b"][idx])
     for y, r, color in [
-        (-90, 105, cloth * 0.7),
-        (-80, 99, cloth),
-        (-72, 91, cloth * 0.88),
-        (-68, 88, cloth * 1.18),
+        (-95, 113, cloth * 0.7),
+        (-84, 105, cloth),
+        (-77, 98, cloth * 0.88),
+        (-71, 89, cloth * 1.18),
     ]:
         oval((0, y, -9), (r, 14, r * 0.96), color, 0.06)
 
@@ -374,7 +374,20 @@ for idx, role in enumerate(
             a["WEIGHTS_0"] = add(weight, "VEC4")
         tri = arr(p["indices"]).reshape(-1, 3)
         centres = v[tri].mean(axis=1)
-        tri = tri[centres[:, 1] < y - 0.056 + np.clip(abs(centres[:, 0]) - 0.075, 0, 0.04)]
+        tri = tri[
+            centres[:, 1] < y - 0.056 + np.clip(abs(centres[:, 0]) - 0.075, 0, 0.04)
+        ]
+        # Tuck the cut edges into the new neck so rotating the head cannot
+        # expose the old silhouette as spikes above the collar.
+        edge = np.clip((v[:, 1] - y + 0.111) / 0.048, 0, 1)
+        edge *= np.clip((0.185 - np.abs(v[:, 0])) / 0.060, 0, 1)
+        radius = np.linalg.norm(v[:, [0, 2]] + [0, 0.012], axis=1)
+        shrink = np.minimum(1, 0.038 / np.maximum(0.001, radius))
+        scale = 1 - edge * (1 - shrink)
+        v[:, 0] *= scale
+        v[:, 2] = (v[:, 2] + 0.012) * scale - 0.012
+        v[:, 1] = np.minimum(v[:, 1], y - 0.068 + (1 - edge) * 0.12)
+        a["POSITION"] = add(v, "VEC3")
         p["indices"] = add(tri, "SCALAR", 5123)
         V = []
         C = []

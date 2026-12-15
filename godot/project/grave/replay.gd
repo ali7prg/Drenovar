@@ -20,6 +20,34 @@ var fast := false
 var rendered := false
 var samples := []
 
+# Only the offline viewer can slow its playhead. A live fight, the fixed-rate
+# camera and the server timestamps are never adjusted by this clock.
+static func playback_stops(timeline: Array) -> Array:
+	var stops := STILLS.duplicate()
+	for event: Dictionary in timeline:
+		if event.actor != "boss" or event.type != "hit":
+			continue
+		var contact := float(event.t) + .04
+		var nearby := false
+		for stamp: float in STILLS:
+			if stamp >= event.t and stamp <= event.t + .13:
+				nearby = true
+				break
+		if not nearby:
+			stops.append(contact)
+	stops.sort()
+	return stops
+
+static func advance_playback(previous: float, seconds: float, stops: Array) -> float:
+	var step := maxf(seconds, 0.)
+	var goal := previous + step
+	if step <= .1:
+		return goal
+	# On a slow device or after restoring the window, land on the next
+	# important pose instead of skipping an entire attack or the result.
+	var next_index := stops.bsearch(previous, false)
+	return minf(goal, stops[next_index]) if next_index < stops.size() else goal
+
 func request(_path: String, _payload: Variant = null, _key := "") -> Dictionary:
 	return {"error":"Offline replay"}
 
@@ -110,7 +138,8 @@ func run(game: Node) -> void:
 	var slice := int(window) if capture and window in ["0","1","2","3"] else -1
 	var start_frame := 0 if slice<0 else slice*250
 	var stop_frame := 20000 if slice<0 or slice==3 else start_frame+250
-	var began := Time.get_ticks_usec()
+	var stops := playback_stops(record.adventure.battle.timeline)
+	var previous_tick := Time.get_ticks_usec()
 	var settled := false
 	var verdict := false
 	var t := 0.
@@ -123,7 +152,9 @@ func run(game: Node) -> void:
 		elif fast or capture:
 			t=n/RATE
 		else:
-			t=(Time.get_ticks_usec()-began)*.000001
+			var tick := Time.get_ticks_usec()
+			t = advance_playback(t, (tick - previous_tick)*.000001, stops)
+			previous_tick = tick
 		if t>duration+1.65:break
 		var save_frame := n>=start_frame and n<stop_frame
 		var draw_frame := rendered and n>=start_frame-20 and n<stop_frame

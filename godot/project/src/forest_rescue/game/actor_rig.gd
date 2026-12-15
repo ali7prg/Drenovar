@@ -334,7 +334,9 @@ func apply_look() -> void:
 				var has_ao := vertex_ao and mesh.mesh is ArrayMesh \
 					and ((mesh.mesh as ArrayMesh).surface_get_format(s) & Mesh.ARRAY_FORMAT_COLOR) != 0
 				material = ForestKit.painted_material(material, has_ao, k, false, false)
-				if uv2_set.has(material_name) and material is ShaderMaterial:
+				var alternate_face := material_name.ends_with("_portrait") and (actor_id == "story_mitya" \
+					or (asset_path.ends_with("lf_civilian_quarry_worker.glb") and actor_id != "story_danko"))
+				if (alternate_face or uv2_set.has(material_name)) and material is ShaderMaterial:
 					material = material.duplicate()
 					material.set_shader_parameter("albedo_uv2", true)
 			if not tints.is_empty():

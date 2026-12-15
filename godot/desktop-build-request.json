@@ -4,6 +4,6 @@
   "platforms": [
     "windows"
   ],
-  "note": "Windows 1035 pc2: civilian faces, clothing, gait and intro framing.",
-  "qa": "godot/runtime-audit-1035/RELEASE-PC-RU.md"
+  "note": "Windows 1035 pc2: eight realistic civilian faces, retargeted clothing, gait and intro framing.",
+  "qa": "godot/project/qa_civilian_portraits.gd"
 }

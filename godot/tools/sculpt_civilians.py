@@ -1,5 +1,5 @@
 """From godot/project run python ../tools/sculpt_civilians.py ORIGINAL_DIRECTORY.
-Use the six unmodified GLBs from desktop-v0.6.0-b1035-pc1 as input. Requires NumPy.
+Use the six unmodified GLBs from desktop-v0.6.0-b1035-pc1 as input. Requires NumPy and SciPy.
 The original animation buffers, body UVs, drape morphs and distance meshes are preserved.
 """
 
@@ -94,167 +94,210 @@ def oval(center, r, color, tilt=0, n=10, m=6):
     surface(fn, n, m)
 
 
-def lock(path, w, col):
-    def fn(a, t):
-        u = t * (len(path) - 1)
-        i = min(int(u), len(path) - 2)
-        center = np.array(path[i]) * (1 - u + i) + np.array(path[i + 1]) * (u - i)
-        r = w * (0.15 + 0.85 * sin(t * pi) ** 0.65)
-        return center + [r * sin(a), 0, r * cos(a)], col * (
-            0.65 + 0.45 * t + 0.18 * sin(a * 2)
-        )
+# The eight portraits share horizontal features but have different hairlines and jaw lengths.
+# Atlas landmarks in pixels: centre x, crown, eyes, nose base, lips, chin, half eye spacing.
+marks = [
+    (231, 12, 203, 275, 316, 399, 53),
+    (667, 14, 204, 277, 318, 389, 53),
+    (1110, 11, 188, 257, 300, 405, 54),
+    (1560, 12, 190, 253, 297, 414, 55),
+    (236, 454, 626, 700, 746, 849, 54),
+    (666, 453, 630, 704, 747, 820, 54),
+    (1108, 460, 648, 713, 755, 823, 52),
+    (1564, 456, 637, 703, 752, 828, 55),
+]
 
-    surface(fn, 7, 6)
+
+def project(k, x, y, back, a):
+    cx, top, eye, nose, mouth, chin, half = marks[k]
+    if back:
+        # Occiput and side locks sample the hair (or hood), away from facial landmarks.
+        if k == 5:
+            u, v = 491 + 14 * sin(a * 4), 675 + 0.64 * (y - 55)
+        elif k == 4:
+            u, v = 201 + 92 * sin(a * 2), 493 + 0.22 * (y - 60)
+        else:
+            u, v = cx + 87 * sin(a * 2), top + 43 - 0.23 * (y - 60)
+    else:
+        v = np.interp(y, [-54, -5, 20, 57, 177], [chin, mouth, nose, eye, top])
+        u = cx + x * half / 32
+        if y > 118:
+            u = cx + (u - cx) * (0.98 - 0.18 * (y - 118) / 59)
+    return [u / 1774, v / 887]
 
 
 def sculpt():
-    old = role in ("herbalist", "cooper")
-    woman = role in ("herbalist", "courier")
-    beard = role in ("cooper", "miller", "ferryman")
-    skin = rgb(["c29071", "dba382", "bc8866", "c79373", "d2a384", "c89876"][idx])
-    hair = rgb(["573325", "813d21", "452619", "744122", "b0a397", "c7baaa"][idx])
-    dark = rgb("331d19")
-    # Jaw, cheeks, temples, cranium. All coordinates in mm.
+    # Horizontal skull sections, with an independent forward jaw and occipital volume.
+    # The shared rest origin is at the upper neck. All dimensions below are mm.
     profile = [
-        (-45, 5, 8, 63),
-        (-41, 34, 39, 43),
-        (-25, 57, 70, 18),
-        (0, 72, 92, 2),
-        (22, 78, 94, 0),
-        (43, 81, 96, -2),
-        (58, 82, 95, -4),
-        (75, 82, 99, -3),
-        (98, 80, 96, -5),
-        (121, 76, 86, -8),
-        (146, 61, 70, -10),
-        (165, 32, 39, -12),
-        (170, 1, 1, -12),
+        (-54, 1, 2, 56),
+        (-48, 29, 36, 43),
+        (-39, 45, 51, 33),
+        (-20, 60, 70, 17),
+        (0, 68, 83, 5),
+        (26, 73, 96, -6),
+        (43, 77, 102, -11),
+        (60, 77, 105, -13),
+        (78, 79, 108, -13),
+        (105, 82, 108, -14),
+        (125, 81, 102, -14),
+        (145, 72, 91, -13),
+        (161, 55, 70, -12),
+        (172, 32, 42, -10),
+        (177, 1, 1, -8),
     ]
+    alt = {0: 7, 1: 6}.get(idx, idx)
+    count = [36, 20, 10][level]
+    heights = [
+        [
+            -54,
+            -48,
+            -39,
+            -29,
+            -20,
+            -13,
+            -7,
+            -3,
+            1,
+            6,
+            11,
+            16,
+            20,
+            24,
+            29,
+            35,
+            42,
+            49,
+            56,
+            63,
+            69,
+            74,
+            80,
+            88,
+            99,
+            109,
+            118,
+            128,
+            138,
+            148,
+            157,
+            165,
+            172,
+            177,
+        ],
+        [
+            -54,
+            -46,
+            -34,
+            -20,
+            -7,
+            0,
+            11,
+            20,
+            26,
+            36,
+            47,
+            56,
+            65,
+            75,
+            90,
+            106,
+            124,
+            143,
+            158,
+            171,
+            177,
+        ],
+        [-54, -35, -8, 22, 45, 72, 108, 142, 166, 177],
+    ][level]
+    rows = np.array(profile)
+    for back in [False, True]:
+        start = len(V)
+        for j, h in enumerate(heights):
+            w, r, z0 = [np.interp(h, rows[:, 0], rows[:, i]) for i in (1, 2, 3)]
+            for i in range(count + 1):
+                a = pi * (i / count - 0.5) + (pi if back else 0)
+                x = w * sin(a)
+                z = z0 + r * cos(a)
+                if not back:
+                    # Orbital rim, recessed sockets, cheekbones and the nasal bridge/tip.
+                    def g(cx, cy, sx, sy):
+                        return exp(-(((abs(x) - cx) / sx) ** 2) - ((h - cy) / sy) ** 2)
 
-    def face(a, t):
-        y, w, r, cz = profile[round(t * 12)]
-        x = w * sin(a)
-        z = cz + r * cos(a)
-        socket = exp(-(((abs(x) - 34) / 24) ** 2) - ((y - 56) / 16) ** 2) * max(
-            cos(a), 0
-        )
-        return [x, y, z - 6 * socket], skin * (
-            0.72 + 0.28 * max(0, cos(a)) + 0.12 * t - 0.34 * socket - 0.08 * (y < 0)
-        )
-
-    surface(face, 32, 12)
-    oval((0, -52, -12), (58, 75, 61), skin * 0.8)
-    for s in (-1, 1):
-        oval((s * 80, 34, -1), (15, 29, 15), skin)
-        oval((s * 85, 36, 10), (8, 17, 6), skin * 0.68)
-        if idx == 5:
-            oval((s * 86, 8, 8), (5, 8, 5), rgb("ffcc65"))
-        # sclera, iris, pupil, catchlight, upper lid and brow
-        x = (33 if woman else 34) * s
-        oval((x, 55, 78), (16, 6, 8), rgb("ffe3bf"), s * 0.07)
-        oval((x, 56, 85), (6.5, 6.6, 2.5), rgb("425851") if idx % 2 else rgb("65402b"))
-        oval((x, 56, 87), (3.8, 4.4, 1.6), dark * 0.4)
-        oval((x - 2, 58, 89), (1.8, 1.8, 1), rgb("fffbe3"), n=6, m=4)
-        oval((x, 61, 83), (18, 2, 4), dark, s * 0.08)
-        oval(
-            (x, 76, 91),
-            (24, 4 if woman else 6, 5),
-            hair * 0.68,
-            s * (0.07 if idx in (1, 4, 5) else 0.16),
-        )
-        oval((s * 49, 74, 82), (11, 3, 5), hair * 0.7, -s * 0.34)
-        oval((s * 10, 22, 97), (9, 7, 9), skin * 0.91)
-        oval((s * 10, 18, 104), (5, 2.4, 3), dark)
-    oval((0, 43, 92), (9, 29, 11), skin * 1.04)
-    oval((0, 26, 101), (11, 9, 10), skin * 1.04)
-    oval((0, -5, 93), (21, 5, 5), rgb("a74e43") if woman else rgb("a15840"))
-    oval((0, -4, 98), (21, 1.7, 2), dark)
-    if beard:
-        oval((0, -29, 53), (69, 40, 49), hair)
-        for s in (-1, 1):
-            oval((s * 56, -1, 52), (19, 45, 22), hair, -s * 0.35)
-            oval((s * 19, 4, 99), (22, 8, 9), hair, -s * 0.3)
-            for i in range(4):
-                x = s * (i * 13 + 6)
-                lock(
-                    [
-                        (x, -72 + i * 6, 68 - i * 5),
-                        (x, -38, 93 - i * 6),
-                        (x, -13, 94 - i * 5),
-                    ],
-                    10,
-                    hair * (0.9 + i * 0.06),
-                )
-    # Layered crown, swept fringe and temple locks
-    oval((0, 101, -34), (95, 89, 96), hair)
-    oval((0, 136, 6), (88, 53, 87), hair * 1.08)
-    for s in (-1, 1):
-        oval((s * 72, 97, -9), (23, 53, 66), hair)
-        for i in range(4):
-            x = s * (70 + i * 5)
-            lock(
-                [
-                    (x, 33 - i * 6, 35 - 23 * i),
-                    (x, 86, 54 - 26 * i),
-                    (x * 0.92, 132, 44 - 21 * i),
-                    (x * 0.45, 179, 14 - 18 * i),
-                ],
-                13,
-                hair * (1 + 0.11 * i),
-            )
-    for i in range(-5, 6):
-        x = i * 14
-        lift = [8, 15, -3, 8, 22, 13][idx]
-        lock(
-            [
-                (
-                    x,
-                    111 - abs(i) * 5 + lift + 10 * sin(i * 0.73 + idx),
-                    86 - i * i * 0.99,
-                ),
-                (x + [-13, 14, -7, -16, 10, 18][idx], 148, 85 - i * i * 0.91),
-                (x * 0.75 + [-22, 22, -12, -18, 12, 20][idx], 172, 59 - i * i * 0.65),
-                (x * 0.4, 188, 11),
-            ],
-            15,
-            hair * (1 + 0.17 * cos(i * 4)),
-        )
-    if woman:
-        for sign in (-1, 1):
-            for i in range(3):
-                lock(
-                    [
-                        (sign * (83 + i * 4), -24 - i * 10, -43),
-                        (sign * 87, 14, -48 + i * 8),
-                        (sign * 85, 88, -40 + i * 14),
-                        (sign * 57, 152, -63),
-                    ],
-                    17,
-                    hair * (0.85 + 0.1 * i),
-                )
-        oval((0, 118, -119), (58, 58, 58), hair)
+                    dz = (
+                        6 * g(32, 74, 27, 10)
+                        - 7 * g(32, 56, 19, 10)
+                        + 7 * g(42, 36, 18, 14)
+                    )
+                    dz += (
+                        14 * g(0, 44, 10, 26)
+                        + 23 * g(0, 25, 12, 10)
+                        + 8 * g(12, 21, 7, 6)
+                    )
+                    dz += (
+                        5 * g(0, -3, 26, 5)
+                        + 4 * g(0, -11, 17, 5)
+                        + 6 * g(0, -32, 22, 11)
+                    )
+                    z += dz * cos(a)
+                if h > 88 or (back and h > 12):
+                    relief = (
+                        sin(a * 13 + h * 0.04 + idx) + 0.7 * cos(a * 19 - h * 0.07)
+                    ) * min(1, (h - 88) / 35 if h > 88 else 1)
+                    x += relief * sin(a) * 1.5
+                    z += relief * cos(a) * 1.5
+                V.append([x, h, z])
+                C.append([1, 1, 1])
+                uv.append(project(idx, x, h, back, a))
+                uv2.append(project(alt, x, h, back, a))
+                if i and j:
+                    t = len(V) - 1
+                    F.extend(
+                        [t - count - 2, t - count - 1, t - 1, t - count - 1, t, t - 1]
+                    )
+    # Rear volume of long hair, tied bun and hood.
+    if idx in (1, 2, 5):
+        start = len(V)
         if idx == 1:
-            for i in range(5):
+            oval((0, 89, -108), (42, 43, 37), np.ones(3))
+        elif idx == 2:
+            oval((0, 12, -71), (85, 89, 57), np.ones(3))
+        else:
+            oval((0, 22, -68), (99, 131, 71), np.ones(3))
+        for x, h, z in V[start:]:
+            uv.append(project(idx, x, h, True, x * 0.018))
+            uv2.append(project(alt, x, h, True, x * 0.018))
+    # Distinct ear, tragus and helix silhouettes on the sides of the head.
+    if level < 2:
+        for side in (-1, 1):
+            start = len(V)
+            oval((side * 74, 31, -5), (12, 25, 14), np.ones(3), -0.14 * side)
+            for x, h, z in V[start:]:
+                uv.append(project(idx, side * (72 + z * 0.29), h, False, 0))
+                uv2.append(project(alt, side * (72 + z * 0.29), h, False, 0))
+    # Sideburns soften the transition between the face and the back of the skull.
+    if idx not in (4, 5):
+        for side in (-1, 1):
+            for i in range(3 if level == 0 else 1):
+                start = len(V)
                 oval(
-                    (8 * sin(i * 3), 71 - i * 29, -126),
-                    (32 - i * 3, 30, 32 - i * 3),
-                    hair,
+                    (side * (74 + i * 2), 78 + i * 6, 2 - i * 17),
+                    (9, 40 + i * 6, 17),
+                    np.ones(3),
+                    0.08 * side,
                 )
-    if idx == 4:
-        oval((0, 146, -12), (105, 58, 115), rgb("a46a29"), 0.1)
-    if idx == 3:
-        oval((0, 147, -14), (106, 58, 115), rgb("dbb48b"), -0.14)
-    # A folded collar covers the seam at the root of the neck
-    cloth = rgb(["375778", "95392a", "3b6968", "975434", "76412a", "496342"][idx])
+                for x, h, z in V[start:]:
+                    uv.append(project(idx, x, h, True, z * 0.02))
+                    uv2.append(project(alt, x, h, True, z * 0.02))
+    oval((0, -49, -12), (54, 77, 59), rgb("a47155"))
+    cloth = rgb(["544636", "824633", "514739", "82422c", "674129", "44462b"][idx])
     for y, r, color in [
-        (-93, 108, cloth * 0.68),
-        (-78, 98, cloth),
-        (-68, 89, cloth * 1.1),
-        (-64, 86, rgb("d7a658")),
+        (-90, 105, cloth * 0.7),
+        (-80, 99, cloth),
+        (-72, 91, cloth * 0.88),
+        (-68, 88, cloth * 1.18),
     ]:
-        oval((0, y, -9), (r, 6 if y == -64 else 21, r * 0.97), color, 0.06)
-    oval((4, -88, 97), (15, 15, 6), rgb("e2ad53"))
-    oval((4, -88, 103), (9, 9, 4), rgb("3e776d"))
+        oval((0, y, -9), (r, 14, r * 0.96), color, 0.06)
 
 
 for idx, role in enumerate(
@@ -273,16 +316,75 @@ for idx, role in enumerate(
         p = mesh["primitives"][0]
         a = p["attributes"]
         v = arr(a["POSITION"])
+        # The quarry tunic's original "skirt" extended up to the shoulders.
+        # Transfer those vertices to the same limb/spine controls as the skin
+        # directly underneath. Preserve skirt motion below the belt.
+        if idx == 0:
+            from scipy.spatial import cKDTree
+
+            joint = arr(a["JOINTS_0"])
+            weight = arr(a["WEIGHTS_0"])
+            skirt = np.isin(
+                joint, [i for i, n in enumerate(names) if n.startswith("Skirt")]
+            )
+            cloth = (weight * skirt).sum(1) > 0.1
+            body = np.isin(
+                joint,
+                [
+                    i
+                    for i, n in enumerate(names)
+                    if n
+                    in (
+                        "Hips",
+                        "Spine",
+                        "Chest",
+                        "UpperChest",
+                        "LeftUpperArm",
+                        "RightUpperArm",
+                        "LeftLowerArm",
+                        "RightLowerArm",
+                        "LeftHand",
+                        "RightHand",
+                    )
+                ],
+            )
+            good = (weight * body).sum(1) > 0.8
+            allowed = np.flatnonzero(good & ~cloth & (v[:, 1] > 0.80))
+            match = cKDTree(v[allowed])
+            affected = np.flatnonzero(
+                cloth & ((v[:, 1] > 0.96) | (abs(v[:, 0]) > 0.245))
+            )
+            distance, ids = match.query(v[affected], k=6)
+            for i, near, dist in zip(affected, allowed[ids], distance):
+                amount = (
+                    min(1.0, max(0.0, (v[i, 1] - 0.96) / 0.075))
+                    if abs(v[i, 0]) < 0.245
+                    else 1.0
+                )
+                blend = np.bincount(
+                    joint[near].flatten(),
+                    (weight[near] / (0.001 + dist[:, None]) ** 2).flatten(),
+                    minlength=len(names),
+                )
+                blend *= amount / blend.sum()
+                np.add.at(blend, joint[i], weight[i] * (1 - amount))
+                joint[i] = np.argsort(-blend)[:4]
+                weight[i] = blend[joint[i]] / blend[joint[i]].sum()
+            a["JOINTS_0"] = add(joint, "VEC4", 5123)
+            a["WEIGHTS_0"] = add(weight, "VEC4")
         tri = arr(p["indices"]).reshape(-1, 3)
-        tri = tri[v[tri, 1].mean(axis=1) < y - 0.073]
+        centres = v[tri].mean(axis=1)
+        tri = tri[centres[:, 1] < y - 0.056 + np.clip(abs(centres[:, 0]) - 0.075, 0, 0.04)]
         p["indices"] = add(tri, "SCALAR", 5123)
         V = []
         C = []
         F = []
+        uv = []
+        uv2 = []
         sculpt()
-        pts = np.array(V) * [0.00113 if idx != 1 else 0.00106, 0.00106, 0.0011] + [
+        pts = np.array(V) * [0.00108 if idx != 1 else 0.00103, 0.00105, 0.00106] + [
             0,
-            y - 0.009,
+            y - 0.004,
             0.003,
         ]
         wt = np.clip((pts[:, 1] - y + 0.069) / 0.045, 0, 1)
@@ -321,7 +423,8 @@ for idx, role in enumerate(
         normals[norms < 1e-10] = [0, 1, 0]
         normals /= np.linalg.norm(normals, axis=1)[:, None]
         attr = dict(
-            TEXCOORD_0=add(pts[:, :2], "VEC2"),
+            TEXCOORD_0=add(uv + [[0, 0]] * (len(pts) - len(uv)), "VEC2"),
+            TEXCOORD_1=add(uv2 + [[0, 0]] * (len(pts) - len(uv2)), "VEC2"),
             POSITION=add(pts, "VEC3"),
             NORMAL=add(normals, "VEC3"),
             COLOR_0=add(C, "VEC3"),

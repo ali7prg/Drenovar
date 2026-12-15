@@ -3,8 +3,8 @@
   "generation": "v3 skinned portrait and wrist geometry on painted v2 body",
   "rig": "human_shared",
   "tris": {
-    "LOD0": 17194,
-    "LOD1": 7416,
+    "LOD0": 15780,
+    "LOD1": 7073,
     "LOD2": 2134
   },
   "bones": {

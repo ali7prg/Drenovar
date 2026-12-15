@@ -161,10 +161,10 @@ void vertex() {
 
 void fragment() {
 	vec4 c = albedo_color;
-	if (portrait) {
+	if (portrait && UV.x == 0.0) {
 		c.rgb = OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2));
 	}
-	if (use_albedo_texture) {
+	if (use_albedo_texture || (portrait && UV.x > 0.0)) {
 		vec2 uv_a = albedo_uv2 ? UV2 : UV;
 #ifdef CUTOUT
 		if (foliage_min_lod > 0.0) {

@@ -2848,6 +2848,11 @@ func reload_for_language() -> void:
 	get_tree().reload_current_scene.call_deferred()
 
 func _exit_tree() -> void:
+	# _ready yields before build_ui parents these three nodes. A close
+	# on the first launch frame must release the still-detached helpers.
+	for helper in [hud, action_ring, story_flow]:
+		if is_instance_valid(helper) and helper.get_parent() == null:
+			helper.free()
 	# Window scripts still compiling on a worker thread (v6_panels.warm_views) finish first; then the
 	# windows let go of the panels object (a reference cycle that otherwise outlives the scene).
 	v6_panels.dispose()
@@ -3671,6 +3676,13 @@ func warm_dioramas(deadline := Time.get_ticks_msec() + 60000) -> void:
 			get_tree().create_timer(0.5).timeout.connect(warm_dioramas.bind(deadline), CONNECT_ONE_SHOT)
 		return
 	var types: Array = V6_CARD_KEYS.keys() + ["B04", "B26", "B27"]
+	if DisplayServer.get_name() == "headless":
+		# The dummy texture storage also handles UnitStage's portraits on this
+		# frame. Warm the same cards and terrain textures on the main thread.
+		for type: String in types + ["tile"]:
+			BuildingStage.card_art(type)
+		BuildingStage.tile_materials()
+		return
 	for start in range(0, types.size(), 4):
 		var batch: Array = types.slice(start, start + 4)
 		BuildingStage.warm_art(batch)

@@ -179,12 +179,13 @@ func save() -> bool:
 	var ok := false
 	while true:
 		_save_again = false
-		var thread := Thread.new()
-		_save_thread = thread
-		thread.start(_write.bind(JSON.stringify(data)))
-		while thread.is_alive():
+		_save_thread = Thread.new()
+		_save_thread.start(_write.bind(JSON.stringify(data)))
+		while _save_thread != null and _save_thread.is_alive():
 			await Engine.get_main_loop().process_frame
-		ok = thread.wait_to_finish()
+		if _save_thread == null:
+			return _last_save_ok
+		ok = _save_thread.wait_to_finish()
 		_save_thread = null
 		if not _save_again:
 			break
@@ -195,8 +196,12 @@ func save() -> bool:
 ## The game is closing: a save still running finishes first (a thread must not outlive the game).
 func finish() -> void:
 	if _save_thread != null:
-		_save_thread.wait_to_finish()
+		_last_save_ok = _save_thread.wait_to_finish()
 		_save_thread = null
+		if _save_again:
+			_save_again = false
+			_last_save_ok = save_now()
+		_saving = false
 
 ## Blocking save (the game closing; QA).
 func save_now() -> bool:

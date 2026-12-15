@@ -124,7 +124,24 @@ var lead_usec := 0
 # ============================================================================================
 # Construction
 
-func setup(owner: Node3D, ground_meshes: Array) -> void:
+# A cold launch can be interrupted by a language reload or a window close.
+# Resume the suspended setup with false on exit, when no next frame is guaranteed.
+# Worker results are collected in _exit_tree before the coroutine releases its locals.
+signal _setup_tick(active: bool)
+var _setup_waiting := false
+
+func _next_setup_tick() -> void:
+	_setup_waiting = false
+	_setup_tick.emit(true)
+
+func _setup_frame() -> bool:
+	if not is_inside_tree():
+		return false
+	_setup_waiting = true
+	get_tree().process_frame.connect(_next_setup_tick, CONNECT_ONE_SHOT)
+	return await _setup_tick
+
+func setup(owner: Node3D, ground_meshes: Array) -> bool:
 	var started := Time.get_ticks_usec()
 	ForestFog.prepare_noise_async()
 	setup_stage = "data"
@@ -154,7 +171,8 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 		var data_task := WorkerThreadPool.add_task(load_data, true, "forest data")
 		_tasks.append(data_task)
 		while not WorkerThreadPool.is_task_completed(data_task):
-			await get_tree().process_frame
+			if not await _setup_frame():
+				return false
 		WorkerThreadPool.wait_for_task_completion(data_task)
 		_tasks.erase(data_task)
 		atlas = loaded.atlas
@@ -171,7 +189,8 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 			if entry.size() >= 5:
 				resource_look[id] = [int(entry[3]), float(entry[4])]
 	setup_ms.data = (Time.get_ticks_usec() - started) / 1000.0
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "landmarks.plan"
 	# Landmarks first: their pads take part in the terrain bake.
 	landmarks = ForestLandmarks.new()
@@ -181,26 +200,30 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	var plan_task := WorkerThreadPool.add_task(landmarks.plan.bind(atlas, masks, func(x: float, z: float) -> float: return ForestTerrain.base_height(x, z)), true, "forest landmarks plan")
 	_tasks.append(plan_task)
 	while not WorkerThreadPool.is_task_completed(plan_task):
-		await get_tree().process_frame
+		if not await _setup_frame():
+			return false
 	WorkerThreadPool.wait_for_task_completion(plan_task)
 	_tasks.erase(plan_task)
 	var t := Time.get_ticks_usec()
 	var key := "terrain_v%d_%s" % [ForestTerrain.TERRAIN_VERSION, atlas.atlas_id]
 	terrain = _cache.get(key)
 	if terrain == null:
-		await get_tree().process_frame
+		if not await _setup_frame():
+			return false
 		setup_stage = "terrain.new"
 		terrain = ForestTerrain.new(atlas)
 		terrain.extra_pads = landmarks.pads()
 		terrain.quarry_center = landmarks.quarry_center()
 		terrain.water_bodies = ForestWater.bodies(atlas)
-		await get_tree().process_frame
+		if not await _setup_frame():
+			return false
 		setup_stage = "terrain.shadows+tiles"
 		var shadows := []
 		var shadow_task := WorkerThreadPool.add_task(func() -> void: shadows.append(_crown_shadows()), true, "forest crown shadows")
 		_tasks.append(shadow_task)
 		while not WorkerThreadPool.is_task_completed(shadow_task):
-			await get_tree().process_frame
+			if not await _setup_frame():
+				return false
 		WorkerThreadPool.wait_for_task_completion(shadow_task)
 		_tasks.erase(shadow_task)
 		terrain.crown_shadows = shadows[0]
@@ -211,17 +234,20 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 		var tiles_task := WorkerThreadPool.add_task(terrain.read_tiles.bind(source_arrays), true, "forest terrain tiles")
 		_tasks.append(tiles_task)
 		while not WorkerThreadPool.is_task_completed(tiles_task):
-			await get_tree().process_frame
+			if not await _setup_frame():
+				return false
 		WorkerThreadPool.wait_for_task_completion(tiles_task)
 		_tasks.erase(tiles_task)
-		await get_tree().process_frame
+		if not await _setup_frame():
+			return false
 		# iPhone entry: the bake (pure array work, ~1-4 s) runs on a worker thread while the city keeps
 		# animating; nothing reads `terrain` before it is cached below
 		setup_stage = "terrain.bake (thread)"
 		var bake_task := WorkerThreadPool.add_task(terrain.bake, true, "forest terrain bake")
 		_tasks.append(bake_task)
 		while not WorkerThreadPool.is_task_completed(bake_task):
-			await get_tree().process_frame
+			if not await _setup_frame():
+				return false
 		WorkerThreadPool.wait_for_task_completion(bake_task)
 		_tasks.erase(bake_task)
 		_cache[key] = terrain
@@ -243,7 +269,8 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 				part.mesh = rebuilt
 				_apply_forest_ground(part)
 		if Time.get_ticks_usec() - slice > 4000:
-			await get_tree().process_frame
+			if not await _setup_frame():
+				return false
 			slice = Time.get_ticks_usec()
 	_cache.tiles = tiles
 	setup_ms.tiles = (Time.get_ticks_usec() - t) / 1000.0
@@ -253,10 +280,12 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	# light (their textures carry the painting's own light); the city keeps its sun.
 	ForestKit.light_dir = Basis.from_euler(SUN_ROTATION).z.normalized()
 	ForestKit.crown_light_dir = PAINT_LIGHT_DIR
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "kit"
 	kit = ForestKit.new(data, stage.scenery_material)
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "canopy+paths"
 	canopy = ForestCanopy.new()
 	canopy.name = "Canopy"
@@ -264,7 +293,8 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	occluders = ForestOccluders.new(self, canopy)
 	add_child(occluders)
 	_build_paths()
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "river+water"
 	if deferred_commit:
 		_pending_river = true
@@ -274,10 +304,12 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	water.name = "Water"
 	add_child(water)
 	water.build(atlas, func(x: float, z: float) -> float: return terrain.ground_height(x, z), _noise_texture())
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "quarry"
 	_build_quarry()
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "impostor meshes"
 	impostors = ForestImpostors.new()
 	impostors.name = "Impostors"
@@ -287,7 +319,8 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 		for variant in Rules.SPECIES_VARIANTS[species]:
 			var mesh := _tree_mesh(species, variant)
 			bake_list.append([mesh[2], canopy.meshes[mesh[0]].lods[0]])
-		await get_tree().process_frame       # iPhone entry: one species' meshes per frame
+		if not await _setup_frame():       # iPhone entry: one species' meshes per frame
+			return false
 	# pass 4: the bare white dead tree is a tree like the others (3D near, impostor far): a KIND_TREE mesh
 	# without an impostor is skipped where its cell draws impostors, so it was never seen
 	var dead_mesh := _dead_tree_mesh()
@@ -309,7 +342,8 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 			if file.ends_with(".glb") and FileAccess.file_exists(ForestKit.KIT_DIR + file):
 				kit_md5[file] = FileAccess.get_md5(ForestKit.KIT_DIR + file)
 	setup_stage = "impostors"
-	await impostors.bake(bake_list, SUN_ROTATION, stage.camera.environment, signature, kit_md5)
+	if not await impostors.bake(bake_list, SUN_ROTATION, stage.camera.environment, signature, kit_md5, _setup_frame):
+		return false
 	setup_stage = "fog"
 	canopy.impostors = impostors
 	setup_ms.impostors = (Time.get_ticks_usec() - t) / 1000.0
@@ -318,35 +352,43 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	add_child(fog)
 	var light: Vector3 = -stage.shadow_direction if stage.shadow_direction != Vector3.ZERO else Vector3(0.45, 0.74, 0.5)
 	while not ForestFog.noise_ready():
-		await get_tree().process_frame
-	await get_tree().process_frame
+		if not await _setup_frame():
+			return false
+	if not await _setup_frame():
+		return false
 	var fog_ground := func(x: float, z: float) -> float: return terrain.ground_height(x, z)
 	# 1022 (iPhone entry): the fog's grid, height map and billows are computed off the main thread.
 	var fog_task := WorkerThreadPool.add_task(ForestFog.prepare_build.bind(fog_ground), true, "forest fog prepare")
 	_tasks.append(fog_task)
 	while not WorkerThreadPool.is_task_completed(fog_task):
-		await get_tree().process_frame
+		if not await _setup_frame():
+			return false
 	WorkerThreadPool.wait_for_task_completion(fog_task)
 	_tasks.erase(fog_task)
 	fog.build(fog_ground, light)
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	fog.reveal_finished.connect(func() -> void: fog_reveal_finished.emit(fog_revision))
 	fog.target_applied.connect(_on_fog_target_applied)
 	landmarks.arena_clear_discs = [[ForestWater.POND_CENTER, ForestWater.POND_RADIUS + 4.5], [ForestWater.FALLS_LIP + ForestWater.FALLS_FACING * 2.0, 4.0]]
 	setup_stage = "landmarks.populate"
-	await landmarks.populate()
-	await get_tree().process_frame
+	if not await landmarks.populate(_setup_frame):
+		return false
+	if not await _setup_frame():
+		return false
 	setup_stage = "fog receivers"
 	_register_fog_receivers()
 	setup_ms.visuals = (Time.get_ticks_usec() - t) / 1000.0
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "adventure state"
 	if deferred_commit:
 		# the layer is still hidden: the first fog target (distance fields) is computed off the main thread
 		fog.threaded_snap = true
 		apply_adventure(initial_adventure)
 		while fog.target_pending():
-			await get_tree().process_frame
+			if not await _setup_frame():
+				return false
 		fog.threaded_snap = false
 	else:
 		apply_adventure({})
@@ -355,6 +397,7 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	set_process(true)
 	ready_for_frame = true
 	print("ForestWorld: ready ", setup_ms, " kit=", kit.kit_status().missing.size(), " missing kit assets")
+	return true
 
 
 ## Applies what a deferred setup kept aside (see deferred_commit).
@@ -1751,3 +1794,8 @@ func _exit_tree() -> void:
 	_tasks.clear()
 	# A cold shutdown can happen before fog.build() joins the noise task.
 	ForestFog._finish_noise_task()
+	if _setup_waiting:
+		_setup_waiting = false
+		if get_tree().process_frame.is_connected(_next_setup_tick):
+			get_tree().process_frame.disconnect(_next_setup_tick)
+		_setup_tick.emit(false)

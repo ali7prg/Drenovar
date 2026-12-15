@@ -382,7 +382,9 @@ func clearances() -> Array:
 
 
 ## Instantiates every delivered asset; logs missing ones. Safe to call again (picks up new files).
-func populate() -> void:
+## False only when the owning forest cancelled setup. Standalone callers
+## can still populate without a frame callback.
+func populate(next_frame := Callable()) -> bool:
 	for child in get_children():
 		child.free()
 	items.clear()
@@ -420,11 +422,23 @@ func populate() -> void:
 					held[path] = ResourceLoader.load_threaded_get(path) if status == ResourceLoader.THREAD_LOAD_LOADED else null
 		if not pending and queue.is_empty():
 			break
-		await tree.process_frame
+		if next_frame.is_valid():
+			if not await next_frame.call():
+				# Match every accepted request before the scene is destroyed.
+				for path in wanted:
+					if not held.has(path):
+						ResourceLoader.load_threaded_get(path)
+				return false
+		else:
+			await tree.process_frame
 	var slice := Time.get_ticks_usec()
 	for placement in placements:
 		if tree != null and Time.get_ticks_usec() - slice > 8000:
-			await tree.process_frame
+			if next_frame.is_valid():
+				if not await next_frame.call():
+					return false
+			else:
+				await tree.process_frame
 			slice = Time.get_ticks_usec()
 		var proc: bool = String(placement.id).begins_with("proc_")
 		var paths := [] if proc else lod_paths(placement.id, placement.get("dir", ""))
@@ -475,6 +489,7 @@ func populate() -> void:
 		loaded[placement.id] = paths[0] if not proc else "procedural (kit wood)"
 		_set_lod(items[-1], 1)
 	_populate_arena()
+	return true
 
 
 ## [LOD0, LOD1, LOD2] files of a landmark id ("" when missing). dir: asset folder override

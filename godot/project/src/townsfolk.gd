@@ -771,15 +771,26 @@ func pad(p: Person, extra: float) -> void:
 		p.starts[i] += extra
 	p.cycle += extra
 
+# Rebuilding may span multiple frames. Wake all pending plans on exit,
+# including a superseded one that has not yet seen the new build_serial.
+signal _slice_tick(active: bool)
+
+func _next_walk_frame() -> void:
+	_slice_tick.emit(true)
+
 ## Next slice of a background plan; false when a newer plan has started, the town was laid out again since this one
 ## started (it is stale: present() plans anew on the new layout) or the town is gone.
 func next_slice(serial: int) -> bool:
+	if serial != build_serial:
+		return false
 	if sync_build or Time.get_ticks_usec() - slice_start < SLICE_USEC:
 		return serial == build_serial
 	if not is_inside_tree():
 		return false
-	await get_tree().process_frame
-	if not is_instance_valid(self) or not is_inside_tree():
+	if not get_tree().process_frame.is_connected(_next_walk_frame):
+		get_tree().process_frame.connect(_next_walk_frame, CONNECT_ONE_SHOT)
+	var active: bool = await _slice_tick
+	if not active or not is_instance_valid(self) or not is_inside_tree():
 		return false
 	slice_start = Time.get_ticks_usec()
 	last_build_frames += 1
@@ -804,6 +815,9 @@ func _exit_tree() -> void:
 		seen.clear()
 	build_serial += 1
 	building = false
+	if get_tree().process_frame.is_connected(_next_walk_frame):
+		get_tree().process_frame.disconnect(_next_walk_frame)
+	_slice_tick.emit(false)
 
 func lot_type(lot: Dictionary) -> String:
 	return str(stage.city_base_type(str(lot.get("type", ""))))

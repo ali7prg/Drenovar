@@ -5386,7 +5386,9 @@ func attach_forest_world(gate := Callable()) -> void:
 	var adventure: Variant = forest_last_state.get("adventure")
 	world.initial_adventure = adventure if adventure is Dictionary else {}
 	add_child(world)
-	await world.setup(self, city_ground_meshes)
+	if not await world.setup(self, city_ground_meshes):
+		forest_attach_state = "failed"
+		return
 	if not is_instance_valid(world) or not is_inside_tree():
 		forest_attach_state = "failed"
 		return
@@ -5413,7 +5415,8 @@ func _setup_forest_world() -> void:
 		return
 	forest_world = script.new()
 	add_child(forest_world)
-	await forest_world.setup(self, city_ground_meshes)
+	if not await forest_world.setup(self, city_ground_meshes):
+		return
 	apply_pads_to_ground(true)
 
 # --- Building placement (construction mode) ------------------------------------

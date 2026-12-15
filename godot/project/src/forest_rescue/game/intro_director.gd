@@ -21,6 +21,10 @@ var game: Node
 var mode := ""
 var elapsed := 0.0
 var requested := false
+# An interrupted sign-in or a refused automatic start must not queue another
+# POST on every frame. An explicit tap can still retry immediately.
+var retry_after_msec := 0
+var retry_player := ""
 var replaying := false
 var camera_home := {}
 var camera_user_took := false
@@ -73,6 +77,8 @@ func evaluate() -> void:
 	if presenting() or requested or not game.client.unlocked():
 		return
 	var intro := intro_state()
+	if retry_after_msec > Time.get_ticks_msec() and retry_player == str(game.main.player_id):
+		return
 	if String(intro.get("status", "")) == "pending" and bool(intro.get("offer", false)) and not bool(intro.get("deferred", false)) and safe():
 		start_offered()
 
@@ -98,13 +104,20 @@ func invite_pressed() -> void:
 
 func start_offered() -> void:
 	requested = true
+	var for_player := str(game.main.player_id)
 	mode = "waiting"
 	var fields := {"reducedMotion":true} if game.reduced_motion else {}
 	var result: Dictionary = await game.request_action("start_intro", fields, "adventure_intro")
 	requested = false
-	if not bool(result.get("ok", false)):
+	if for_player != str(game.main.player_id):
 		mode = ""
 		return
+	if not bool(result.get("ok", false)):
+		retry_player = for_player
+		retry_after_msec = Time.get_ticks_msec() + 5000
+		mode = ""
+		return
+	retry_after_msec = 0
 	if mode == "waiting":
 		begin(false)
 

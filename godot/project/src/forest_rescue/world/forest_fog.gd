@@ -42,7 +42,7 @@ static var _noise_image: Image
 static var _noise3d_images: Array[Image] = []
 static var _noise_task := -1
 ## Checkpoint reveals computing on the pool (1032): waited for when the fog leaves the tree.
-var _jobs: Array[int] = []
+var _jobs := {}
 
 
 static func prepare_noise_async() -> void:
@@ -539,27 +539,40 @@ func set_target(bits: PackedByteArray, anchors: PackedByteArray, animate: bool, 
 		return
 	_target_serial += 1
 	var serial := _target_serial
-	var tops: PackedFloat32Array
-	var sdf: PackedFloat32Array
 	if ((animate and target_bits.size() == BYTES) or threaded_snap) and is_inside_tree():
-		# iPhone hot path: a checkpoint reveal during play computes the distance fields on a worker thread
-		# (the main thread keeps drawing); the newest target wins
-		var job := {}
+		# Keep the main thread drawing, but never suspend a coroutine that
+		# owns the fog script across scene replacement. Only the worker
+		# writes the result until _collect_targets has joined its task.
+		var result := {}
 		var task := WorkerThreadPool.add_task(func() -> void:
-			job.tops = fog_tops(bits)
-			job.sdf = signed_distance(bits))
-		_jobs.append(task)
-		while not WorkerThreadPool.is_task_completed(task):
-			await get_tree().process_frame
+			result.tops = fog_tops(bits)
+			result.sdf = signed_distance(bits))
+		_jobs[task] = { "serial": serial, "bits": bits, "anchors": anchors,
+			"animate": animate, "seconds": seconds, "result": result }
+		if not get_tree().process_frame.is_connected(_collect_targets):
+			get_tree().process_frame.connect(_collect_targets)
+		return
+	_apply_target(serial, bits, anchors, animate, seconds, fog_tops(bits), signed_distance(bits))
+
+
+func _collect_targets() -> void:
+	for task: int in _jobs.keys():
+		if not WorkerThreadPool.is_task_completed(task):
+			continue
 		WorkerThreadPool.wait_for_task_completion(task)
+		var work: Dictionary = _jobs[task]
 		_jobs.erase(task)
-		if serial != _target_serial:
-			return
-		tops = job.tops
-		sdf = job.sdf
-	else:
-		tops = fog_tops(bits)
-		sdf = signed_distance(bits)
+		if work.serial == _target_serial:
+			_apply_target(work.serial, work.bits, work.anchors, work.animate, work.seconds,
+				work.result.tops, work.result.sdf)
+			if not is_inside_tree():
+				return
+	if _jobs.is_empty():
+		get_tree().process_frame.disconnect(_collect_targets)
+
+
+func _apply_target(serial: int, bits: PackedByteArray, anchors: PackedByteArray, animate: bool,
+		seconds: float, tops: PackedFloat32Array, sdf: PackedFloat32Array) -> void:
 	var previous := target_bits
 	target_bits = bits
 	anchor_bits = anchors if anchors.size() == BYTES else PackedByteArray()
@@ -730,6 +743,8 @@ func displayed_clear(x: float, z: float) -> float:
 
 ## A scene reload while a reveal's distance fields are computing: the job finishes first.
 func _exit_tree() -> void:
-	for task in _jobs:
+	if get_tree().process_frame.is_connected(_collect_targets):
+		get_tree().process_frame.disconnect(_collect_targets)
+	for task: int in _jobs:
 		WorkerThreadPool.wait_for_task_completion(task)
 	_jobs.clear()

@@ -2871,6 +2871,12 @@ func free_current_scene() -> void:
 	drain_retired_scenes(true)
 
 func prewarm_may_continue() -> bool:
+	# A stationary camera during the Gravedigger fight is not idle time.
+	# Defer the unrelated world tiles, including slices of an existing load.
+	# An explicit map switch clears background_gate in show_scene().
+	if grave_replay or (map_name == "city" and is_instance_valid(forest_game) and \
+			is_instance_valid(forest_game.actors) and not forest_game.actors.grave_frame.is_empty()):
+		return false
 	return fingers.is_empty() and not dragging and not camera_moving_now and not scene_loading and \
 		Time.get_ticks_msec() - last_interaction_msec >= PREWARM_QUIET_MSEC
 

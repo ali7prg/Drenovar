@@ -2497,5 +2497,22 @@
  "Гостевое поселение открывается только на этом устройстве. Сохранить его по почте, прежде чем перейти?": "A guest settlement opens only on this device. Save it with an email address before you switch?",
  "Поселение сохранено за адресом %s. На другом устройстве войдите по коду из письма.": "Your settlement is saved with %s. On another device, sign in with a code from an email.",
  "Поселение ещё не сохранено: оно открывается только на этом устройстве. Сохраните его по почте — пароль не нужен.": "Your settlement is not saved yet: it opens only on this device. Save it with an email address. No password needed.",
- "На этом устройстве вход будет закрыт. Вернуться можно в любой момент по коду, который придёт на %s.": "You will be signed out on this device. You can come back at any time with a code sent to %s."
+ "На этом устройстве вход будет закрыт. Вернуться можно в любой момент по коду, который придёт на %s.": "You will be signed out on this device. You can come back at any time with a code sent to %s.",
+ "Нет доступа к старой игре?": "Lost access to the old app?",
+ "Восстановление города": "Recover a settlement",
+ "Для города, который вы перенесли из старой веб-игры. Подтвердите прежний аккаунт ChatGPT в браузере. Другие города останутся на устройстве.": "For a settlement you moved from the old web game. Confirm your original ChatGPT account in your browser. Your other settlements will stay on this device.",
+ "Восстановить из веб-игры": "Recover from the web game",
+ "В течение 5 минут введите эти 8 знаков только на сайте DRENOVAR. Нажмите «Разрешить вход», затем вернитесь в игру и проверьте вход.": "Enter these 8 characters on the DRENOVAR site within 5 minutes. Tap Allow sign-in, then return to the app and check your sign-in.",
+ "Открыть старую игру в браузере": "Open the old game in your browser",
+ "Код истёк. Начните восстановление снова.": "This code expired. Start recovery again.",
+ "Не удалось открыть браузер. Повторите попытку.": "Could not open the browser. Try again.",
+ "Не удалось проверить вход. Проверьте связь и повторите.": "Could not verify your sign-in. Check your connection and try again.",
+ "Для этого аккаунта перенос не подтверждён. Проверьте, что в браузере открыт прежний аккаунт.": "Could not verify a transferred settlement. Check that you are signed in to your original account in the browser.",
+ "Сервер не подтвердил доступность восстановления. Повторите позже.": "Recovery is currently unavailable. Try again later.",
+ "Подтверждение ещё не получено. Завершите вход в браузере.": "Waiting for confirmation. Finish signing in with your browser.",
+ "Город восстановлен": "Settlement recovered",
+ "Зданий уровня V": "Level V buildings",
+ "Убедитесь, что это ваш город. Для входа на новом устройстве привяжите почту и подтвердите её кодом из письма.": "Check that this is your settlement. To sign in on a new device, link your email and enter the code we send you.",
+ "Привязать Gmail или другую почту": "Link Gmail or another email",
+ "Почта уже привязана": "Email already linked"
 }

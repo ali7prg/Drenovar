@@ -55,7 +55,7 @@ func run() -> void:
 	# Check the imported files through the release remaps, not the source tree.
 	# The production terrain uses its own water, forest shaders and geometry.
 	if mobile_accounts:
-		if str(ProjectSettings.get_setting("application/config/build_number")) != "1035" or game.display_build() != "1036.3":
+		if str(ProjectSettings.get_setting("application/config/build_number")) != "1035" or game.display_build() != "1036.4":
 			failures.append("wrong map protocol or SideStore revision")
 		if not game.stage.has_method("raw_city_height") or game.data.water.is_empty():
 			failures.append("production river data missing")
@@ -162,6 +162,35 @@ func verify_native_entry(game, failures: Array[String]) -> void:
 	for node in body.find_children("*", "", true, false):
 		if (node is Button or node is Label) and "chatgpt" in str(node.text).to_lower():
 			failures.append("legacy provider in native sign-in")
+	# On a clean mobile launch there is no implicit browser sign-in. The optional
+	# recovery entry must stay local until the owner deliberately goes to Safari.
+	var recovery := body.find_child("LegacyRecovery", true, false) as Button
+	if recovery == null or not recovery.is_visible_in_tree():
+		failures.append("missing optional town recovery")
+		return
+	recovery.pressed.emit()
+	await process_frame
+	var start := body.find_child("LegacyStart", true, false) as Button
+	if start == null:
+		failures.append("missing recovery confirmation")
+		return
+	start.pressed.emit()
+	var limit := Time.get_ticks_msec() + 6000
+	while game.account_flow.signing and Time.get_ticks_msec() < limit:
+		await process_frame
+	var pending: Dictionary = game.account_flow.pending_recovery()
+	var plate = body.find_child("LoginCode", true, false)
+	var cancel := body.find_child("LegacyCancel", true, false) as Button
+	if pending.is_empty() or plate == null or cancel == null or not body.find_child("LegacyCheck", true, false) is Button or not body.find_child("LegacyBrowser", true, false) is Button:
+		failures.append("recovery controls missing")
+		return
+	if plate.code != str(pending.proof).sha256_text().left(8).to_upper() or game.api.requests_total != 0 or game.old_api.requests_total != 0 or not game.account_flow.vault.profiles().is_empty():
+		failures.append("unexpected approval code, profile or remote login")
+	cancel.pressed.emit()
+	while game.account_flow.signing and Time.get_ticks_msec() < limit:
+		await process_frame
+	if not game.account_flow.pending_recovery().is_empty() or not game.account_flow.vault.active().is_empty():
+		failures.append("cancelling legacy recovery left a pending login or switched accounts")
 	var pair := body.find_child("EnterPair", true, false) as Button
 	if pair == null:
 		failures.append("missing previous-installation transfer")

@@ -13,7 +13,7 @@ name: DRENOVAR iOS test IPA (repack on Linux)
 on:
   workflow_dispatch:
   push:
-    branches: [claude/kind-babbage-4swyw3, codex/ios-mail-1036-3]
+    branches: [claude/kind-babbage-4swyw3, codex/ios-recovery-1036-4]
     paths: [godot/ios-build-request.txt]
 
 
@@ -55,11 +55,11 @@ jobs:
           PY
           )
           test -n "$version" && test -n "$build" || { echo "::error::no iOS preset version in export_presets.cfg"; exit 1; }
-          if [ "$GITHUB_REF" = "refs/heads/codex/ios-mail-1036-3" ]; then
-            test "$build" = "1036.3"
+          if [ "$GITHUB_REF" = "refs/heads/codex/ios-recovery-1036-4" ]; then
+            test "$build" = "1036.4"
             test "$bundle" = "com.drenovar.game.v6test.rc1036"
             grep -Fx 'config/build_number="1035"' godot/project/project.godot
-            # Only the cancellation hook may differ from the reviewed 1035 terrain blob.
+            # Only these three cancellation checks may differ from the reviewed 1035 terrain blob.
             python3 - <<'PY'
           import hashlib
           from pathlib import Path
@@ -68,6 +68,11 @@ jobs:
           original = b'\tawait ForestFlags.load_staged(ForestFlags.WORLD_LAYER, get_tree(), gate, "world")'
           assert scene.count(guarded)==1
           legacy = scene.replace(guarded, original)
+          for target, abort in [(b"world", b'\t\tforest_attach_state = "failed"\n'), (b"forest_world", b"")]:
+              call = b"await " + target + b".setup(self, city_ground_meshes)"
+              guarded_call = b"\tif not " + call + b":\n" + abort + b"\t\treturn"
+              assert legacy.count(guarded_call) == 1
+              legacy = legacy.replace(guarded_call, b"\t" + call)
           assert hashlib.sha1(b"blob "+str(len(legacy)).encode()+b"\0"+legacy).hexdigest()=="97c4e3ef7c667eb4ba6e84e1e4a1197215b06a7a"
           PY
           fi
@@ -95,7 +100,7 @@ jobs:
           python3 godot/tools/ios-template.py "$templates/ios.zip"
           echo "${GODOT_VERSION}.stable" > "$templates/version.txt"
       - name: Reuse verified building assets shared by both maps
-        if: github.ref == 'refs/heads/codex/ios-mail-1036-3' && steps.meta.outputs.build == '1036.3'
+        if: github.ref == 'refs/heads/codex/ios-recovery-1036-4' && steps.meta.outputs.build == '1036.4'
         id: art
         env:
           GH_TOKEN: ${{ github.token }}
@@ -129,7 +134,7 @@ jobs:
           grep -q '"failures":\[\]' "$RUNNER_TEMP/verify.log"
           cp "$RUNNER_TEMP/export/DRENOVAR.pck" "$RUNNER_TEMP/DRENOVAR-game-${{ steps.meta.outputs.build }}.pck"
       - name: Confirm saved profile isolation and the production terrain in the exported game
-        if: github.ref == 'refs/heads/codex/ios-mail-1036-3'
+        if: github.ref == 'refs/heads/codex/ios-recovery-1036-4'
         run: |
           set -euo pipefail
           grep -Fx 'MAP_1035 points=2079 height_mismatch=0 water_mismatch=0' "$RUNNER_TEMP/verify.log"
@@ -163,28 +168,28 @@ jobs:
             ${{ runner.temp }}/DRENOVAR-game-${{ steps.meta.outputs.build }}.pck
             ${{ runner.temp }}/DRENOVAR-game-evidence-${{ steps.meta.outputs.build }}.zip
           retention-days: 3
-      - name: Attach the isolated 1036.3 build to a new owner draft
-        if: github.ref == 'refs/heads/codex/ios-mail-1036-3' && steps.meta.outputs.bundle == 'com.drenovar.game.v6test.rc1036' && steps.meta.outputs.build == '1036.3'
+      - name: Attach the isolated 1036.4 build to a new owner draft
+        if: github.ref == 'refs/heads/codex/ios-recovery-1036-4' && steps.meta.outputs.bundle == 'com.drenovar.game.v6test.rc1036' && steps.meta.outputs.build == '1036.4'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=ios-sidestore-v0.6.0-b1036-3
-          ipa=DRENOVAR-game-1036.3.ipa
+          tag=ios-sidestore-v0.6.0-b1036-4
+          ipa=DRENOVAR-game-1036.4.ipa
           (cd "$RUNNER_TEMP" && sha256sum "$ipa" > "$ipa.sha256")
           # No clobber, publishing or reuse of the previous candidate's assets.
           gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
-            --title "DRENOVAR 1036.3 · iPhone для SideStore · почта и карта действующего сервера" \
-            --notes-file godot/runtime-audit-1036.3/RELEASE-RU.md \
+            --title "DRENOVAR 1036.4 · iPhone для SideStore · восстановление города и привязка почты" \
+            --notes-file godot/runtime-audit-1036.4/RELEASE-RU.md \
             "$RUNNER_TEMP/$ipa" "$RUNNER_TEMP/$ipa.sha256"
       - name: Download the private candidate, compare checksums and re-open the exact archive
-        if: github.ref == 'refs/heads/codex/ios-mail-1036-3'
+        if: github.ref == 'refs/heads/codex/ios-recovery-1036-4'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=ios-sidestore-v0.6.0-b1036-3
-          ipa=DRENOVAR-game-1036.3.ipa
+          tag=ios-sidestore-v0.6.0-b1036-4
+          ipa=DRENOVAR-game-1036.4.ipa
           tmp=$(mktemp -d)
           gh release download "$tag" --dir "$tmp" --pattern "$ipa*"
           (cd "$tmp"; sha256sum -c "$ipa.sha256"; unzip -tq "$ipa")
@@ -192,7 +197,7 @@ jobs:
           unzip -p "$tmp/$ipa" Payload/DRENOVAR.app/DRENOVAR.pck > "$tmp/readback.pck"
           cmp "$tmp/readback.pck" "$RUNNER_TEMP/export/DRENOVAR.pck"
           sha256sum "$tmp/$ipa" "$tmp/readback.pck"
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=40" --jq '.[] | select(.tag_name=="ios-sidestore-v0.6.0-b1036-3" and .draft==true) | .target_commitish, .html_url, .assets[].browser_download_url'
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=40" --jq '.[] | select(.tag_name=="ios-sidestore-v0.6.0-b1036-4" and .draft==true) | .target_commitish, .html_url, .assets[].browser_download_url'
       - name: Publish as a test pre-release (direct download link)
         if: steps.meta.outputs.bundle != 'com.drenovar.game.v6test.rc1036'
         env:

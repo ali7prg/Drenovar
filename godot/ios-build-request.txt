@@ -16,3 +16,4 @@ material fix, whole-unit portraits.
 Build re-requested: 1023 (0.6.0), 2026-11-23: run 141 built the IPA but could not publish it (release notes godot/runtime-audit-1023/RELEASE-RU.md were missing); notes added, the workflow now checks them first.
 2026-12-15 · 1036.3 owner draft only. Production geometry 1035 and email accounts, isolated bundle.
 2026-12-15 · Retry 1036.3 after correcting camera teardown in the terrain test, draining forest loaders and verifying stale player selection recovery.
+2026-12-15 · 1036.4 isolated owner draft. Restore a migrated settlement only after Site approval, link email and cancel interrupted scene setup.

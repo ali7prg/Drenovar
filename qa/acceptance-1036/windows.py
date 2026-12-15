@@ -50,8 +50,18 @@ if build=='1036' and pack!='8419c47565d92f0c17d8356a228e9a1c1743e584c3665beeb234
 # --hosted keeps the real accounts screen, both endpoints are unused local ports.
 # This route stops before the first account or guest command. Never use an owner profile.
 env = {**os.environ, 'APPDATA':str(profiles), 'DRENOVAR_PC_WINDOW':'keep','DRENOVAR_LANGUAGE':lang}
+# The archived project defaults to fullscreen (1024x768 on a hosted runner).
+# Override only the display settings in this disposable test directory.
+# The SHA-verified EXE and PCK are untouched. Assert screenshot dimensions.
+width,height=map(int,size.split('x'))
+(exe.parent/'override.cfg').write_text(
+    '[display]\nwindow/size/mode=0\nwindow/size/mode.drenovar_pc=0\n'
+    f'window/size/window_width_override.drenovar_pc={width}\n'
+    f'window/size/window_height_override.drenovar_pc={height}\n','utf-8')
 log = root/'engine.log'
-cmd = [str(exe),'--resolution',size,'--windowed','--log-file',str(log),'--',
+# Windows Server has no audio endpoint. Keep all engine errors fatal.
+print('TEST_SCOPE renderer=windowed audio=Dummy sound=untested')
+cmd = [str(exe),'--audio-driver','Dummy','--resolution',size,'--windowed','--log-file',str(log),'--',
        '--server=http://127.0.0.1:1','--old-server=http://127.0.0.1:1','--hosted',
        '--autoplay-out='+str(dest),'--autoplay=accounts','--autoplay-step=first',
        '--autoplay-skip-at=20','--autoplay-quit']
@@ -85,5 +95,11 @@ if data['vault']['profiles'] != 0 or data['vault']['active_player']:
     raise SystemExit('Unexpected profile on runner')
 for suffix in ('first-launch-loading','save-window'):
     shot, = dest.glob('??-'+suffix+'.png')
+    with open(shot, 'rb') as src:
+        header=src.read(24)
+    actual=(int.from_bytes(header[16:20],'big'),int.from_bytes(header[20:24],'big'))
+    print('MEASURED_VIEW_SIZE',suffix,actual)
+    if actual != (width,height):
+        raise SystemExit('Viewport size differs from requested dimensions')
     if shot.stat().st_size<1024:
         raise SystemExit('Invalid screenshot')

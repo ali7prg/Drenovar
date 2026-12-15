@@ -39,6 +39,9 @@ for(const build of [null,'1034','1035','1036.2','1036']){
  }
 }
 console.log('STAGING_API_OK count=8');
-const web=await request('/');
+// The root has no web client. Only fetch it when investigating that response.
+if(process.argv.includes('--web-root')){
+ const web=await request('/');
 console.log('WEB_ONLY',JSON.stringify({status:web.status,bytes:web.bytes,
  webClientAbsent:web.status===503 && /Веб-клиент/.test(web.data?.error ?? '')}));
+}

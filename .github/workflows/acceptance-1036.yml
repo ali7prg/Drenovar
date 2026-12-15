@@ -45,6 +45,7 @@ jobs:
       - name: Verify ZIP and run its own executable with the graphical first-launch route
         run: python qa/acceptance-1036/windows.py ${{ matrix.build }} ${{ matrix.size }} ${{ matrix.lang }}
       - name: First-launch previews from the game viewport only
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing

@@ -48,12 +48,13 @@ func can_render() -> bool:
 ## meshes: Array of [key: String, mesh: Mesh]. sun_rotation: the city sun's rotation (radians).
 ## signature: export-safe content signature (ForestWorld: bake keys, looks, kit json / shader digests);
 ## editor_check: kit GLB md5s (editor only: an exported pack has no raw .glb), stored with the shipped bake.
-func bake(meshes: Array, sun_rotation: Vector3, environment: Environment, signature := "", editor_check := {}) -> void:
+func bake(meshes: Array, sun_rotation: Vector3, environment: Environment, signature := "", editor_check := {}, next_frame := Callable()) -> bool:
 	var digest := ("%s|%s|%d|%d|%.4f,%.4f,%.4f" % [signature, BAKE_VERSION, CELL_PIXELS, YAWS,
 		sun_rotation.x, sun_rotation.y, sun_rotation.z]).md5_text()
 	var cache := "user://forest_rescue_v1_impostors_%s" % digest
 	if _atlas == null and not signature.is_empty():
-		await _load_shipped(digest, editor_check)
+		if not await _load_shipped(digest, editor_check, next_frame):
+			return false
 		if _atlas == null:
 			_load_cache(cache)
 			if _atlas != null:
@@ -63,7 +64,8 @@ func bake(meshes: Array, sun_rotation: Vector3, environment: Environment, signat
 		if not _cells.has(entry[0]):
 			pending.append(entry)
 	if not pending.is_empty() and can_render():
-		await _render(pending, sun_rotation, environment)
+		if not await _render(pending, sun_rotation, environment, next_frame):
+			return false
 		source = "baked"
 		if not signature.is_empty():
 			_save_cache(cache)
@@ -76,6 +78,7 @@ func bake(meshes: Array, sun_rotation: Vector3, environment: Environment, signat
 		material.set_shader_parameter("atlas", _atlas)
 		material.set_shader_parameter("grid", float(_grid))
 		quad = _make_quad()
+	return true
 
 
 func has_impostor(key: String) -> bool:
@@ -106,14 +109,16 @@ func _make_quad() -> ArrayMesh:
 	return mesh
 
 
-func _render(pending: Array, sun_rotation: Vector3, environment: Environment) -> void:
+func _render(pending: Array, sun_rotation: Vector3, environment: Environment, next_frame: Callable) -> bool:
 	var total := _cells.size() / 1 + pending.size() * YAWS
 	var existing := 0
 	for key in _cells:
 		existing += YAWS
 	total = existing + pending.size() * YAWS
-	_grid = maxi(1, ceili(sqrt(float(total))))
-	var atlas_image := Image.create(_grid * CELL_PIXELS, _grid * CELL_PIXELS, false, Image.FORMAT_RGBA8)
+	# Commit the shared atlas metadata only after all viewports have rendered.
+	var additions := {}
+	var grid := maxi(1, ceili(sqrt(float(total))))
+	var atlas_image := Image.create(grid * CELL_PIXELS, grid * CELL_PIXELS, false, Image.FORMAT_RGBA8)
 	atlas_image.fill(Color(0, 0, 0, 0))
 	if _atlas != null:
 		var old := _atlas.get_image()
@@ -174,11 +179,15 @@ func _render(pending: Array, sun_rotation: Vector3, environment: Environment) ->
 			camera.current = true
 			add_child(viewport)
 			viewports.append([viewport, cell + y])
-		_cells[entry[0]] = info
+		additions[entry[0]] = info
 		cell += YAWS
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await get_tree().process_frame
+	for frame in 3:
+		if next_frame.is_valid():
+			if not await next_frame.call():
+				# The temporary viewports are children of this retiring node.
+				return false
+		else:
+			await get_tree().process_frame
 	for item in viewports:
 		var viewport: SubViewport = item[0]
 		var index: int = item[1]
@@ -186,37 +195,45 @@ func _render(pending: Array, sun_rotation: Vector3, environment: Environment) ->
 		if image != null and not image.is_empty():
 			image.convert(Image.FORMAT_RGBA8)
 			atlas_image.blit_rect(image, Rect2i(0, 0, CELL_PIXELS, CELL_PIXELS),
-				Vector2i((index % _grid) * CELL_PIXELS, (index / _grid) * CELL_PIXELS))
+				Vector2i((index % grid) * CELL_PIXELS, (index / grid) * CELL_PIXELS))
 		viewport.queue_free()
 	atlas_image.fix_alpha_edges()   # bleed colour into transparent texels (no dark mip halos)
 	atlas_image.generate_mipmaps()
 	_atlas = ImageTexture.create_from_image(atlas_image)
+	_grid = grid
+	_cells.merge(additions, true)
+	return true
 
 
-func _load_shipped(digest: String, editor_check: Dictionary) -> void:
+func _load_shipped(digest: String, editor_check: Dictionary, next_frame: Callable) -> bool:
 	if not FileAccess.file_exists(SHIPPED_JSON) or not ResourceLoader.exists(SHIPPED_PNG):
 		shipped_note = "missing json %s / png %s" % [FileAccess.file_exists(SHIPPED_JSON), ResourceLoader.exists(SHIPPED_PNG)]
-		return
+		return true
 	var info: Variant = JSON.parse_string(FileAccess.get_file_as_string(SHIPPED_JSON))
 	if not info is Dictionary or String(info.get("signature", "")) != digest:
 		shipped_note = "signature %s != shipped %s" % [digest, String(info.get("signature", "")) if info is Dictionary else "?"]
-		return
+		return true
 	if OS.has_feature("editor") and not editor_check.is_empty() and info.get("kitMd5", {}) != editor_check:
 		push_warning("ForestImpostors: the shipped atlas predates a kit GLB change; baking at runtime (re-ship with --ship-impostors)")
 		shipped_note = "kit GLB md5 mismatch (editor)"
-		return
+		return true
 	# threaded: the city keeps animating while the atlas streams in (synchronous load as the fallback)
 	var texture: Texture2D = null
 	var request := ResourceLoader.load_threaded_request(SHIPPED_PNG, "Texture2D")
 	if request == OK:
 		while ResourceLoader.load_threaded_get_status(SHIPPED_PNG) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			await get_tree().process_frame
+			if next_frame.is_valid():
+				if not await next_frame.call():
+					ResourceLoader.load_threaded_get(SHIPPED_PNG)
+					return false
+			else:
+				await get_tree().process_frame
 		texture = ResourceLoader.load_threaded_get(SHIPPED_PNG) as Texture2D
 	if texture == null:
 		texture = load(SHIPPED_PNG) as Texture2D
 		shipped_note = "threaded request %d; synchronous load %s" % [request, texture != null]
 	if texture == null:
-		return
+		return true
 	_atlas = texture
 	_grid = int(info.grid)
 	_cells = {}
@@ -225,6 +242,7 @@ func _load_shipped(digest: String, editor_check: Dictionary) -> void:
 		_cells[key] = {"first_cell": int(c.first), "size": Vector2(float(c.w), float(c.h)),
 			"center": Vector3(float(c.cx), float(c.cy), float(c.cz))}
 	source = "shipped"
+	return true
 
 
 func _save_shipped(digest: String, editor_check: Dictionary) -> void:

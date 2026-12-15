@@ -10,6 +10,7 @@ extends RefCounted
 ## the upper reach (z -58..-28, full from -55.5) the ground near the water is a low flood plain (0.7 m) rising back to the
 ## old ground 10..24 m from the water, so the far bank is a low lip there instead of a cliff.
 
+const MapProfile = preload("res://src/map_profile.gd")
 const WATER_LEVEL := -1.35
 const REACH := 30.0
 ## The plain and the reach factor of the bank dressing (beaches on the far side of the upper reach).
@@ -32,6 +33,8 @@ static func width_92(z: float) -> float:
 
 ## Metres the far bank moved out at z (0 outside the reach z -58..16).
 static func reach(z: float) -> float:
+	if MapProfile.legacy:
+		return 0.0
 	return REACH * sm(-58.0, -45.0, z) * (1.0 - sm(-28.0, 16.0, z)) * (1.0 + 0.07 * sin(z * 0.29 + 0.7) + 0.05 * sin(z * 0.67 + 2.1))
 
 
@@ -80,6 +83,8 @@ static func land(x: float, z: float) -> float:
 
 ## Weight of the far bank's flood plain at z (0..1).
 static func plain_weight(z: float) -> float:
+	if MapProfile.legacy:
+		return 0.0
 	return sm(-58.0, -55.5, z) * (1.0 - sm(-36.0, -28.0, z))
 
 
@@ -152,3 +157,16 @@ static func bank_rise(x: float, z: float) -> float:
 		return 0.0
 	var d := distance(x, z)
 	return f * sm(6.0, 10.0, d) * (1.0 - sm(24.0, 30.0, d))
+
+
+# Only the widened reach changes. The atlas also contains two authored lake
+# shorelines outside it; those are wider than the analytical river in both maps.
+static func align_atlas(river: Dictionary) -> void:
+	for sample: Dictionary in river.get("samples", []):
+		var z := float(sample.z)
+		if z <= -58.0 or z >= 16.0 or absf(float(sample.center) - center(z)) < 1.0e-9:
+			continue
+		sample.center = center(z)
+		sample.width = half_width(z)
+		sample.wetWest = wet_edge(z, -1.0)
+		sample.wetEast = wet_edge(z, 1.0)

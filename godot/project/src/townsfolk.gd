@@ -6,7 +6,7 @@ extends Node3D
 ## * Models: the skinned civilians of «Лес потерянных» (assets/forest_rescue/humans/
 ##   lf_civilian_*.glb, one shared rig) loaded through ActorRig (threaded, one load at a time,
 ##   painted look, look variation through the variant mask, Bag accessory hidden for some).
-##   LOD2 (2.1k triangles) at the city zooms, LOD1 (5.9k) when zoomed in below LOD_NEAR_ZOOM.
+##   Full detail at close range, medium on streets, original low-poly crowd in the wide view.
 ## * Walking: only on the town plan (src/town_plan.gd): the street centre lines split at every
 ##   crossing, the town square as an open area, and one path per yard from its street exit to
 ##   the building's door. Every edge is checked once per layout against building bodies, gate
@@ -44,15 +44,16 @@ enum { C_IDLE, C_WALK, C_LOADED, C_LOOK, C_THANK, C_REACT }
 ## Length of the one-shot clips (s, playback 1).
 const GESTURE_SECONDS: Array[float] = [0.0, 0.0, 0.0, 1.6, 2.3, 1.4]
 ## Ground speed of the walk clips at scale 1 and playback 1 (m/s): the speed of the planted
-## foot measured over the flat stance (lf_civilian_follow 1.193, _tired 0.944; qa_townsfolk).
-const STRIDE_SPEED: Array[float] = [0.0, 1.193, 0.944, 0.0, 0.0, 0.0]
+## foot measured over the flat stance (lf_civilian_follow 1.200, _tired 0.950; qa_townsfolk).
+const STRIDE_SPEED: Array[float] = [0.0, 1.200, 0.950, 0.0, 0.0, 0.0]
 const BLEND := 0.25
 const TURN_RATE := 5.0
 const RAMP := 0.45
 const TURN_WINDOW := 0.9
 const STEP_IN := 0.65
 const STEP_SECONDS := 0.7
-const LOD_NEAR_ZOOM := 40.0
+const LOD_NEAR_ZOOM := 36.0
+const LOD_STREET_ZOOM := 55.0
 ## Free space kept to a gate post and a tree trunk (m); buildings: town_solids.json.
 const POST_CLEAR := 0.6
 const TREE_CLEAR := 1.1
@@ -776,15 +777,26 @@ func pad(p: Person, extra: float) -> void:
 		p.starts[i] += extra
 	p.cycle += extra
 
+# Rebuilding may span multiple frames. Wake all pending plans on exit,
+# including a superseded one that has not yet seen the new build_serial.
+signal _slice_tick(active: bool)
+
+func _next_walk_frame() -> void:
+	_slice_tick.emit(true)
+
 ## Next slice of a background plan; false when a newer plan has started, the town was laid out again since this one
 ## started (it is stale: present() plans anew on the new layout) or the town is gone.
 func next_slice(serial: int) -> bool:
+	if serial != build_serial:
+		return false
 	if sync_build or Time.get_ticks_usec() - slice_start < SLICE_USEC:
 		return serial == build_serial
 	if not is_inside_tree():
 		return false
-	await get_tree().process_frame
-	if not is_instance_valid(self) or not is_inside_tree():
+	if not get_tree().process_frame.is_connected(_next_walk_frame):
+		get_tree().process_frame.connect(_next_walk_frame, CONNECT_ONE_SHOT)
+	var active: bool = await _slice_tick
+	if not active or not is_instance_valid(self) or not is_inside_tree():
 		return false
 	slice_start = Time.get_ticks_usec()
 	last_build_frames += 1
@@ -809,6 +821,9 @@ func _exit_tree() -> void:
 		seen.clear()
 	build_serial += 1
 	building = false
+	if get_tree().process_frame.is_connected(_next_walk_frame):
+		get_tree().process_frame.disconnect(_next_walk_frame)
+	_slice_tick.emit(false)
 
 func lot_type(lot: Dictionary) -> String:
 	return str(stage.city_base_type(str(lot.get("type", ""))))
@@ -3311,9 +3326,12 @@ func present(t: float) -> void:
 	last_time = t
 	var camera: Camera3D = stage.camera
 	var zoom: float = stage.camera_zoom
-	if lod_level == 2 and zoom < LOD_NEAR_ZOOM - 3.0:
+	# Separate entry and exit thresholds prevent flicker while easing the camera.
+	if zoom < LOD_NEAR_ZOOM - 2.0 or (lod_level == 0 and zoom < LOD_NEAR_ZOOM + 2.0):
+		lod_level = 0
+	elif zoom < LOD_STREET_ZOOM - 3.0 or (lod_level != 2 and zoom < LOD_STREET_ZOOM + 3.0):
 		lod_level = 1
-	elif lod_level == 1 and zoom > LOD_NEAR_ZOOM + 3.0:
+	else:
 		lod_level = 2
 	var shadows := zoom < SHADOW_ZOOM - 3.0 or (cast_real_shadows and zoom < SHADOW_ZOOM + 3.0)
 	if shadows != cast_real_shadows:

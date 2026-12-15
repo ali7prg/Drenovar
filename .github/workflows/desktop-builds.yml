@@ -11,7 +11,7 @@ name: DRENOVAR PC builds (Windows, macOS, Linux)
 # archives become the assets of the pre-release desktop-v<version>-b<build>-pc<revision>.
 on:
   push:
-    branches: ['codex/windows-candidate-1036-*', 'claude/drenovar-windows-x64-build-*', 'claude/drenovar-pc-*', 'claude/epic-mayer-dah2rd', 'claude/intelligent-ritchie-rumfo0', 'claude/relaxed-goldberg-m3ezfs']
+    branches: ['codex/unified-1036-5', 'codex/windows-candidate-1036-*', 'claude/drenovar-windows-x64-build-*', 'claude/drenovar-pc-*', 'claude/epic-mayer-dah2rd', 'claude/intelligent-ritchie-rumfo0', 'claude/relaxed-goldberg-m3ezfs']
     paths: [godot/desktop-build-request.json]
   workflow_dispatch:
     inputs:
@@ -25,6 +25,7 @@ on:
         default: "1"
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -45,18 +46,35 @@ jobs:
       publish: ${{ steps.meta.outputs.publish }}
       tag: ${{ steps.meta.outputs.tag }}
       only: ${{ steps.meta.outputs.only }}
+      zip_sha: ${{ steps.owner.outputs.zip_sha }}
+      pck_sha: ${{ steps.owner.outputs.pck_sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Read version
         id: meta
+        env:
+          INPUT_REVISION: ${{ inputs.revision }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
         run: |
+          set -euo pipefail
           version=$(grep -oP 'config/version="\K[^"]+' godot/project/project.godot)
           build=$(grep -oP 'config/build_number="\K[^"]+' godot/project/project.godot)
           if [ "${{ github.event_name }}" = workflow_dispatch ]; then
-            revision="${{ inputs.revision }}"; publish="${{ inputs.publish }}"
+            revision="$INPUT_REVISION"; publish="$INPUT_PUBLISH"
           else
             revision=$(python3 -c "import json;print(json.load(open('godot/desktop-build-request.json'))['revision'])")
             publish=$(python3 -c "import json;print(str(json.load(open('godot/desktop-build-request.json')).get('publish', False)).lower())")
+          fi
+          [[ "$revision" =~ ^[0-9]+$ ]]
+          if [[ "$GITHUB_REF" == refs/heads/codex/unified-1036-5 ]]; then
+            test "$revision" = 1
+            test "$publish" = false
+            jq -e '.revision=="1" and .candidate==10 and .publish==false and .platforms==["windows"] and .qa=="qa/acceptance-1036/windows.py"' godot/desktop-build-request.json
+            test -s qa/acceptance-1036/windows.py
+            grep -Fx 'application/file_version="0.6.0.1036"' godot/project/export_presets.cfg
+            grep -Fx 'custom_features="drenovar_pc"' godot/project/export_presets.cfg
           fi
           # Integration builds produce test artifacts only. Release is a separate operation
           # after staging and compatibility checks against the matching Worker.
@@ -69,6 +87,27 @@ jobs:
           # "platforms": ["windows"] in the request: a Windows-only build (no Linux or macOS archive).
           only=$(python3 -c "import json;p=json.load(open('godot/desktop-build-request.json')).get('platforms',[]);print('windows' if p==['windows'] else '')" 2>/dev/null || true)
           echo "only=$only" >> "$GITHUB_OUTPUT"
+      - name: Verify source fixtures and reject reused candidate names
+        if: github.ref == 'refs/heads/codex/unified-1036-5'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "9dd439597c73e79f6f27b0250d9446d1c5c5e3724170621f19271ba724b11c90  godot/project/tests/river_1035/server_river.json" | sha256sum -c -
+          echo "b57415a0b09bb0e050a822f166277899cc0e700df3824bbc7a332501630adc86  godot/tools/map-1035-compat.json" | sha256sum -c -
+          grep -Fx 'config/ios_revision="1036.5"' godot/project/project.godot
+          grep -Fx 'config/build_number="1036"' godot/project/project.godot
+          grep -Fx 'config/version="0.6.0"' godot/project/project.godot
+          test -s godot/tools/qa_profile_host.gd
+          test -s godot/tools/qa_profile_isolation.gd
+          test -s godot/tools/qa_wire_body.gd
+          test -s godot/tools/qa_wire_body.py
+          test -s godot/project/qa_civilian_portraits.gd
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="desktop-v0.6.0-b1036-pc1-rc10") | .id')
+          if [ -n "$existing" ]; then
+            echo "::error::desktop-v0.6.0-b1036-pc1-rc10 already exists. No replacement allowed."
+            exit 1
+          fi
       - name: Install Godot and the desktop export templates
         run: |
           curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
@@ -80,7 +119,25 @@ jobs:
           unzip -q -j "$RUNNER_TEMP/templates.tpz" 'templates/windows_release_x86_64*' 'templates/linux_release.x86_64' 'templates/macos.zip' 'templates/version.txt' -d "$templates"
           rm "$RUNNER_TEMP/templates.tpz"
           ls -la "$templates"
+      - name: Reuse verified building assets shared by both maps
+        if: github.ref == 'refs/heads/codex/unified-1036-5'
+        id: art
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The source tree of the generator is identical to fd75fac4. Its successful two-pass
+          # reproducibility run 49396719313 produced this artifact. Expired cache = rebuild.
+          test "$(git rev-parse HEAD:godot/art/buildings-v6)" = adf26c752c4caa82b892692f1559466802aa4578 || exit 0
+          archive="$RUNNER_TEMP/verified-art.zip"
+          if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16811764306/zip" > "$archive"; then
+            echo "de9bfb9de86006990980599165319b2aab3b6e42583b5743ae468cbefc0612cb  $archive" | sha256sum -c -
+            unzip -p "$archive" '*native-assets.zip' > "$RUNNER_TEMP/native-assets.zip"
+            unzip -oq "$RUNNER_TEMP/native-assets.zip" -d godot/project/assets/city/architecture-v6
+            echo 'reused=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Generate the V6 native buildings and siege model
+        if: steps.art.outputs.reused != 'true'
         run: DRENOVAR_GODOT_BIN="$GODOT_BIN" python3 godot/art/buildings-v6/build_all.py --native-only --package-dir "$RUNNER_TEMP/v6-art"
       - name: Desktop texture policy (BC7 / ASTC 4x4 for 3D textures)
         run: |
@@ -88,7 +145,18 @@ jobs:
           python3 godot/tools/desktop_texture_policy.py godot/project
       - name: Import
         working-directory: godot/project
-        run: timeout 7000 "$GODOT_BIN" --headless --path . --editor --import 2>&1 | grep -vE '^\[ *[0-9]+% \]' | tail -40
+        run: |
+          set -euo pipefail
+          timeout 7000 "$GODOT_BIN" --headless --path . --editor --import 2>&1 | tee "$RUNNER_TEMP/import.log" | tail -40
+          if grep -E 'SCRIPT ERROR|ERROR:' "$RUNNER_TEMP/import.log"; then exit 1; fi
+      - name: Verify imported civilian faces and story animation
+        if: github.ref == 'refs/heads/codex/unified-1036-5'
+        working-directory: godot/project
+        run: |
+          set -euo pipefail
+          XDG_DATA_HOME="$(mktemp -d)" timeout 120 "$GODOT_BIN" --headless --path . --script qa_civilian_portraits.gd 2>&1 | tee "$RUNNER_TEMP/portraits.log"
+          if grep -E 'SCRIPT ERROR|ERROR:' "$RUNNER_TEMP/portraits.log"; then exit 1; fi
+          grep -F 'PASS: eight faces' "$RUNNER_TEMP/portraits.log"
       - name: Display and Vulkan for the shader baker (Mesa lavapipe)
         run: |
           sudo apt-get update -q
@@ -96,6 +164,7 @@ jobs:
       - name: Export Windows, macOS and Linux
         working-directory: godot/project
         run: |
+          set -eo pipefail
           out="$RUNNER_TEMP/out"
           mkdir -p "$out/windows" "$out/linux" "$out/macos"
           # Windows and Linux: shaders baked into the pack (SPIR-V for Vulkan), so a material's first
@@ -112,7 +181,8 @@ jobs:
             return 1
           }
           bake "Windows Desktop" "$out/windows/DRENOVAR.exe" windows || "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" "$out/windows/DRENOVAR.exe" 2>&1 | tail -5
-          test -s "$out/windows/DRENOVAR.exe" && test -s "$out/windows/DRENOVAR.pck"
+          test -s "$out/windows/DRENOVAR.exe"
+          test -s "$out/windows/DRENOVAR.pck"
           if [ "${{ steps.meta.outputs.only }}" != windows ]; then
             bake "Linux" "$out/linux/DRENOVAR.x86_64" linux || "$GODOT_BIN" --headless --path . --export-release "Linux" "$out/linux/DRENOVAR.x86_64" 2>&1 | tail -5
             "$GODOT_BIN" --headless --path . --export-release "macOS" "$out/macos/DRENOVAR.zip" 2>&1 | tail -20
@@ -135,11 +205,100 @@ jobs:
             exit 1
           fi
           grep -q '"failures":\[\]' "$RUNNER_TEMP/verify.log"
+      - name: Verify Windows map profiles, native sign-in and profile isolation
+        if: github.ref == 'refs/heads/codex/unified-1036-5'
+        run: |
+          set -euo pipefail
+          pack="$OUT/windows/DRENOVAR.pck"
+          grep -Fx 'MAP_1036 points=2079 height_mismatch=0 water_mismatch=0' "$RUNNER_TEMP/verify.log"
+          grep -Fx 'MAP_1035 points=2079 height_mismatch=0 water_mismatch=0' "$RUNNER_TEMP/verify.log"
+          grep -Fx 'Native sign-in checked, email and transfer, desktop controls=true' "$RUNNER_TEMP/verify.log"
+          XDG_DATA_HOME="$(mktemp -d /tmp/isolated.XXXXXXXX)" timeout 90 "$GODOT_BIN" --headless --main-pack "$pack" -s "$GITHUB_WORKSPACE/godot/tools/qa_profile_isolation.gd" 2>&1 | tee "$RUNNER_TEMP/profiles.log"
+          if grep -E 'SCRIPT ERROR|ERROR:' "$RUNNER_TEMP/profiles.log"; then exit 1; fi
+          grep -F '"failed":[]' "$RUNNER_TEMP/profiles.log"
+          python3 godot/tools/qa_wire_body.py "$GODOT_BIN" "$pack"
+      - name: Pack Windows x64 and attach only to a new private draft
+        if: github.ref == 'refs/heads/codex/unified-1036-5'
+        id: owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=desktop-v0.6.0-b1036-pc1-rc10
+          dist="$RUNNER_TEMP/dist"
+          file=DRENOVAR-Windows-x64.zip
+          check=SHA256.txt
+          python3 godot/tools/package_desktop.py "$OUT" "$dist" --version 0.6.0 --build 1036 --commit "$GITHUB_SHA" --only windows
+          (cd "$dist"; head -1 "$check" | sha256sum -c -; grep -Fx "commit $GITHUB_SHA" "$check")
+          gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
+            --title "DRENOVAR 0.6.0 · Windows x64 · 1036 PC1 RC10" \
+            --notes "Закрытая проверка Windows 10/11 x64. Распакуйте DRENOVAR-Windows-x64.zip в отдельную папку. Запустите DRENOVAR.exe рядом с DRENOVAR.pck. Для входа в существующий город используйте привязанную почту. Эта сборка сама по себе не обновляет игровой сервер. Скорость похода в лес зависит от его версии. Исходный коммит $GITHUB_SHA." \
+            "$dist/$file" "$dist/$check" > "$RUNNER_TEMP/created-draft.txt"
+          tmp=$(mktemp -d)
+          gh release download "$tag" --dir "$tmp" --pattern "$file" --pattern "$check"
+          cmp "$dist/$file" "$tmp/$file"
+          cmp "$dist/$check" "$tmp/$check"
+          (cd "$tmp"; head -1 "$check" | sha256sum -c -; unzip -tq "$file"; unzip -l "$file")
+          for item in DRENOVAR.exe DRENOVAR.pck; do
+            unzip -p "$tmp/$file" "DRENOVAR/$item" | cmp - "$OUT/windows/$item"
+          done
+          sha256sum "$tmp/$file" "$OUT/windows/DRENOVAR.pck"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -er \
+            --arg tag "$tag" --arg commit "$GITHUB_SHA" --arg name "$file" --arg check "$check" \
+            --arg digest "sha256:$(sha256sum "$tmp/$file" | cut -d' ' -f1)" \
+            --arg check_digest "sha256:$(sha256sum "$tmp/$check" | cut -d' ' -f1)" '
+              map(select(.tag_name==$tag)) | select(length==1) | .[0] |
+              select(.draft and .prerelease and .target_commitish==$commit and (.assets|length)==2 and
+                any(.assets[]; .name==$name and .digest==$digest and .state=="uploaded") and
+                any(.assets[]; .name==$check and .digest==$check_digest and .state=="uploaded")) |
+              {id, draft, target_commitish, assets: [.assets[] | {id, name, digest}]}'
+          echo "zip_sha=$(sha256sum "$dist/$file" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "pck_sha=$(sha256sum "$OUT/windows/DRENOVAR.pck" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/codex/unified-1036-5'
         with:
           name: exports-linux-job
           path: ${{ runner.temp }}/out
           retention-days: 3
+
+  native-windows:
+    needs: export
+    if: github.ref == 'refs/heads/codex/unified-1036-5'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {size: 1280x720, lang: en}
+          - {size: 1920x1080, lang: ru}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: qa/acceptance-1036
+          persist-credentials: false
+      - name: Download the ZIP from the private draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download desktop-v0.6.0-b1036-pc1-rc10 --repo "$env:GITHUB_REPOSITORY" --pattern DRENOVAR-Windows-x64.zip --dir "$env:RUNNER_TEMP/artifact"
+      - name: Verify ZIP and PCK then open the email form with no account or live endpoints
+        env:
+          EXPECTED_ZIP_SHA256: ${{ needs.export.outputs.zip_sha }}
+          EXPECTED_PCK_SHA256: ${{ needs.export.outputs.pck_sha }}
+        run: python qa/acceptance-1036/windows.py 1036 ${{ matrix.size }} ${{ matrix.lang }}
+      - name: First-launch screenshots and measurements only
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-1036-PC1-RC10-${{ matrix.size }}-${{ matrix.lang }}
+          path: |
+            ${{ runner.temp }}/standalone/reports/summary.json
+            ${{ runner.temp }}/standalone/reports/??-first-launch-loading.png
+            ${{ runner.temp }}/standalone/reports/??-save-window.png
+            ${{ runner.temp }}/standalone/reports/??-email-form.png
+          if-no-files-found: error
+          retention-days: 7
 
   # macOS with baked Metal shaders: the shader baker compiles Metal libraries only on a Mac (Xcode's
   # toolchain), so this job imports the project and exports the macOS preset on a macOS machine. The
@@ -194,7 +353,7 @@ jobs:
 
   package:
     needs: [export, export-macos]
-    if: always() && needs.export.result == 'success'
+    if: always() && needs.export.result == 'success' && github.ref != 'refs/heads/codex/unified-1036-5'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

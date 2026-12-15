@@ -833,7 +833,7 @@ func refresh_hud() -> void:
 # ------------------------------------------------------------------ actions
 func on_continue_pressed() -> void:
 	hud.press_feedback()
-	if acting or client.in_flight:
+	if acting or client.in_flight or not mech.recovery.is_empty():
 		return   # 1024: the press already running keeps its animation; a second tap never doubles it
 	var step := guide()
 	if not bool(step.get("enabled", false)):
@@ -888,6 +888,7 @@ func wait_idle() -> void:
 ## roll-back on a refusal). The button stays lit (a second tap is ignored while one runs); only a
 ## command slower than SENDING_HINT_MS shows the small «sending» dots. Outcomes stay the server's.
 func request_action(action: String, fields: Dictionary = {}, kind := "adventure") -> Dictionary:
+	var profile := client.profile_serial
 	button_pressed.emit(action)
 	var animate := kind == "adventure" and client.unlocked() and world_ready()
 	if animate:
@@ -899,6 +900,8 @@ func request_action(action: String, fields: Dictionary = {}, kind := "adventure"
 	while (acting or client.in_flight) and waited < 900:
 		await get_tree().process_frame
 		waited += 1
+	if profile != client.profile_serial:
+		return {"ok":false, "cancelled":true, "error":"STALE_PROFILE"}
 	if acting or client.in_flight:
 		if animate:
 			actors.settle_prediction(false)
@@ -920,10 +923,10 @@ func request_action(action: String, fields: Dictionary = {}, kind := "adventure"
 	guide_signature = ""
 	if not bool(result.get("ok", false)):
 		var message := String(result.get("message", ""))
-		if not message.is_empty():
-			hud.toast(message, "network" if result.get("retry", false) else "error", 5.0)
 		if result.get("retry", false):
-			panels.offer_retry()
+			panels.offer_retry(message)
+		elif not message.is_empty():
+			hud.toast(message, "error", 5.0)
 	return result
 
 var sending_serial := 0
@@ -952,6 +955,7 @@ func retry_last() -> void:
 	acting = true
 	var result: Dictionary = await client.retry_pending()
 	acting = false
+	hud.set_sending(false)
 	guide_signature = ""
 	if not bool(result.get("ok", false)) and not String(result.get("message", "")).is_empty():
 		hud.toast(String(result.message), "network" if result.get("retry", false) else "error", 5.0)
@@ -1078,14 +1082,11 @@ func announce_restored_boss_phase() -> void:
 	# The server's projected phase (the presentation clock is still catching up right after a reload).
 	announce_boss_phase(String(client.adv.boss.get("phase", "")), fight)
 
-func on_network(status: String, detail: String) -> void:
-	# 1024: a silent repeat with the same key is the network layer's business: the small «sending» dots,
-	# not the «Проверяем результат на сервере…» banner over the game. A real loss still says so.
+func on_network(status: String, _detail: String) -> void:
+	# Silent repeats use the same key. Only the finished request reports a failure,
+	# once, in the retry dialog or a single toast if another window is open.
 	if status == "retrying":
 		hud.set_sending(true)
-	elif status == "offline":
-		hud.set_sending(false)
-		hud.toast(detail, "network", 4.0)
 
 func on_fog_revealed(_revision: int) -> void:
 	pass

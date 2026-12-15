@@ -66,6 +66,9 @@ func load_vault() -> void:
 	while thread.is_alive():
 		await get_tree().process_frame
 	thread.wait_to_finish()
+	if vault.data.has("pending_legacy") and pending_recovery().is_empty():
+		vault.data.erase("pending_legacy")
+		vault.changed = true
 	if vault.migrated_from_1032 or vault.changed:
 		var saved := await vault.save()
 		if saved and vault.migrated_from_1032:
@@ -447,7 +450,7 @@ func show_choice(status := "") -> void:
 	note.visible = not status.is_empty()
 	if creating:
 		set_busy(first, true, Lang.t("Готовим ваше поселение…"))
-	first.grab_focus.call_deferred()
+	focus_if_visible.call_deferred(first)
 
 ## A choice button turns busy (its title says what happens; the other ways wait too).
 func set_busy(button: Button, on: bool, title := "") -> void:
@@ -617,7 +620,7 @@ func show_reconnect() -> void:
 	if vault.profiles().size() > 1:
 		var other: Button = ui.v6_panels.menu_view.styled(ui.button(ui.modal_footer, Lang.t("Сменить аккаунт"), show_switch), "secondary", 18, 52)
 		other.name = "SwitchAccount"
-	again.grab_focus.call_deferred()
+	focus_if_visible.call_deferred(again)
 
 func finish_after() -> void:
 	if after_choice.is_valid():
@@ -634,16 +637,223 @@ func back_to_start(text: String) -> void:
 		if not text.is_empty():
 			ui.message.text = text
 
-## The old way for a 1032 owner without a key on this computer: the ChatGPT confirmation of 1032
-## (main.gd begin_main_login → import-old) on a fresh key, which becomes a profile of this computer.
-func restore_with_chatgpt() -> void:
-	var fresh := AccountVault.new_session()
-	vault.remember(fresh, {"guest": false})
+# A separate, opt-in recovery screen for a previously migrated town.
+# The normal login, guest creation and email linking never contact the old Site.
+func recovery_available() -> bool:
+	if ui.endpoint == ui.LIVE_SERVER and ui.OLD_SERVER == ui.OLD_SERVER_URL:
+		return true
+	# Isolated QA must use two local servers. Never send a Site session to a staging override.
+	for origin: String in [ui.endpoint, ui.OLD_SERVER]:
+		if not origin.begins_with("http://127.0.0.1:"):
+			return false
+		var port := origin.trim_prefix("http://127.0.0.1:")
+		if not port.is_valid_int() or int(port) < 1 or int(port) > 65535 or port != str(int(port)):
+			return false
+	return true
+
+func pending_recovery() -> Dictionary:
+	var item: Variant = vault.data.get("pending_legacy")
+	if not item is Dictionary or not recovery_available():
+		return {}
+	var key := str(item.get("key", ""))
+	var proof := str(item.get("proof", ""))
+	var ttl := float(item.get("until", 0)) - Time.get_unix_time_from_system()
+	if item.get("server") != ui.endpoint or item.get("site") != ui.OLD_SERVER or item.get("active") != vault.active():
+		return {}
+	if not AccountVault.SessionStore.is_device(key) or not vault.profile(key).is_empty() or key == str(ui.session):
+		return {}
+	if ttl <= 0 or ttl > 300.0 or proof.length() != 64 or not proof.is_valid_hex_number(false):
+		return {}
+	return item
+
+func recovery_button(parent: Container, id: String, title: String, action: Callable, kind := "secondary") -> Button:
+	var menu = ui.v6_panels.menu_view
+	var control: Button = menu.styled(ui.button(parent, title, action), kind, 18, 50)
+	control.name = id
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return control
+
+func show_recovery(status := "") -> void:
+	if signing or creating or not recovery_available():
+		return
+	# If iOS closed the app during Safari, return here to resume with the sealed proof.
+	ui.open_modal(Lang.t("Восстановление города"), "account")
+	lock_window()
+	var body: Container = ui.modal_body
+	var item := pending_recovery()
+	if item.is_empty():
+		UiKit.label(body, Lang.t("Для города, который вы перенесли из старой веб-игры. Подтвердите прежний аккаунт ChatGPT в браузере. Другие города останутся на устройстве."), 18, UiKit.INK)
+		recovery_button(body, "LegacyStart", Lang.t("Восстановить из веб-игры"), start_recovery, "primary")
+	else:
+		var plate := KitMore.CodePlate.new()
+		plate.name = "LoginCode"
+		plate.code = str(item.proof).sha256_text().left(8).to_upper()
+		plate.accessibility_name = Lang.t("Код подтверждения: ") + plate.code
+		body.add_child(plate)
+		UiKit.label(body, Lang.t("В течение 5 минут введите эти 8 знаков только на сайте DRENOVAR. Нажмите «Разрешить вход», затем вернитесь в игру и проверьте вход."), 17, UiKit.INK)
+		recovery_button(body, "LegacyBrowser", Lang.t("Открыть старую игру в браузере"), open_recovery_site, "primary")
+		recovery_button(body, "LegacyCheck", Lang.t("Проверить вход"), check_recovery)
+	recovery_button(body, "LegacyCancel", Lang.t("Назад"), cancel_recovery, "tertiary")
+	var note := UiKit.label(body, status, 17, UiKit.WARN)
+	note.name = "LegacyStatus"
+	note.visible = not status.is_empty()
+
+func cancel_recovery() -> void:
+	if signing:
+		return
+	signing = true
+	vault.data.erase("pending_legacy")
 	await vault.save()
-	ui.chatgpt_restore_session = fresh
-	ui.close_modal()
-	ui.modal_required = false
-	await ui.begin_main_login()
+	signing = false
+	show_email("login")
+
+func start_recovery() -> void:
+	if signing or creating or not recovery_available():
+		return
+	signing = true
+	var generation := int(ui.profile_generation)
+	vault.data.pending_legacy = {"server":ui.endpoint, "site":ui.OLD_SERVER, "active":vault.active(),
+		"key":AccountVault.new_session(), "proof":Crypto.new().generate_random_bytes(32).hex_encode(),
+		"until":Time.get_unix_time_from_system() + 300.0}
+	var saved := await vault.save()
+	signing = false
+	if not saved:
+		vault.data.erase("pending_legacy")
+	if generation == int(ui.profile_generation):
+		show_recovery("" if saved else Lang.t("Не удалось сохранить ключ на устройстве. Проверьте свободное место и повторите."))
+
+func open_recovery_site() -> void:
+	if signing:
+		return
+	var item := pending_recovery()
+	if item.is_empty():
+		show_recovery(Lang.t("Код истёк. Начните восстановление снова."))
+		return
+	if OS.shell_open(str(ui.OLD_SERVER) + "/api/native/approve?challenge=" + str(item.proof).sha256_text()) != OK:
+		show_recovery(Lang.t("Не удалось открыть браузер. Повторите попытку."))
+
+func recovery_current(item: Dictionary, generation: int) -> bool:
+	return int(ui.profile_generation) == generation and pending_recovery().get("key") == item.key
+
+func check_recovery() -> void:
+	if signing or creating:
+		return
+	var item := pending_recovery()
+	if item.is_empty():
+		show_recovery(Lang.t("Код истёк. Начните восстановление снова."))
+		return
+	signing = true
+	var generation := int(ui.profile_generation)
+	var check: Button = ui.modal_body.find_child("LegacyCheck", true, false)
+	if is_instance_valid(check):
+		check.disabled = true
+		check.text = Lang.t("Проверяем…")
+	var error := await recover_profile(item, generation)
+	signing = false
+	if generation == int(ui.profile_generation) and is_instance_valid(check):
+		show_recovery(error)
+
+func recover_profile(item: Dictionary, generation: int) -> String:
+	var retry := Lang.t("Не удалось проверить вход. Проверьте связь и повторите.")
+	var expired := Lang.t("Код истёк. Начните восстановление снова.")
+	var missing := Lang.t("Для этого аккаунта перенос не подтверждён. Проверьте, что в браузере открыт прежний аккаунт.")
+	var key := str(item.key)
+	# If the response was lost after the alias was committed, check that key first.
+	# Do not consume a second browser confirmation or replace another local profile.
+	var me := {}
+	if item.get("importing", false):
+		me = await ui.send_request("auth/me", null, true, 12.0, "", "", Callable(), PackedStringArray(), key)
+		if not recovery_current(item, generation):
+			return expired
+		if not me.has("playerId") and int(me.get("httpStatus", 0)) != 404:
+			return retry
+	if not me.has("playerId"):
+		var meta: Dictionary = await ui.send_request("auth/info", null, false, 10.0, "", "", Callable(), PackedStringArray(), key)
+		if not recovery_current(item, generation):
+			return expired
+		if not meta.get("owner_login", false):
+			return Lang.t("Сервер не подтвердил доступность восстановления. Повторите позже.")
+		var exchange: Dictionary = await ui.send_request("native/exchange", {"proof": item.proof}, true, 15.0, "", ui.OLD_SERVER)
+		if not recovery_current(item, generation):
+			return expired
+		if int(exchange.get("httpStatus", 0)) == 410:
+			vault.data.erase("pending_legacy")
+			await vault.save()
+			return expired
+		if exchange.get("pending", false):
+			return Lang.t("Подтверждение ещё не получено. Завершите вход в браузере.")
+		var prior := str(exchange.get("session", ""))
+		if not AccountVault.SessionStore.valid(prior) or AccountVault.SessionStore.is_device(prior):
+			return retry
+		item.importing = true
+		if not await vault.save() or not recovery_current(item, generation):
+			return retry
+		# Only the trusted production Worker verifies this short-lived Site session.
+		# It is never written to the vault and never sent with the active town's key.
+		var result: Dictionary = await ui.send_request("auth/import-old", {"oldSession": prior}, true, 45.0, "", "", Callable(), PackedStringArray(), key)
+		if not recovery_current(item, generation):
+			return expired
+		if int(result.get("httpStatus", 0)) in [401,403,409] and not result.get("retryable",false):
+			vault.data.erase("pending_legacy")
+			await vault.save()
+			return expired if result.get("oldLogin", false) else missing
+		if not result.get("linked", false) or not result.get("sharedServer", false) or result.get("imported", true) or not result.get("playerId") is String or result.playerId.is_empty():
+			return retry
+		item.player = result.playerId
+		if not await vault.save() or not recovery_current(item, generation):
+			return retry
+		me = await ui.send_request("auth/me", null, true, 12.0, "", "", Callable(), PackedStringArray(), key)
+	if not recovery_current(item, generation):
+		return expired
+	if not me.get("playerId") is String or me.playerId.is_empty() or me.playerId != item.get("player",me.playerId) or me.get("guest", true):
+		return retry
+	var migrated := false
+	for method in me.get("methods", []):
+		if method is Dictionary and method.get("kind") == "chatgpt":
+			migrated = true
+	if not migrated:
+		return missing
+	var before := vault.data.duplicate(true)
+	remember_verified(key, me)
+	vault.set_active(key)
+	vault.set_stage("done")
+	vault.data.erase("pending_legacy")
+	if not await vault.save():
+		vault.data = before
+		return Lang.t("Не удалось сохранить ключ на устройстве. Проверьте свободное место и повторите.")
+	if generation != int(ui.profile_generation):
+		return ""
+	if await open_profile(key) and str(ui.session) == key and str(ui.player_id) == str(me.playerId) and ui.state.get("playerId") == me.playerId:
+		show_recovered(me, key)
+	return ""
+
+# Only a server-confirmed, nonempty player ID can replace older device
+# keys. Otherwise a second recovery could leave a second entry after sign-out.
+func remember_verified(key: String, profile: Dictionary) -> void:
+	var id := str(profile.playerId) if profile.get("playerId") is String else ""
+	if not id.is_empty():
+		for entry: Dictionary in vault.profiles().duplicate():
+			if entry.get("session", "") != key and entry.get("playerId") == id:
+				vault.forget_profile(str(entry.session))
+	vault.remember(key, profile)
+
+func show_recovered(me: Dictionary, key: String) -> void:
+	ui.open_modal(Lang.t("Город восстановлен"), "account")
+	var buildings: Array = ui.state.get("v6", {}).get("buildings", [])
+	var level_five := 0
+	for building in buildings:
+		if int(building.get("level",0)) == 5:
+			level_five += 1
+	UiKit.label(ui.modal_body, describe(me), 21, UiKit.BRONZE)
+	UiKit.label(ui.modal_body, Lang.t("Ратуша") + " " + str(int(me.get("hall",1))) + "   ·   " + Lang.t("Зданий уровня V") + " " + str(level_five), 18, UiKit.INK)
+	if email_of(me).is_empty():
+		UiKit.label(ui.modal_body, Lang.t("Убедитесь, что это ваш город. Для входа на новом устройстве привяжите почту и подтвердите её кодом из письма."), 17, UiKit.INK)
+		recovery_button(ui.modal_body, "RecoveryEmail", Lang.t("Привязать Gmail или другую почту"), func():
+			if key == str(ui.session) and key == vault.active() and me.playerId == str(ui.player_id) and me.playerId == ui.state.get("playerId"):
+				show_email("link"), "primary")
+	else:
+		UiKit.label(ui.modal_body, Lang.t("Почта уже привязана") + " · " + email_of(me), 17, UiKit.INK)
+	recovery_button(ui.modal_body, "RecoveryClose", Lang.t("Закрыть"), ui.close_modal, "tertiary")
 
 ## main.gd after the ChatGPT restore linked the fresh key to the 1032 base.
 func chatgpt_restored(session: String) -> void:
@@ -680,15 +890,19 @@ func show_email(purpose: String, email := "", status := "") -> void:
 	var send: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Получить код"), func(): send_code(field.text)), "primary", 20, 54)
 	send.name = "SendCode"
 	if purpose == "login":
-		var transfer: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Ввести код подключения"), show_pair), "secondary", 18, 48)
-		transfer.name = "EnterPair"
+		var ways := HBoxContainer.new()
+		ways.add_theme_constant_override("separation", 10)
+		ui.modal_body.add_child(ways)
+		recovery_button(ways, "EnterPair", Lang.t("Ввести код подключения"), show_pair)
+		if recovery_available():
+			recovery_button(ways, "LegacyRecovery", Lang.t("Нет доступа к старой игре?"), show_recovery, "tertiary")
 	var back: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Назад"), func(): email_back(purpose)), "tertiary", 18, 48)
 	back.name = "EmailBack"
 	var note: Label = UiKit.label(ui.modal_body, status, 17, UiKit.WARN)
 	note.name = "EmailStatus"
 	note.visible = not status.is_empty()
 	if ui.pc_profile != null:
-		field.grab_focus.call_deferred()
+		focus_if_visible.call_deferred(field)
 
 ## A device code is a one-time way to bring a settlement from a previous installation.
 ## Never alias the key of an existing profile, even when the player has a guest open.
@@ -716,7 +930,7 @@ func show_pair(status := "") -> void:
 	note.name = "EmailStatus"
 	note.visible = not status.is_empty()
 	if ui.pc_profile != null:
-		field.grab_focus.call_deferred()
+		focus_if_visible.call_deferred(field)
 
 func accept_pair(text: String) -> void:
 	if signing or creating:
@@ -926,7 +1140,7 @@ func show_code_entry(status := "") -> void:
 	tick.timeout.connect(update)
 	update.call()
 	if ui.pc_profile != null:
-		field.grab_focus.call_deferred()
+		focus_if_visible.call_deferred(field)
 
 func verify_code(code: String) -> void:
 	if signing:
@@ -997,11 +1211,7 @@ func signed_in(answer: Dictionary, session: String, purpose: String) -> void:
 		return
 	if answer.get("signedIn", false) and answer.get("profile") is Dictionary:
 		var before := vault.data.duplicate(true)
-		# The same settlement already saved on this device under an older key: one entry is enough.
-		for entry: Dictionary in vault.profiles().duplicate():
-			if entry.get("session", "") != session and str(entry.get("playerId", "")) == str(answer.profile.get("playerId", "")) and not str(entry.get("playerId", "")).is_empty():
-				vault.forget_profile(str(entry.session))
-		vault.remember(session, answer.profile)
+		remember_verified(session, answer.profile)
 		vault.set_active(session)
 		vault.set_stage("done")
 		vault.data.pending_guest = ""
@@ -1053,13 +1263,13 @@ func show_saved(profile: Dictionary) -> void:
 		note.name = "NicknameStatus"
 		note.hide()
 		if ui.pc_profile != null:
-			field.grab_focus.call_deferred()
+			focus_if_visible.call_deferred(field)
 	else:
 		ui.modal_footer.show()
 		var ok: Button = menu.styled(ui.button(ui.modal_footer, Lang.t("Готово"), saved_done), "primary", 19, 52)
 		ok.name = "SavedDone"
 		ok.custom_minimum_size.x = 220
-		ok.grab_focus.call_deferred()
+		focus_if_visible.call_deferred(ok)
 
 func saved_done() -> void:
 	ui.close_modal()
@@ -1120,7 +1330,7 @@ func show_conflict(answer: Dictionary) -> void:
 		ui.close_modal()
 		finish_after()), "tertiary", 18, 50)
 	stay.name = "ConflictStay"
-	go.grab_focus.call_deferred()
+	focus_if_visible.call_deferred(go)
 
 func switch_with_ticket(ticket: String) -> void:
 	if signing or ticket.is_empty():
@@ -1146,7 +1356,7 @@ func link_result(text: String, success := false) -> void:
 		ui.close_modal()
 		finish_after()), "primary", 19, 52)
 	ok.custom_minimum_size.x = 220
-	ok.grab_focus.call_deferred()
+	focus_if_visible.call_deferred(ok)
 
 static func describe(profile: Dictionary) -> String:
 	var parts := PackedStringArray()
@@ -1242,7 +1452,7 @@ func leave_then(next: Callable) -> void:
 			ui.close_modal()
 			finish_after()), "tertiary", 19, 50)
 		skip.name = "OfferSkip"
-		save.grab_focus.call_deferred()
+		focus_if_visible.call_deferred(save)
 		return
 	next.call()
 
@@ -1282,7 +1492,7 @@ func account_section(parent: Container) -> void:
 	var text: Label = UiKit.label(parent, line, 17, UiKit.INK_MUTED)
 	text.name = "AccountSaveLine"
 	if email.is_empty():
-		var save: Button = menu.styled(ui.button(parent, Lang.t("Сохранить поселение") if is_guest(str(ui.session)) else Lang.t("Привязать почту"), func(): show_email("link")), "primary", 19, 52)
+		var save: Button = menu.styled(ui.button(parent, Lang.t("Сохранить поселение") if is_guest(str(ui.session)) else Lang.t("Привязать Gmail или другую почту"), func(): show_email("link")), "primary", 19, 52)
 		save.name = "AccountSave"
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -1344,3 +1554,9 @@ func sign_out() -> void:
 	first_launch = true
 	ui.show_cached_state(first_launch_state())
 	show_choice()
+
+## A rapid second click can replace the entire form before idle time.
+## Never focus a control in a detached, hidden or retired window.
+func focus_if_visible(control: Control) -> void:
+	if is_instance_valid(control) and control.is_inside_tree() and not control.is_queued_for_deletion() and control.is_visible_in_tree():
+		control.grab_focus()

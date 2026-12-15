@@ -34,6 +34,9 @@ def apply(project, check=False):
         if not re.search(r"^compress/mode=2$", text, flags=re.M):
             continue
         new = re.sub(r"^compress/high_quality=.*$", "compress/high_quality=true", text, flags=re.M)
+        # Preserve the full painted 2K cloth atlas on PC only.
+        if rel.startswith("forest_rescue/humans/lf_civilian_") and rel.endswith("_color.jpg.import"):
+            new = re.sub(r"^process/size_limit=.*$", "process/size_limit=2048", new, flags=re.M)
         if new != text:
             changed += 1
             if not check:

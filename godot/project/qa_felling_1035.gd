@@ -28,6 +28,7 @@ extends SceneTree
 
 const Lang = preload("res://src/i18n/loc.gd")
 const YardRule = preload("res://src/trees/yard_rule.gd")
+const MapProfile = preload("res://src/map_profile.gd")
 const QuestBook = preload("res://src/quest_book.gd")
 const OwnerTrees = preload("res://src/trees/owner_trees.gd")
 const ForestFlags = preload("res://src/forest_rescue/world/forest_flags.gd")
@@ -514,6 +515,10 @@ func closed_hall(level: int) -> void:
 			field += 1
 			var why := String(fm.card.get("reason", ""))
 			reasons[why] = int(reasons.get(why, 0)) + 1
+		elif not fm.enabled():
+			# Old servers do not offer field orders. There is no bound
+			# field-march camera to raycast in the diagnostic below.
+			reasons["field unavailable"] = int(reasons.get("field unavailable", 0)) + 1
 		else:
 			var ground: Vector3 = fm.ground_at(at)
 			var why := "no card: modal %s «%s», field march on %s, field tap %s at (%.1f, %.1f)" % [game.modal.visible, game.modal_title.text,
@@ -522,6 +527,9 @@ func closed_hall(level: int) -> void:
 		if level == 3 and tapped == 1:
 			await shot("hall3_tree_tap")
 	check(tapped > 0 and cards == 0, "hall %d: %d trees tapped, %d felling cards" % [level, tapped, cards])
+	if MapProfile.legacy:
+		check(not fm.enabled() and field == 0 and int(reasons.get("field unavailable", 0)) == tapped,
+			"hall %d: no unsupported parking on the original map" % level)
 	note("hall %d: %d tree taps: %d field cards %s" % [level, tapped, field, str(reasons)])
 	report.rows["hall%d_taps" % level] = {"tapped": tapped, "felling_cards": cards, "field_cards": field, "reasons": reasons}
 	game.close_modal()

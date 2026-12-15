@@ -320,6 +320,9 @@ func apply_look() -> void:
 			if material == null:
 				continue
 			var material_name := String(material.resource_name)
+			if material_name.ends_with("_portrait"):
+				# Preserve eyes and locks within the two authored close-up levels.
+				mesh.lod_bias = 4.0
 			if material_name.ends_with("_glow"):
 				var glow := material.duplicate() as Material
 				if glow is BaseMaterial3D:
@@ -331,7 +334,9 @@ func apply_look() -> void:
 				var has_ao := vertex_ao and mesh.mesh is ArrayMesh \
 					and ((mesh.mesh as ArrayMesh).surface_get_format(s) & Mesh.ARRAY_FORMAT_COLOR) != 0
 				material = ForestKit.painted_material(material, has_ao, k, false, false)
-				if uv2_set.has(material_name) and material is ShaderMaterial:
+				var alternate_face := material_name.ends_with("_portrait") and (actor_id == "story_mitya" \
+					or (asset_path.ends_with("lf_civilian_quarry_worker.glb") and actor_id != "story_danko"))
+				if (alternate_face or uv2_set.has(material_name)) and material is ShaderMaterial:
 					material = material.duplicate()
 					material.set_shader_parameter("albedo_uv2", true)
 			if not tints.is_empty():
@@ -522,7 +527,7 @@ func ground_speed(clip_id: String, fallback: float) -> float:
 
 ## Locomotion selection + speed matching. clips = {idle, walk, run, walk_speed, run_speed}.
 ## playback speed = actual ground speed / authored groundSpeed_mps (feet do not slide).
-func locomote(speed: float, clips: Dictionary) -> void:
+func locomote(speed: float, clips: Dictionary, accelerated := false) -> void:
 	if load_state != "ready":
 		current_id = String(clips.idle[0]) if speed < 0.15 else String(clips.walk[0])
 		return
@@ -536,7 +541,7 @@ func locomote(speed: float, clips: Dictionary) -> void:
 	var chosen: Array = clips.run if use_run else clips.walk
 	var authored := ground_speed(String(chosen[0]), float(clips.get("run_speed", 3.2)) if use_run else walk_speed)
 	play(chosen, 0.25)
-	last_speed_scale = clampf(speed / authored, SPEED_SCALE_RANGE.x, SPEED_SCALE_RANGE.y)
+	last_speed_scale = clampf(speed / authored, SPEED_SCALE_RANGE.x, 6.0 if use_run and accelerated else SPEED_SCALE_RANGE.y)
 	player.speed_scale = last_speed_scale
 
 func set_lod(level: int, force := false) -> void:

@@ -31,6 +31,7 @@ uniform vec2 fog_wind = vec2(0.896, -0.443);
 uniform float fog_edge_out = 3.0;
 uniform float fog_edge_scale = 8.0;
 uniform float fog_wisp_reach = 2.5;
+uniform float fog_town_half = -4.0;
 uniform vec3 fog_light_dir = vec3(-0.355, 0.743, 0.567);
 uniform vec3 fog_view_dir = vec3(-0.5414, -0.5991, -0.5414);   // the city camera (fixed)
 uniform float fog_shadow_strength = 0.24;
@@ -38,7 +39,7 @@ uniform vec3 fog_silhouette : source_color = vec3(0.671, 0.676, 0.681);   // the
 
 const float FOG_LOBES = 1.0;             // forest_fog.gdshader LOBES / FRONT
 const float FOG_FRONT = 0.2;
-const float FOG_SHELL_CELL = 4.0;        // ForestFog.make_shell_arrays: 4 m quads inside ±144 m, split along (+1, −1)
+const float FOG_SHELL_CELL = 4.0;        // ForestFog.make_shell_arrays: 4 m quads inside ±144 m
 
 global uniform float fog_reveal_curl;
 global uniform float fog_dim_strength;
@@ -54,6 +55,10 @@ global uniform int fog_sight_count;
 
 vec2 fog_uv(vec2 p) {
 	return (p - fog_domain.xy) / fog_domain.zw;
+}
+
+vec2 fog_height_uv(vec2 p) {
+	return (fog_uv(p) * 140.0 + 0.5) / 141.0;
 }
 
 // Same as forest_fog.gdshader edge_cover / edge_cover_k / wisp_at / local_reveal / deck_at.
@@ -100,11 +105,15 @@ float fog_local_reveal(vec2 p) {
 	return smoothstep(delay * 0.5, delay * 0.5 + 0.5, fog_reveal_t);
 }
 
+float fog_outside_town(vec2 p) {
+	return smoothstep(fog_town_half, fog_town_half + 2.0, max(abs(p.x), abs(p.y)));
+}
+
 // Coverage at p with a reveal's lobes and front (s = the state there, lt = its local reveal progress,
 // w = the wisps on this fragment's view ray: fog_wisp_at(its q)).
 float fog_cover_at(vec2 p, vec4 s, float lt, float w) {
 	float opening = clamp((s.r - s.g) * fog_sdf_range / 12.0, 0.0, 1.0) * fog_reveal_curl;
-	return fog_edge_cover_k((mix(s.g, s.r, lt) - 0.5) * fog_sdf_range, min(1.0, w * (1.0 + fog_reveal_curl * FOG_LOBES)),
+	return fog_outside_town(p) * fog_edge_cover_k((mix(s.g, s.r, lt) - 0.5) * fog_sdf_range, min(1.0, w * (1.0 + fog_reveal_curl * FOG_LOBES)),
 		1.0 - FOG_FRONT * opening);
 }
 
@@ -112,7 +121,9 @@ float fog_cover_at(vec2 p, vec4 s, float lt, float w) {
 float fog_shell_corner(vec2 p) {
 	vec4 s = texture(fog_state_tex, fog_uv(p));
 	float deck = max(mix(s.a, s.b, smoothstep(0.6, 1.0, fog_reveal_t)) * fog_height_range, 0.3);   // deck_reveal()
-	return fog_height_lo + texture(fog_height_tex, fog_uv(p)).r * fog_height_span + deck;
+	vec2 rg = texture(fog_height_tex, fog_height_uv(p)).rg;
+	float floor_value = fog_town_half > 0.0 ? mix(rg.g, rg.r, smoothstep(0.3, 1.5, deck)) : rg.r;
+	return fog_height_lo + floor_value * fog_height_span + deck;
 }
 
 // The shell's surface height over p: the triangle of its 4 m grid holding p, interpolated like the GPU does.
@@ -121,6 +132,17 @@ float fog_shell_y(vec2 p) {
 	vec2 c0 = floor(g);
 	vec2 f = g - c0;
 	vec2 a = c0 * FOG_SHELL_CELL;
+	// Beside the town use the same centre and two corners as the actual
+	// shell. The two diagonals give the barycentric weights for the corners.
+	vec2 mid = a + 0.5 * FOG_SHELL_CELL;
+	if (max(abs(mid.x), abs(mid.y)) < 80.0) {
+		float k = f.x + f.y - 1.0;
+		float l = f.x - f.y;
+		vec2 v1 = k < 0.0 ? a : a + FOG_SHELL_CELL;
+		vec2 v2 = a + (l < 0.0 ? vec2(0.0, FOG_SHELL_CELL) : vec2(FOG_SHELL_CELL, 0.0));
+		return fog_shell_corner(mid) * (1.0 - abs(k) - abs(l))
+			+ fog_shell_corner(v1) * abs(k) + fog_shell_corner(v2) * abs(l);
+	}
 	float h10 = fog_shell_corner(a + vec2(FOG_SHELL_CELL, 0.0));
 	float h01 = fog_shell_corner(a + vec2(0.0, FOG_SHELL_CELL));
 	if (f.x + f.y < 1.0) {
@@ -134,13 +156,14 @@ float fog_shell_y(vec2 p) {
 // x = fade into the cloud colour, y = 0 (kept for the callers' max(y, x)), z = darkening: the explored dim
 // (0..≈0.09, known forest away from the squad and the mare, plain darkening) and the cloud shadow.
 vec3 fog_receive(vec3 p, float time) {
-	if (!fog_enabled) {
+	if (!fog_enabled || max(abs(p.x), abs(p.z)) <= fog_town_half) {
 		return vec3(0.0);
 	}
 	vec4 s = texture(fog_state_tex, fog_uv(p.xz));
 	float local_t = fog_local_reveal(p.xz);
 	float sdf = (mix(s.g, s.r, local_t) - 0.5) * fog_sdf_range;
-	float floor_y = fog_height_lo + texture(fog_height_tex, fog_uv(p.xz)).r * fog_height_span;
+	vec2 heights = texture(fog_height_tex, fog_height_uv(p.xz)).rg;
+	float floor_y = fog_height_lo + heights.r * fog_height_span;
 	float veil = 0.0;
 	if (fog_dim_strength > 0.0 && sdf > 0.0) {
 		float sight = 0.0;
@@ -168,7 +191,7 @@ vec3 fog_receive(vec3 p, float time) {
 	vec2 sp = p.xz + lxz * 6.5;
 	vec4 ss = texture(fog_state_tex, fog_uv(sp));
 	float sh = fog_edge_cover((mix(ss.g, ss.r, fog_local_reveal(sp)) - 0.5) * fog_sdf_range, w) * fog_shadow_strength;
-	sh *= 1.0 - clamp((s.r - s.g) * fog_sdf_range / 6.0, 0.0, 1.0) * (1.0 - fog_reveal_t);
+	sh *= fog_outside_town(p.xz) * (1.0 - clamp((s.r - s.g) * fog_sdf_range / 6.0, 0.0, 1.0) * (1.0 - fog_reveal_t));
 	float darken = 1.0 - (1.0 - veil) * (1.0 - sh * (1.0 - cover));
 	if (cover <= 0.002) {
 		return vec3(0.0, 0.0, darken);
@@ -180,7 +203,7 @@ vec3 fog_receive(vec3 p, float time) {
 		return vec3(0.0, 0.0, darken);
 	}
 	// at the surface: the shell's alpha on this view ray = the coverage of the ground the ray lands on
-	float yt = max(p.y - (fog_height_lo + texture(fog_height_tex, fog_uv(p.xz)).g * fog_height_span), 0.0);
+	float yt = max(p.y - (fog_height_lo + heights.g * fog_height_span), 0.0);
 	vec2 land = p.xz + fog_view_dir.xz * (yt / -fog_view_dir.y);
 	vec4 sl = texture(fog_state_tex, fog_uv(land));
 	float c_land = fog_cover_at(land, sl, fog_local_reveal(land), w);

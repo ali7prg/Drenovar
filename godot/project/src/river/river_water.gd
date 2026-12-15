@@ -12,6 +12,7 @@ extends RefCounted
 ## src/river/tools/make_ripple_normal.gd); the noise is generated once (C++ image calls); the mesh is built
 ## once per run (~40 ms) and shared by later city scenes.
 
+const MapProfile = preload("res://src/map_profile.gd")
 const RiverShape = preload("res://src/river/river_shape.gd")
 const SHADER = preload("res://src/river/river_water.gdshader")
 const NODE_NAME := "River1035"
@@ -27,6 +28,7 @@ const OFFSETS := [-2.5, 0.0, 0.45, 1.1, 2.0, 3.2, 4.8, 6.8, 9.4, 12.8, 17.0, 22.
 
 static var _ripple: Texture2D
 static var _noise: ImageTexture
+static var _legacy_mesh := false
 static var _mesh: ArrayMesh
 
 
@@ -36,8 +38,9 @@ static func build(stage: Node3D) -> MeshInstance3D:
 		old.free()
 	var node := MeshInstance3D.new()
 	node.name = NODE_NAME
-	if _mesh == null:
+	if _mesh == null or _legacy_mesh != MapProfile.legacy:
 		_mesh = build_mesh()
+		_legacy_mesh = MapProfile.legacy
 	node.mesh = _mesh
 	node.material_override = make_material()
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -50,6 +50,7 @@ let home = mkdtempSync(resolve(tmpdir(), 'drenovar-pair-'));
 const allowed = new Set(['auth/info','auth/me','native/game/state','native/game/session/new',
   'native/game/command','native/game/account','pair/accept']);
 let a, b, alias, revoked, valid, expired, origin, phase, failures = 0;
+let wrongSelection = 0, rediscovered = 0;
 let accepted = 0, rejected = 0, stateFailure = false, meFailure = false;
 
 async function post(client, route, body = {}, status = 200) {
@@ -79,7 +80,14 @@ async function forward(req, res) {
   const result = await realm.worker.fetch(request, realm.env);
   const text = await result.text(), data = text ? JSON.parse(text) : {};
   const fail = () => res.writeHead(503, {'content-type':'application/json'}).end('{"error":"retry"}');
-  if (route === 'pair/accept' && body.code === expired) {
+  if (phase === 'fresh_stale' && route === 'native/game/state' && req.headers['x-drenovar-player'] === b) {
+    check(result.status === 409 && data.profileChanged === true && session === alias, 'stale_profile_rejected');
+    wrongSelection++;
+  } else if (phase === 'fresh_stale' && route === 'native/game/state' && !req.headers['x-drenovar-player']) {
+    check(wrongSelection === 1 && result.status === 200 && data.playerId === a && session === alias &&
+      !req.headers['if-none-match'], 'restore_without_stale_hint');
+    rediscovered++;
+  } else if (route === 'pair/accept' && body.code === expired) {
     check(result.status === 409 && !data.paired, 'superseded_code');
     rejected++;
   } else check(result.status === 200 || result.status === 304, 'http_' + result.status);
@@ -164,6 +172,9 @@ try {
     check(alias && (await source.state()).playerId === a, 'fresh_source_intact');
     await realm.restart();
     await launch('fresh_restart');
+    await realm.restart();
+    await launch('fresh_stale');
+    check(wrongSelection === 1 && rediscovered === 1, 'restore_after_external_selection');
     check((await realm.client({secret:alias.slice(7)}).state()).playerId === a, 'fresh_target_intact');
     rmSync(home, {recursive:true, force:true});
     home = mkdtempSync(resolve(tmpdir(), 'drenovar-pair-'));

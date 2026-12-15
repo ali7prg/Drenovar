@@ -169,6 +169,37 @@ var city_backdrop: CityBackdrop
 var minimap: Minimap
 var environment_atlas: Texture2D
 var endpoint := LIVE_SERVER
+const MapProfile = preload("res://src/map_profile.gd")
+# The live realm predates the river cutover. The upgraded Worker advertises
+# the required map on discovery or rejects a legacy request before D1.
+static var live_map_build := "1035"
+var changing_map := false
+
+func choose_map() -> void:
+	var requested := live_map_build if endpoint == LIVE_SERVER else "1036"
+	if endpoint.begins_with("http://127.0.0.1:") and ("--qa-map-1035" in OS.get_cmdline_user_args() or OLD_SERVER.begins_with("http://127.0.0.1:")):
+		requested = "1035"
+	MapProfile.configure(requested)
+
+func follow_server_map(path: String, status: int, headers: PackedStringArray, body: Variant) -> bool:
+	if endpoint != LIVE_SERVER or changing_map:
+		return changing_map
+	var required := ""
+	if status == 426 and body is Dictionary and body.get("code") == "CLIENT_UPDATE_REQUIRED":
+		required = str(body.get("required_map_build", ""))
+	elif status == 200 and path in ["auth/info", "v6/version"] and body is Dictionary and body.get("api_version") == 6:
+		required = header_value(headers, "x-drenovar-required-map-build")
+		if required.is_empty():
+			required = "1035"
+	if required not in ["1035", "1036"] or required == live_map_build:
+		return false
+	# Never change terrain under live render workers or replay a command
+	# across a map switch. A new scene will restore the same device key.
+	live_map_build = required
+	changing_map = true
+	reload_for_language.call_deferred()
+	return true
+
 var loopback := false
 # QA only: key of a closed staging server, read from a file named on the command line
 # (--staging-key-file=). A shipped app has no command line, so it never sends one.
@@ -295,6 +326,7 @@ var link_hint_since := 0
 # suspended in the background move it on by their excess, so neither counts as time without
 # a connection; only real request failures and real silence do.
 var last_ok_msec := 0
+var last_game_response_usec := -1
 const LINK_FRAME_CAP_MS := 250
 var link_frame_msec := 0
 var paused_at_msec := -1
@@ -390,6 +422,7 @@ func _ready() -> void:
 			diagnostics.path = arg.trim_prefix("--diagnostics=")
 	if hosted_override:
 		loopback = false
+	choose_map()
 	# Account selection is independent of desktop controls, video settings and window sizing.
 	var mobile_accounts := OS.has_feature("ios") or OS.has_feature("mobile_accounts") or (
 		OS.has_feature("editor") and OS.get_environment("DRENOVAR_MOBILE_ACCOUNTS") == "1")
@@ -2891,6 +2924,11 @@ func reload_for_language() -> void:
 	get_tree().reload_current_scene.call_deferred()
 
 func _exit_tree() -> void:
+	# _ready yields before build_ui parents these three nodes. A close
+	# on the first launch frame must release the still-detached helpers.
+	for helper in [hud, action_ring, story_flow]:
+		if is_instance_valid(helper) and helper.get_parent() == null:
+			helper.free()
 	# Window scripts still compiling on a worker thread (v6_panels.warm_views) finish first; then the
 	# windows let go of the panels object (a reference cycle that otherwise outlives the scene).
 	v6_panels.dispose()
@@ -3675,7 +3713,6 @@ func warm_panel_textures() -> void:
 		var art_path := "res://assets/ui/creatures/" + file
 		if file.get_extension() == "webp" and (serial or ResourceLoader.load_threaded_request(art_path, "Texture2D") == OK):
 			pending.append(art_path)
-	var texture: Texture2D
 	while not pending.is_empty():
 		await get_tree().process_frame
 		if not is_inside_tree():
@@ -3683,29 +3720,33 @@ func warm_panel_textures() -> void:
 		for full: String in pending.duplicate():
 			if serial or ResourceLoader.load_threaded_get_status(full) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 				pending.erase(full)
-				texture = (load(full) if serial else ResourceLoader.load_threaded_get(full)) as Texture2D
-				if full.begins_with("res://assets/creatures-v2/") or full.begins_with("res://assets/ui/creatures/"):
-					if texture != null:
-						creature_portraits.append(texture)
-					continue
-				if full == atlas:
-					if environment_atlas == null:
-						environment_atlas = texture
-					continue
-				if full.begins_with("res://assets/ui/buildings/"):
-					var card_key := full.get_file().get_basename()
-					if texture != null and build_cards.get(card_key) == null:
-						build_cards[card_key] = texture
-					continue
-				var key: String = full.trim_prefix("res://assets/ui/web-panels/")
-				if texture != null and not panel_textures.has(key):
-					panel_textures[key] = texture
-		# Do not suspend with a reference to the final texture if the scene is retired mid-load.
-		texture = null
+				finish_panel_texture(full, serial, atlas)
 	# The construction strip's first open (card class and styles, the blurred city's
 	# viewports), a few frames after launch rather than in the first tap on «Строить».
 	await get_tree().process_frame
 	v6_panels.build.warm()
+
+# Keep resource temporaries out of the yielding loader's VM stack. Even if
+# the scene closes between frames the last decoded image has a single owner.
+func finish_panel_texture(full: String, serial: bool, atlas: String) -> void:
+	var texture := (load(full) if serial else ResourceLoader.load_threaded_get(full)) as Texture2D
+	if full.begins_with("res://assets/creatures-v2/") or full.begins_with("res://assets/ui/creatures/"):
+		if texture != null:
+			creature_portraits.append(texture)
+		return
+	if full == atlas:
+		if environment_atlas == null:
+			environment_atlas = texture
+		return
+	if full.begins_with("res://assets/ui/buildings/"):
+		var card_key := full.get_file().get_basename()
+		if texture != null and build_cards.get(card_key) == null:
+			build_cards[card_key] = texture
+		return
+	var key: String = full.trim_prefix("res://assets/ui/web-panels/")
+	if texture != null and not panel_textures.has(key):
+		panel_textures[key] = texture
+
 
 ## The dioramas of the construction strip and the turf of its live 3D view, decoded on worker
 ## threads once the server is known to be V6 (the legacy build sheet never shows them), four
@@ -3718,6 +3759,13 @@ func warm_dioramas(deadline := Time.get_ticks_msec() + 60000) -> void:
 			get_tree().create_timer(0.5).timeout.connect(warm_dioramas.bind(deadline), CONNECT_ONE_SHOT)
 		return
 	var types: Array = V6_CARD_KEYS.keys() + ["B04", "B26", "B27"]
+	if DisplayServer.get_name() == "headless":
+		# The dummy texture storage also handles UnitStage's portraits on this
+		# frame. Warm the same cards and terrain textures on the main thread.
+		for type: String in types + ["tile"]:
+			BuildingStage.card_art(type)
+		BuildingStage.tile_materials()
+		return
 	for start in range(0, types.size(), 4):
 		var batch: Array = types.slice(start, start + 4)
 		BuildingStage.warm_art(batch)
@@ -5953,6 +6001,14 @@ func restore_account() -> void:
 	restore_finished.emit()
 
 func apply_restored_state(response: Dictionary) -> void:
+	# Another device may have selected a different settlement on this account.
+	# A cached player ID makes the server reject even the initial GET. Keep the
+	# authenticated device key, discard per-player work and let the next restore
+	# poll discover the selected city without the old player or conditional tag.
+	if int(response.get("httpStatus", 0)) == 409 and response.get("profileChanged", false) and not player_id.is_empty():
+		showing_cached_state = true
+		switch_session(session)
+		return
 	if int(response.get("httpStatus", 0)) in [403, 426]:
 		restoring_session = false
 		client_update_required = int(response.get("httpStatus", 0)) == 426
@@ -6536,6 +6592,14 @@ func _command(order: Dictionary, after_success := Callable()) -> bool:
 	if account_flow != null and account_flow.waiting_for_town():
 		return false
 	var owner := profile_generation
+	# Guard stale cards opened before a hall upgrade or map negotiation.
+	if endpoint == LIVE_SERVER and MapProfile.legacy and order.get("kind") == "resource" and order.get("action") in ["site", "area", "tree"] \
+			and state.has("city") and not OwnerTrees.felling_open(state.city, data):
+		message.text = Lang.t("С ратуши III деревья больше не рубят.")
+		return false
+	if endpoint == LIVE_SERVER and MapProfile.legacy and order.get("kind") in ["fieldMarch", "fieldMove"]:
+		message.text = Lang.t("Новые марши временно недоступны. Отряд можно вернуть домой.")
+		return false
 	if beyond_open_level(order):
 		capped_requests += 1
 		message.text = SOON_LINE
@@ -7130,6 +7194,8 @@ func request(path: String, payload: Variant = null, idempotency_key := "") -> Di
 ## session_override (PC accounts): the device key this request speaks for, instead of the active
 ## profile's (a guest being created, a sign-in on a fresh key, a saved profile's summary).
 func send_request(path: String, payload: Variant = null, foreground := true, timeout_seconds := 12.0, idempotency_key := "", host := "", is_current := Callable(), extra_headers := PackedStringArray(), session_override := "") -> Dictionary:
+	if changing_map:
+		return {"cancelled":true}
 	# 1022: a tap never waits for (or is refused by) another request in flight.
 	if foreground:
 		foreground_in_flight += 1
@@ -7143,7 +7209,9 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 	if host.is_empty():
 		headers.append("X-Drenovar-Economy: DRENOVAR-V6-C1.0")
 		headers.append("X-Drenovar-Client: godot")
-		headers.append("X-Drenovar-Client-Build: " + str(ProjectSettings.get_setting("application/config/build_number", "")))
+		headers.append("X-Drenovar-Client-Build: " + ("1035" if MapProfile.legacy else "1036"))
+		# Independent of terrain. Old clients do not animate mounted travel.
+		headers.append("X-Drenovar-Forest-Tempo: 1")
 	# A request to another server (the old one, during a transfer) carries none of
 	# this server's credentials.
 	var base := endpoint if host.is_empty() else host
@@ -7202,13 +7270,7 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 	# An HTTP 5xx response proves that the server was reached. Keep transport and
 	# server failures separate; Cloudflare CPU errors are not a lost connection.
 	var transport_ok: bool = result[0] == HTTPRequest.RESULT_SUCCESS and int(result[1]) > 0
-	diagnostics.network_result(transport_ok, "timeout" if result[0] == HTTPRequest.RESULT_TIMEOUT else ("http_%d" % int(result[1]) if result[0] == HTTPRequest.RESULT_SUCCESS else "transport_%d" % int(result[0])),
-		Time.get_unix_time_from_system(), Time.get_ticks_msec())
-	if transport_ok:
-		diagnostics.server_result(int(result[1]), Time.get_unix_time_from_system())
-		if (int(result[1]) >= 200 and int(result[1]) < 300) or int(result[1]) == 304:
-			last_ok_msec = Time.get_ticks_msec()
-	update_connection_notice()
+	note_game_response(host, started_us, transport_ok, int(result[1]), int(result[0]))
 	if not transport_ok:
 		if result[0] == HTTPRequest.RESULT_TIMEOUT:
 			return {"error":Lang.t("Сервер не ответил вовремя. Проверь соединение и повтори."), "transportFailure":true}
@@ -7221,6 +7283,8 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 		return {"notModified":true, "httpStatus":304, "etag":header_value(result[2], "etag"),
 			"serverTime":header_value(result[2], "x-drenovar-server-time"), "quietUntil":header_value(result[2], "x-drenovar-quiet-until")}
 	var parsed: Variant = result[4] if result.size() > 4 else null
+	if host.is_empty() and follow_server_map(path, int(result[1]), result[2], parsed):
+		return {"cancelled":true}
 	var retry_after := header_value(result[2], "retry-after")
 	if parsed is Dictionary:
 		var data: Dictionary = parsed
@@ -7353,6 +7417,26 @@ func on_app_resumed() -> void:
 	link_frame_msec = now
 	poll = 1000.0
 
+func note_game_response(host: String, started_us: int, transport_ok: bool, status: int, outcome: int) -> void:
+	# An old website transfer and the game have separate connection pools.
+	# A late timeout from a poll that overlapped a newer success cannot take the game offline.
+	# The requester still receives its own result and retains its idempotency key.
+	if not host.is_empty():
+		return
+	var recovered := transport_ok and ((status >= 200 and status < 300) or status == 304)
+	if not recovered and started_us < last_game_response_usec:
+		return
+	var now := Time.get_ticks_msec()
+	var timestamp := Time.get_unix_time_from_system()
+	var reason := "timeout" if outcome == HTTPRequest.RESULT_TIMEOUT else ("http_%d" % status if transport_ok else "transport_%d" % outcome)
+	diagnostics.network_result(transport_ok, reason, timestamp, now)
+	if transport_ok:
+		diagnostics.server_result(status, timestamp)
+		if recovered:
+			last_ok_msec = now
+			last_game_response_usec = Time.get_ticks_usec()
+	update_connection_notice()
+
 func connection_notice_due() -> bool:
 	return connected() and (diagnostics.network_failures > 0 or diagnostics.server_failures > 0) \
 		and Time.get_ticks_msec() - last_ok_msec >= CONNECTION_NOTICE_AFTER_MS
@@ -7389,13 +7473,17 @@ func update_connection_notice() -> void:
 	var offline := due and diagnostics.network_failures > 0 and network_silent()
 	offline_notice_shown = offline
 	if is_instance_valid(connection_badge):
-		connection_badge.text = OFFLINE_NOTICE if offline else SERVER_NOTICE
-		connection_badge.visible = due
+		var caption := OFFLINE_NOTICE if offline else SERVER_NOTICE
+		if connection_badge.text != caption:
+			connection_badge.text = caption
+		if connection_badge.visible != due:
+			connection_badge.visible = due
 	if is_instance_valid(link_hint):
 		var hint := not due and link_hint_due()
 		if hint and not link_hint.visible:
 			link_hint_since = Time.get_ticks_msec()
-		link_hint.visible = hint
+		if link_hint.visible != hint:
+			link_hint.visible = hint
 
 func poll_account_state(due := false) -> void:
 	if restore_running or login_in_progress or not connected() or (player_id.is_empty() and not restoring_session):
@@ -7478,6 +7566,13 @@ func apply_not_modified(response: Dictionary, sent_tag: String, tag_serial: int)
 	not_modified_polls += 1
 	accept(advanced_state(server_time))
 
+func runtime_heartbeat() -> void:
+	var now := Time.get_ticks_msec()
+	# The renderer's memory counter and the wall clock are needed by the
+	# five-second report only. Keep the independent per-frame peak monitor.
+	if now >= diagnostics.next_heartbeat and not diagnostics.record.is_empty():
+		diagnostics.heartbeat(map_name, memory_in_use_mb(), now / 1000.0, Time.get_unix_time_from_system(), now)
+
 func _process(delta: float) -> void:
 	if probing:
 		probe_last_frame = probe_frame
@@ -7499,8 +7594,7 @@ func _process(delta: float) -> void:
 		show_toast_change()
 	drain_retired_scenes()
 	memory_peak_mb = maxf(memory_peak_mb, Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0)
-	diagnostics.heartbeat(map_name, memory_in_use_mb(),
-		Time.get_ticks_msec() / 1000.0, Time.get_unix_time_from_system(), Time.get_ticks_msec())
+	runtime_heartbeat()
 	if not is_instance_valid(stage) or scene_loading:
 		return
 	var camera_moving := stage.camera_dirty or stage.camera_target.distance_squared_to(stage.target) >= 0.01 or \

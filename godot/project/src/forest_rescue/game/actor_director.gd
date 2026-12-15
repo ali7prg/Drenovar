@@ -260,16 +260,22 @@ func place(id: String, actor: Rig, target: Vector3, yaw: float, delta: float, sn
 		target = wall_guard.keep_out(target, id == "horse", exiting.has(id))   # 1035: never in the wall
 	var state: Dictionary = motion.get(id, {})
 	var ground: Vector3 = target if keep_y else game.ground(target.x, target.z)
-	if state.is_empty() or snap or state.position.distance_to(ground) > 8.0:
+	var fast := max_speed > HORSE_RUN_SPEED and (id == "horse" or id.begins_with("squad_"))
+	if state.is_empty() or snap or (not fast and state.position.distance_to(ground) > 8.0):
 		state = {"position":ground, "yaw":yaw, "speed":0.0, "pace":0.0, "gap":0.0}
 	else:
 		var previous: Vector3 = state.position
 		# (a walker settles onto its spot over ~0.3 s; everything else keeps the quick 14/s follow)
-		var next := previous.lerp(ground, 1.0 - exp(-(STEP_SETTLE_RATE if max_speed > 0.0 else 14.0) * delta))
+		var follow := STEP_SETTLE_RATE if max_speed > 0.0 else 14.0
+		if fast:
+			# Keep the same lag in metres on an accelerated trip, including near corners.
+			follow = maxf(follow, max_speed * 2.0)
+		var next := previous.lerp(ground, 1.0 - exp(-follow * delta))
 		var moved := Vector2(next.x - previous.x, next.z - previous.z).length()
 		var gap := Vector2(ground.x - previous.x, ground.z - previous.z).length()
 		if max_speed > 0.0:
-			var pace := minf(max_speed, float(state.get("pace", 0.0)) + STEP_ACCEL * delta)
+			var acceleration := max_speed / 0.20 if fast else STEP_ACCEL
+			var pace := minf(max_speed, float(state.get("pace", 0.0)) + acceleration * delta)
 			if moved > pace * delta:
 				next = previous.lerp(next, pace * delta / moved)
 				moved = pace * delta
@@ -281,7 +287,7 @@ func place(id: String, actor: Rig, target: Vector3, yaw: float, delta: float, sn
 		state.speed = lerpf(float(state.speed), measured, 1.0 - exp(-6.0 * delta))
 		state.position = next
 		if not turns.has(id):
-			state.yaw = PathMotion.turn_towards(float(state.yaw), yaw, 7.0, delta)
+			state.yaw = PathMotion.turn_towards(float(state.yaw), yaw, 13.0 if fast else 7.0, delta)
 	if snap and turns.has(id):
 		turns.erase(id)
 	motion[id] = state
@@ -499,7 +505,10 @@ func predict(action: String, fields: Dictionary) -> void:
 			if not (squad.get("move") is Dictionary) and not target.is_empty() and squad_member_count() > 0:
 				var path := predicted_path(node, target)
 				if path.size() >= 2:
-					predicted.move = {"path": path, "targetId": target, "departAt": now_ms(), "predicted": true}
+					# Only a new ordinary walk uses the server's mounted travel capability.
+					# Escort and plate timings, like already issued moves, remain independent.
+					var speed := preview_pace(action, squad, walk_speed_mps)
+					predicted.move = {"path": path, "targetId": target, "departAt": now_ms(), "predicted": true, "speed": speed}
 					# The points already lie on the drawn trail: no visual_path() remap (≈ 0.1 ms per metre
 					# of trail on the press frame).
 					predicted.route = PathMotion.build(path)
@@ -548,8 +557,8 @@ func settle_prediction(ok: bool) -> void:
 			var key := "%s|%s|%s" % [str(move.get("departAt", 0)), str(move.get("arriveAt", 0)), str(move.get("targetId", ""))]
 			var route := route_for(key, move.get("path", []))
 			var server_d := PathMotion.travelled(move, route, now_ms())
-			if float(route.total) > 0.1 and move.get("arriveAt") != null:
-				walk_speed_mps = clampf(float(route.total) / maxf(0.1, (float(move.arriveAt) - float(move.departAt)) / 1000.0), 0.6, 6.0)
+			if action == "move" and float(route.total) > 0.1 and move.get("arriveAt") != null and float(move.get("speed", 0.0)) <= 4.2:
+				walk_speed_mps = clampf(float(route.total) / maxf(0.1, (float(move.arriveAt) - float(move.departAt)) / 1000.0), 0.6, 4.2)
 			if pred_d > server_d:
 				handoffs["%s|%s" % [str(move.get("departAt", 0)), str(move.get("targetId", ""))]] = {"lead": minf(pred_d - server_d, 4.0), "at": Time.get_ticks_msec()}
 	if not ok:
@@ -596,9 +605,25 @@ func predicted_path(from_node: String, target: String) -> Array:
 ## Metres walked by a predicted move: a start that ramps up over the first PREDICT_RAMP_S (the first
 ## step), then the squad's walking speed.
 const PREDICT_RAMP_S := 0.4
+
+static func preview_pace(action: String, squad: Dictionary, last_walk: float) -> float:
+	if action == "move" and squad.has("travelSpeed"):
+		return clampf(float(squad.travelSpeed), 0.6, 14.7)
+	return clampf(last_walk, 0.6, 4.2)
+
+static func mounted_cap(speed: float, normal: float, accelerated: bool) -> float:
+	# A walker's local speed also contains the derivative of its own lane.
+	# Keep a ceiling even at sharp bends and short joins.
+	return minf(speed * 1.25 + 0.3, 23.0 if accelerated else normal)
+
+static func mare_pace(total: float, speed: float, lead_ms: float) -> float:
+	var duration := total * 1000.0 / speed
+	var lead := minf(lead_ms, floorf(duration * 0.2))
+	return total * 1000.0 / maxf(1.0, duration - lead)
+
 func predicted_distance(move: Dictionary, now: float) -> float:
 	var t := maxf(0.0, (now - float(move.get("departAt", now))) / 1000.0)
-	return walk_speed_mps * (t * t * 0.5 / PREDICT_RAMP_S if t < PREDICT_RAMP_S else t - PREDICT_RAMP_S * 0.5)
+	return float(move.get("speed", walk_speed_mps)) * (t * t * 0.5 / PREDICT_RAMP_S if t < PREDICT_RAMP_S else t - PREDICT_RAMP_S * 0.5)
 
 ## Pose of a squad member on the predicted walk (or {} when none applies).
 func predicted_pose(index: int, now: float) -> Dictionary:
@@ -614,13 +639,14 @@ func predicted_pose(index: int, now: float) -> Dictionary:
 		var d := minf(limit, predicted_distance(move, now))
 		var t := (now - float(move.departAt)) / 1000.0
 		var rest_there := squad_rest_pose(index, String(move.targetId))
-		var walk := walk_pose("squad_%d" % index, String(predicted.get("walk_key", "predicted")), route, d, maxf(0.6, walk_speed_mps * minf(1.0, t / PREDICT_RAMP_S)), false, rest_there.position)
+		var walk := walk_pose("squad_%d" % index, String(predicted.get("walk_key", "predicted")), route, d, maxf(0.6, float(move.speed) * minf(1.0, t / PREDICT_RAMP_S)), false, rest_there.position)
 		if d >= limit - 0.001 or not bool(walk.moving):
 			# As far as a guess goes: he waits for the server's walk in the target's pose.
 			rest_there.position = walk.position
 			rest_there.predicted = true
 			return rest_there
 		walk.predicted = true
+		walk.accelerated = float(move.speed) > 5.5
 		return walk
 	if String(predicted.action) == "engage_guardian" and game.client.battle().is_empty():
 		var site_id := String(predicted.fields.get("siteId", ""))
@@ -929,6 +955,7 @@ func update_horse(now: float, delta: float) -> void:
 		markers.append({"position":actor.position + Vector3.UP * 1.6, "kind":"horse", "id":"horse"})
 		return
 	var speed_now := 0.0
+	var accelerated := false
 	if String(horse.get("node", "")) == "lf_boss_ancient_maw":
 		target = boss_gap_point(HORSE_BOSS_STAND_OFF, -2.5)
 		yaw = PathMotion.yaw_of(game.target_position("lf_boss_ancient_maw") - target)
@@ -937,9 +964,22 @@ func update_horse(now: float, delta: float) -> void:
 	if move is Dictionary and not (move.get("path", []) as Array).is_empty():
 		# 1028 (QA №8): her own line beside the column, from where she stands to her resting spot (walk_pose).
 		var progress := move_progress(move, now)
+		accelerated = float(move.get("speed", 0.0)) > 5.5
 		var walk := walk_pose("horse", String(progress.key), progress.route, float(progress.distance), float(progress.speed), bool(progress.arrived), horse_rest_for(String(move.get("targetId", ""))))
 		target = walk.position
 		moving = bool(walk.moving)
+		speed_now = float(walk.speed)
+		if moving:
+			yaw = float(walk.yaw)
+	elif predicted.get("action") == "move" and predicted.has("route") and predicted.has("move") \
+			and float(predicted.move.speed) > 5.5 and horse.get("joined", false) and horse.has("travelLeadMs") \
+			and Time.get_ticks_msec() - int(predicted.at) < PREDICT_TTL_MS:
+		var preview_speed := mare_pace(float(predicted.route.total), float(predicted.move.speed), float(horse.travelLeadMs))
+		var d := predicted_distance(predicted.move, now) * preview_speed / float(predicted.move.speed)
+		var walk := walk_pose("horse", String(predicted.walk_key), predicted.route, d, preview_speed, false, horse_rest_for(String(predicted.move.targetId)))
+		target = walk.position
+		moving = bool(walk.moving)
+		accelerated = true
 		speed_now = float(walk.speed)
 		if moving:
 			yaw = float(walk.yaw)
@@ -960,7 +1000,7 @@ func update_horse(now: float, delta: float) -> void:
 		yaw = float(motion.get("horse", {}).get("yaw", yaw)) if startled else PathMotion.yaw_of(away)
 	else:
 		horse_afraid.clear()
-	var measured := place("horse", actor, target, yaw, delta, false, false, minf(speed_now * 1.25 + 0.3, HORSE_RUN_SPEED) if moving else HORSE_STEP_SPEED)
+	var measured := place("horse", actor, target, yaw, delta, false, false, mounted_cap(speed_now, HORSE_RUN_SPEED, accelerated) if moving else HORSE_STEP_SPEED)
 	var speed := float(motion.get("horse", {}).get("pace", measured))
 	var mood := "alert" if not fear.is_empty() else String(horse.get("mood", "calm"))
 	var walking := moving or measured > 0.35
@@ -976,7 +1016,7 @@ func update_horse(now: float, delta: float) -> void:
 	elif Time.get_ticks_msec() < horse_transition_until:
 		pass
 	elif walking:
-		actor.locomote(speed, HORSE_CLIPS)
+		actor.locomote(speed, HORSE_CLIPS, accelerated)
 		horse_wait_ticks = 0
 	else:
 		var squad_pos: Vector3 = squad_focus()
@@ -1298,7 +1338,7 @@ func update_squad(now: float, delta: float) -> void:
 		if on_way:
 			# (a spot far off the route's end — a cage door — is reached at a jog a moment after the
 			# server's arrival, not at a sprint on it)
-			cap = minf(float(pose.get("speed", 0.0)) * 1.25 + 0.3, SQUAD_RUN_SPEED)
+			cap = mounted_cap(float(pose.get("speed", 0.0)), SQUAD_RUN_SPEED, pose.get("accelerated", false))
 		elif not timed:
 			cap = SQUAD_STEP_SPEED
 		place(id, actor, pose.position, pose.yaw, delta, false, bool(pose.get("keep_y", false)), cap, not on_way and not timed)
@@ -1315,7 +1355,7 @@ func update_squad(now: float, delta: float) -> void:
 				actor.play(pose.clip, 0.2)
 		elif stepping or not soldier_one_shot(actor) or pose.get("predicted", false):
 			# Speed-matched to the ground he really covers this frame: no stride on the spot, no slide.
-			actor.locomote(pace, GUARD_CLIPS if pose.get("guard", false) else SOLDIER_CLIPS)
+			actor.locomote(pace, GUARD_CLIPS if pose.get("guard", false) else SOLDIER_CLIPS, pose.get("accelerated", false))
 		if show_actor(actor, actor.position):
 			markers.append({"position":actor.position + Vector3.UP * 1.4, "kind":"squad", "id":id})
 	if count > 0:
@@ -1351,6 +1391,7 @@ func squad_pose(index: int, now: float) -> Dictionary:
 			# There (or with no way to go): the stable pose of the target, whatever the server's node says yet.
 			rest_there.position = walk.position
 			return rest_there
+		walk.accelerated = float(move.get("speed", 0.0)) > 5.5
 		return walk
 	var fight: Dictionary = game.client.battle()
 	if busy != null and String(busy) == "battle" and not fight.is_empty():

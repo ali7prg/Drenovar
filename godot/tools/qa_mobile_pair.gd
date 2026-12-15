@@ -177,7 +177,7 @@ func run() -> void:
 	var home := OS.get_environment("HOME")
 	var isolated := home.get_file().begins_with("drenovar-pair-") and OS.get_user_data_dir().begins_with(home + "/")
 	var local := origin.begins_with("http://127.0.0.1:") and origin.trim_prefix("http://127.0.0.1:").is_valid_int()
-	if not check(phase in ["transfer", "restart", "recover", "fresh", "fresh_restart"] and local and isolated and args.has("--hosted") and args.has("--old-server="+origin), "private_loopback"): return
+	if not check(phase in ["transfer", "restart", "recover", "fresh", "fresh_restart", "fresh_stale"] and local and isolated and args.has("--hosted") and args.has("--old-server="+origin), "private_loopback"): return
 	params = JSON.parse_string(OS.read_string_from_stdin().strip_edges())
 	if not check(OldStore.is_device(params.key) and params.a != params.b and params.valid.length() == 16, "synthetic_inputs"): return
 	if phase == "transfer":
@@ -189,6 +189,16 @@ func run() -> void:
 		if not check(not FileAccess.file_exists(Vault.PATH) and not FileAccess.file_exists(OldStore.SESSION_PATH), "no_previous_key"): return
 	else:
 		if not check(FileAccess.file_exists(Vault.PATH), "same_private_app_data"): return
+	if phase == "fresh_stale":
+		# Simulate a cached selection from before a profile change on another
+		# device. The local Worker still owns the original synthetic town.
+		var saved = Vault.new()
+		saved.load_now()
+		var device: String = saved.active()
+		var cached: Dictionary = OldStore.read_state(device, origin)
+		if not check(not cached.is_empty() and cached.state.playerId == params.a, "cached_active_before_change"): return
+		cached.state.playerId = params.b
+		if not check(OldStore.save_state(device, cached.state, cached.offset, origin) == OK, "stale_copy_seeded"): return
 	root.size = Vector2i(1366,630)
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)

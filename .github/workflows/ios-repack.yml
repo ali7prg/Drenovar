@@ -7,13 +7,11 @@ name: DRENOVAR iOS test IPA (repack on Linux)
 # reused byte-for-byte, the game pack is exported here from this commit.
 # The IPA is unsigned; SideStore/AltStore re-sign it on install.
 
-# 1022: never on routine pushes. Run it by hand (workflow_dispatch), or change
-# godot/ios-build-request.txt on the 1022 branch: that file alone starts a build.
-# (Added after the 1021+forest merge landed, so the merge push itself could not start one.)
+# Drafts for 1036.5 only build on a request file change or explicit dispatch.
 on:
   workflow_dispatch:
   push:
-    branches: [claude/kind-babbage-4swyw3]
+    branches: [codex/unified-1036-5]
     paths: [godot/ios-build-request.txt]
 
 
@@ -39,9 +37,12 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Read version
         id: meta
         run: |
+          set -euo pipefail
           # 1035: the desktop presets (macOS) carry application/version too: read the iOS preset only.
           read -r version build bundle < <(python3 - <<'PY'
           import re
@@ -55,6 +56,11 @@ jobs:
           PY
           )
           test -n "$version" && test -n "$build" || { echo "::error::no iOS preset version in export_presets.cfg"; exit 1; }
+          if [ "$GITHUB_REF" = "refs/heads/codex/unified-1036-5" ]; then
+            test "$build" = "1036.5"
+            test "$bundle" = "com.drenovar.game.v6test.rc1036"
+            test "$version" = "0.6.0"
+          fi
           echo "bundle=$bundle" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
@@ -62,6 +68,27 @@ jobs:
           # The release step needs these notes; fail now, not after the 15-minute export (1023 run 141).
           notes="godot/runtime-audit-$build/RELEASE-RU.md"
           test -s "$notes" || { echo "::error::$notes is missing: write the release notes for build $build first."; exit 1; }
+      - name: Verify source fixtures and reject reused candidate names
+        if: github.ref == 'refs/heads/codex/unified-1036-5'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "9dd439597c73e79f6f27b0250d9446d1c5c5e3724170621f19271ba724b11c90  godot/project/tests/river_1035/server_river.json" | sha256sum -c -
+          echo "b57415a0b09bb0e050a822f166277899cc0e700df3824bbc7a332501630adc86  godot/tools/map-1035-compat.json" | sha256sum -c -
+          grep -Fx 'config/ios_revision="1036.5"' godot/project/project.godot
+          grep -Fx 'config/build_number="1036"' godot/project/project.godot
+          grep -Fx 'config/version="0.6.0"' godot/project/project.godot
+          test -s godot/tools/qa_profile_host.gd
+          test -s godot/tools/qa_profile_isolation.gd
+          test -s godot/tools/qa_wire_body.gd
+          test -s godot/tools/qa_wire_body.py
+          test -s godot/project/qa_civilian_portraits.gd
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="ios-sidestore-v0.6.0-b1036-5") | .id')
+          if [ -n "$existing" ]; then
+            echo "::error::ios-sidestore-v0.6.0-b1036-5 already exists. No replacement allowed."
+            exit 1
+          fi
       - name: Verify the engine capsule (pinned hashes)
         run: |
           meta=godot/ios-engine/engine-capsule.json
@@ -78,8 +105,8 @@ jobs:
           templates="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           python3 godot/tools/ios-template.py "$templates/ios.zip"
           echo "${GODOT_VERSION}.stable" > "$templates/version.txt"
-      - name: Reuse verified RC9 art for the accounts-only revision
-        if: github.ref == 'refs/heads/codex/ios-accounts-1036-2' && steps.meta.outputs.build == '1036.2'
+      - name: Reuse verified building assets shared by both maps
+        if: github.ref == 'refs/heads/codex/unified-1036-5' && steps.meta.outputs.build == '1036.5'
         id: art
         env:
           GH_TOKEN: ${{ github.token }}
@@ -101,19 +128,42 @@ jobs:
       - name: Export the game pack from this commit
         run: |
           python3 godot/tools/texture_import_policy.py godot/project --check
-          bash godot/tools/package-ios.sh "$RUNNER_TEMP/export"
+          set -eo pipefail
+          bash godot/tools/package-ios.sh "$RUNNER_TEMP/export" 2>&1 | tee "$RUNNER_TEMP/export.log" | tail -30
+          if grep -E 'SCRIPT ERROR|ERROR:' "$RUNNER_TEMP/export.log"; then exit 1; fi
           test -s "$RUNNER_TEMP/export/DRENOVAR.pck"
           # every runtime JSON (game data, forest adventure data) must be in the pack
           python3 godot/tools/check-ios-pack.py "$RUNNER_TEMP/export/DRENOVAR.pck"
+      - name: Verify imported civilian faces and story animation
+        if: github.ref == 'refs/heads/codex/unified-1036-5'
+        working-directory: godot/project
+        run: |
+          set -euo pipefail
+          XDG_DATA_HOME="$(mktemp -d)" timeout 120 "$GODOT_BIN" --headless --path . --script qa_civilian_portraits.gd 2>&1 | tee "$RUNNER_TEMP/portraits.log"
+          if grep -E 'SCRIPT ERROR|ERROR:' "$RUNNER_TEMP/portraits.log"; then exit 1; fi
+          grep -F 'PASS: eight faces' "$RUNNER_TEMP/portraits.log"
       - name: Verify interactive entry, account screen, both maps and unchanged model coverage
         run: |
-          XDG_DATA_HOME="$RUNNER_TEMP/empty-game-profile" timeout 300 "$GODOT_BIN" --headless --main-pack "$RUNNER_TEMP/export/DRENOVAR.pck" -s "$GITHUB_WORKSPACE/godot/tools/verify_playable_pack.gd" -- --verify-mobile-accounts 2>&1 | tee "$RUNNER_TEMP/verify.log"
-          test "${PIPESTATUS[0]}" -eq 0
+          set -euo pipefail
+          XDG_DATA_HOME="$RUNNER_TEMP/empty-game-profile" timeout 600 "$GODOT_BIN" --headless --main-pack "$RUNNER_TEMP/export/DRENOVAR.pck" -s "$GITHUB_WORKSPACE/godot/tools/verify_playable_pack.gd" -- --verify-mobile-accounts 2>&1 | tee "$RUNNER_TEMP/verify.log"
           if grep -q 'SCRIPT ERROR\|ERROR:' "$RUNNER_TEMP/verify.log"; then exit 1; fi
           grep -q '"failures":\[\]' "$RUNNER_TEMP/verify.log"
           cp "$RUNNER_TEMP/export/DRENOVAR.pck" "$RUNNER_TEMP/DRENOVAR-game-${{ steps.meta.outputs.build }}.pck"
+      - name: Verify both map profiles and account isolation in the exported game
+        if: github.ref == 'refs/heads/codex/unified-1036-5'
+        run: |
+          set -euo pipefail
+          pack="$RUNNER_TEMP/export/DRENOVAR.pck"
+          grep -Fx 'MAP_1036 points=2079 height_mismatch=0 water_mismatch=0' "$RUNNER_TEMP/verify.log"
+          grep -Fx 'MAP_1035 points=2079 height_mismatch=0 water_mismatch=0' "$RUNNER_TEMP/verify.log"
+          grep -Fx 'Native sign-in checked, email and transfer, desktop controls=false' "$RUNNER_TEMP/verify.log"
+          XDG_DATA_HOME="$(mktemp -d /tmp/isolated.XXXXXXXX)" timeout 90 "$GODOT_BIN" --headless --main-pack "$pack" -s "$GITHUB_WORKSPACE/godot/tools/qa_profile_isolation.gd" 2>&1 | tee "$RUNNER_TEMP/profiles.log"
+          if grep -E 'SCRIPT ERROR|ERROR:' "$RUNNER_TEMP/profiles.log"; then exit 1; fi
+          grep -F '"failed":[]' "$RUNNER_TEMP/profiles.log"
+          python3 godot/tools/qa_wire_body.py "$GODOT_BIN" "$pack"
       - name: Repack onto the engine capsule
         run: |
+          set -euo pipefail
           python3 godot/tools/repack_engine_capsule.py "$CAPSULE" "$RUNNER_TEMP/export/DRENOVAR.pck" \
             "$RUNNER_TEMP/${{ steps.meta.outputs.ipa }}" --version "${{ steps.meta.outputs.version }}" \
             --build "${{ steps.meta.outputs.build }}" --bundle-id "${{ steps.meta.outputs.bundle }}" --expect-capsule-sha256 "$CAPSULE_SHA" | tee "$RUNNER_TEMP/repack.json"
@@ -131,6 +181,7 @@ jobs:
           PYCODE
           (cd "$RUNNER_TEMP" && sha256sum DRENOVAR-game-${{ steps.meta.outputs.build }}.pck DRENOVAR-game-evidence-${{ steps.meta.outputs.build }}.zip >> SHA256.txt)
       - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/codex/unified-1036-5' && steps.meta.outputs.bundle != 'com.drenovar.game.v6test.rc1036'
         with:
           name: ${{ steps.meta.outputs.ipa }}
           path: |
@@ -139,22 +190,49 @@ jobs:
             ${{ runner.temp }}/DRENOVAR-game-${{ steps.meta.outputs.build }}.pck
             ${{ runner.temp }}/DRENOVAR-game-evidence-${{ steps.meta.outputs.build }}.zip
           retention-days: 3
-      - name: Attach the isolated 1036.2 build to a new owner draft
-        if: github.ref == 'refs/heads/codex/ios-accounts-1036-2' && steps.meta.outputs.bundle == 'com.drenovar.game.v6test.rc1036' && steps.meta.outputs.build == '1036.2'
+      - name: Attach the isolated 1036.5 build to a new owner draft
+        if: github.ref == 'refs/heads/codex/unified-1036-5' && steps.meta.outputs.bundle == 'com.drenovar.game.v6test.rc1036' && steps.meta.outputs.build == '1036.5'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=ios-sidestore-v0.6.0-b1036-2
-          ipa=DRENOVAR-game-1036.2.ipa
+          tag=ios-sidestore-v0.6.0-b1036-5
+          ipa=DRENOVAR-game-1036.5.ipa
           (cd "$RUNNER_TEMP" && sha256sum "$ipa" > "$ipa.sha256")
           # No clobber, publishing or reuse of the previous candidate's assets.
           gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
-            --title "DRENOVAR 1036.2 · iPhone для SideStore · вход по почте" \
-            --notes-file godot/runtime-audit-1036.2/RELEASE-RU.md \
-            "$RUNNER_TEMP/$ipa" "$RUNNER_TEMP/$ipa.sha256"
+            --title "DRENOVAR 1036.5 · iPhone для SideStore · карта и лесное приключение" \
+            --notes-file godot/runtime-audit-1036.5/RELEASE-RU.md \
+            "$RUNNER_TEMP/$ipa" "$RUNNER_TEMP/$ipa.sha256" > "$RUNNER_TEMP/created-draft.txt"
+      - name: Download the private candidate, compare checksums and re-open the exact archive
+        if: github.ref == 'refs/heads/codex/unified-1036-5'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=ios-sidestore-v0.6.0-b1036-5
+          ipa=DRENOVAR-game-1036.5.ipa
+          tmp=$(mktemp -d)
+          gh release download "$tag" --dir "$tmp" --pattern "$ipa*"
+          cmp "$RUNNER_TEMP/$ipa.sha256" "$tmp/$ipa.sha256"
+          (cd "$tmp"; sha256sum -c "$ipa.sha256"; unzip -tq "$ipa")
+          cmp "$RUNNER_TEMP/$ipa" "$tmp/$ipa"
+          unzip -p "$tmp/$ipa" Payload/DRENOVAR.app/DRENOVAR.pck > "$tmp/readback.pck"
+          cmp "$tmp/readback.pck" "$RUNNER_TEMP/export/DRENOVAR.pck"
+          sha256sum "$tmp/$ipa" "$tmp/readback.pck"
+          file="$ipa"
+          check="$ipa.sha256"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -er \
+            --arg tag "$tag" --arg commit "$GITHUB_SHA" --arg name "$file" --arg check "$check" \
+            --arg digest "sha256:$(sha256sum "$tmp/$file" | cut -d' ' -f1)" \
+            --arg check_digest "sha256:$(sha256sum "$tmp/$check" | cut -d' ' -f1)" '
+              map(select(.tag_name==$tag)) | select(length==1) | .[0] |
+              select(.draft and .prerelease and .target_commitish==$commit and (.assets|length)==2 and
+                any(.assets[]; .name==$name and .digest==$digest and .state=="uploaded") and
+                any(.assets[]; .name==$check and .digest==$check_digest and .state=="uploaded")) |
+              {id, draft, target_commitish, assets: [.assets[] | {id, name, digest}]}'
       - name: Publish as a test pre-release (direct download link)
-        if: steps.meta.outputs.bundle != 'com.drenovar.game.v6test.rc1036'
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/codex/unified-1036-5' && steps.meta.outputs.bundle != 'com.drenovar.game.v6test.rc1036'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

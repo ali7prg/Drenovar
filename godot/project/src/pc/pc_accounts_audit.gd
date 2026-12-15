@@ -285,6 +285,29 @@ func first() -> void:
 	ap.check(str(ui.session).is_empty() and flow().vault.active().is_empty() and flow().vault.profiles().is_empty(), "nothing was created by the intro")
 	ap.check(flow().vault.stage() == "choice", "the vault remembers the save window")
 	ap.check(ui.get_viewport().gui_get_focus_owner() == named("SaveSettlement"), "«Save settlement» has the keyboard focus")
+	if "--autoplay-check-email-form" in OS.get_cmdline_user_args():
+		await check_first_login_form()
+
+## Check a single click in a clean installation. Do not enter or submit an address.
+func check_first_login_form() -> void:
+	if not ap.check(ui.endpoint.begins_with("http://127.0.0.1:") and ui.OLD_SERVER.begins_with("http://127.0.0.1:"), "both QA endpoints are local"):
+		return
+	# The previous choice screen may have polled the loopback server for auth/info.
+	var before: int = ui.api.requests_total
+	if not ap.check(await ap.click_named("SignInExisting"), "existing account choice reached by mouse"):
+		return
+	if not ap.check(await wait_named("EmailField", 15.0), "one click opens email sign-in"):
+		return
+	await ap.frames(3)
+	var field := named("EmailField") as LineEdit
+	ap.check(field != null and field.text.is_empty() and field.has_focus(), "empty email field ready for keyboard input")
+	ap.check(named("SendCode") is Button and named("EmailBack") is Button, "email controls visible")
+	ap.check(named("EnterPair") is Button and named("LegacyRecovery") is Button, "transfer and opt-in recovery available")
+	ap.check(named("SignInGoogle") == null and named("LegacyBrowser") == null, "no provider prompt during email sign-in")
+	await ap.shot("email-form")
+	ap.report["entry_requests"] = {"before_email": before, "game": ui.api.requests_total, "legacy": ui.old_api.requests_total}
+	ap.check(ui.api.requests_total == before and ui.old_api.requests_total == 0, "opening the email form sends no request")
+	ap.check(str(ui.session).is_empty() and flow().vault.profiles().is_empty(), "sign-in form creates no account")
 
 var watching_frames := false
 

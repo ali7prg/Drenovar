@@ -84,6 +84,7 @@ uniform vec2 wind = vec2(0.896, -0.443);   // toward screen-right, a little down
 uniform float edge_out = 3.0;            // coverage ramp: 0 at sdf ≥ edge_out, then 1 − exp(−(x / edge_scale)^1.6)
 uniform float edge_scale = 8.0;          //   with x = metres past edge_out into the fog (0.9 at ~13.5 m)
 uniform float wisp_reach = 2.5;          // wisps push the fog ≤ this far out over explored ground
+uniform float town_half = -4.0;          // only enabled for a complete, server-visible settlement
 uniform float dim_strength = 0.0;        // explored but not in current sight
 uniform vec4 sights[8];
 uniform int sight_count = 0;
@@ -116,23 +117,25 @@ vec2 state_uv(vec2 p) {
 	return (p - domain.xy) / domain.zw;
 }
 
-float ground(vec2 p) {
-	return height_lo + texture(height_tex, state_uv(p)).r * height_span;
+// The height grid samples both endpoints, unlike the cell-centred state map.
+// Keep its texels centred on the same ground the city and the wall use.
+vec2 height_uv(vec2 p) {
+	return (state_uv(p) * 140.0 + 0.5) / 141.0;
 }
 
 // The ground itself (the floor above is a 6 m-neighbourhood max): where a pixel's view ray lands.
 float ground_true(vec2 p) {
-	return height_lo + texture(height_tex, state_uv(p)).g * height_span;
+	return height_lo + texture(height_tex, height_uv(p)).g * height_span;
 }
 
 // The ground blurred over ~8 m: where the ray lands instead on a cliff or a gorge wall.
 float ground_blur(vec2 p) {
-	return height_lo + texture(height_tex, state_uv(p)).b * height_span;
+	return height_lo + texture(height_tex, height_uv(p)).b * height_span;
 }
 
 // How much of a cliff or a gorge wall p is (the ground far from its blur), 0..1.
 float steep_at(vec2 p) {
-	vec2 gb = texture(height_tex, state_uv(p)).gb;
+	vec2 gb = texture(height_tex, height_uv(p)).gb;
 	return smoothstep(1.2, 3.5, abs(gb.x - gb.y) * height_span);
 }
 
@@ -261,7 +264,14 @@ float puff_amp(float mass, float breath, float close) {
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	world.y += deck_at(world.xz);
+	float deck = deck_at(world.xz);
+	// The usual 6 m neighbourhood maximum can be several metres above a
+	// sloping street. At low wall samples follow the real terrain instead.
+	if (town_half > 0.0 && deck < 1.5) {
+		float terrain = height_lo + textureLod(height_tex, height_uv(world.xz), 0.0).g * height_span;
+		world.y = mix(terrain, world.y, smoothstep(0.3, 1.5, deck));
+	}
+	world.y += deck;
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(world, 1.0)).xyz;
 }
 
@@ -313,6 +323,13 @@ void fragment() {
 	}
 	t_hit = min(t_hit, 60.0);
 	vec3 surface = entry + view_dir * t_hit;
+	// Clamp on the actual ground seen by the camera, never the raised deck or
+	// the cliff blur. By the first outside cell centre the full ramp is restored.
+	float town_edge = max(abs(surface.x), abs(surface.z));
+	float outside_town = smoothstep(town_half, town_half + 2.0, town_edge);
+	if (outside_town <= 0.0 && debug_view == 0) {
+		discard;
+	}
 	// where this pixel's view ray crosses y = 0: the same point for everything on the ray (see header)
 	vec2 q_ray = entry.xz + view_dir.xz * (entry.y / vy);
 
@@ -373,6 +390,7 @@ void fragment() {
 		if (steep > 0.0) {
 			c_l = mix(c_l, cover_seen(land_blur, w_l), steep);
 		}
+		c_l *= outside_town;
 		// the cloud rolls back into a brighter rim ahead of the parting front
 		float rim = opening * 4.0 * c_l * (1.0 - c_l);
 		// thin parts break into wisps (full density once the cloud is thick)
@@ -445,7 +463,7 @@ void fragment() {
 		vec4 ss = texture(state_tex, state_uv(sp));
 		float sh = edge_cover(sdf_blend(ss, local_reveal(sp)), w_l);
 		float opened = clamp((s_l.r - s_l.g) * sdf_range / 6.0, 0.0, 1.0) * (1.0 - reveal_t);
-		sh *= shadow_strength * (1.0 - alpha) * (1.0 - opened);
+		sh *= outside_town * shadow_strength * (1.0 - alpha) * (1.0 - opened);
 		float total = 1.0 - (1.0 - alpha) * (1.0 - sh);
 		color = (color * alpha + shadow_color * (1.0 - alpha) * sh) / max(total, 1e-4);
 		alpha = total;
@@ -460,7 +478,7 @@ void fragment() {
 			vec4 c = sights[i];
 			sight = max(sight, (1.0 - smoothstep(c.z, c.z * 1.4, distance(c.xy, surface.xz))) * c.w);
 		}
-		float outside = smoothstep(56.0, 66.0, max(abs(surface.x), abs(surface.z)));
+		float outside = smoothstep(56.0, 66.0, town_edge);
 		float explored = smoothstep(0.0, 3.0, sdf_blend(s, reveal_t));
 		float veil = dim_strength * explored * outside * (1.0 - sight);
 		float total = 1.0 - (1.0 - alpha) * (1.0 - veil);

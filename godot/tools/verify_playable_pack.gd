@@ -10,6 +10,14 @@ func run() -> void:
 	var entry: String = ProjectSettings.get_setting_with_override("application/run/main_scene")
 	if OS.has_feature("combat_lab") or entry != "res://main.tscn":
 		failures.append("export must open the interactive game")
+	# Check the two contracts with the packaged math before creating any
+	# scene, texture or worker that can retain a reference to the terrain.
+	var profile = load("res://src/map_profile.gd")
+	var landscape = load("res://src/landscape.gd")
+	for version in ["1035","1036"]:
+		if not profile.configure(version):
+			failures.append("map profile missing " + version)
+		verify_map(landscape, version, failures)
 	var game = load(entry).instantiate()
 	root.add_child(game)
 	var deadline := Time.get_ticks_msec() + 90000
@@ -32,6 +40,12 @@ func run() -> void:
 		failures.append("iOS export lost the native account feature")
 	if mobile_accounts and (accounts == null or game.get("pc_profile") != null):
 		failures.append("mobile export must have profiles without desktop controls")
+	if str(ProjectSettings.get_setting("application/config/build_number")) != "1036":
+		failures.append("wrong desktop build")
+	if mobile_accounts and game.display_build() != "1036.5":
+		failures.append("wrong iPhone package revision")
+	if not profile.legacy:
+		failures.append("fresh production install must start with the compatible terrain")
 	if accounts != null:
 		# Native account builds: a fresh install plays the intro first (its loading, then the story) with
 		# «Skip intro» and «Played before? Sign in»; the save window follows it. No device key exists and
@@ -70,7 +84,7 @@ func run() -> void:
 			var audio := load("res://assets/audio/sfx/creature/%s/%s_0.ogg" % [species, cue]) as AudioStream
 			if audio == null or audio.get_length() <= 0.0:
 				failures.append("missing voice %s/%s" % [species, cue])
-	for shader in ["fog/world_edge", "trees/owner_tree", "trees/owner_tree_card", "river/river_water", "fx_impact"]:
+	for shader in ["forest", "water", "world_road", "biome", "forest_rescue/world/forest_fog", "fog/world_edge", "trees/owner_tree", "trees/owner_tree_card", "river/river_water", "fx_impact"]:
 		if not load("res://src/%s.gdshader" % shader) is Shader:
 			failures.append("missing shader " + shader)
 	var models := 0
@@ -163,6 +177,35 @@ func verify_native_entry(game, failures: Array[String]) -> void:
 	for node in body.find_children("*", "", true, false):
 		if (node is Button or node is Label) and "chatgpt" in str(node.text).to_lower():
 			failures.append("legacy provider in native sign-in")
+	# On a clean mobile launch there is no implicit browser sign-in. The optional
+	# recovery entry must stay local until the owner deliberately goes to Safari.
+	var recovery := body.find_child("LegacyRecovery", true, false) as Button
+	if recovery == null or not recovery.is_visible_in_tree():
+		failures.append("missing optional town recovery")
+		return
+	recovery.pressed.emit()
+	await process_frame
+	var start := body.find_child("LegacyStart", true, false) as Button
+	if start == null:
+		failures.append("missing recovery confirmation")
+		return
+	start.pressed.emit()
+	var limit := Time.get_ticks_msec() + 6000
+	while game.account_flow.signing and Time.get_ticks_msec() < limit:
+		await process_frame
+	var pending: Dictionary = game.account_flow.pending_recovery()
+	var plate = body.find_child("LoginCode", true, false)
+	var cancel := body.find_child("LegacyCancel", true, false) as Button
+	if pending.is_empty() or plate == null or cancel == null or not body.find_child("LegacyCheck", true, false) is Button or not body.find_child("LegacyBrowser", true, false) is Button:
+		failures.append("recovery controls missing")
+		return
+	if plate.code != str(pending.proof).sha256_text().left(8).to_upper() or game.api.requests_total != 0 or game.old_api.requests_total != 0 or not game.account_flow.vault.profiles().is_empty():
+		failures.append("unexpected approval code, profile or remote login")
+	cancel.pressed.emit()
+	while game.account_flow.signing and Time.get_ticks_msec() < limit:
+		await process_frame
+	if not game.account_flow.pending_recovery().is_empty() or not game.account_flow.vault.active().is_empty():
+		failures.append("cancelling legacy recovery left a pending login or switched accounts")
 	var pair := body.find_child("EnterPair", true, false) as Button
 	if pair == null:
 		failures.append("missing previous-installation transfer")
@@ -181,3 +224,23 @@ func verify_native_entry(game, failures: Array[String]) -> void:
 	if game.api.requests_total != 0 or str(game.session) != "":
 		failures.append("invalid device code must not send a request or create a profile")
 	print("Native sign-in checked, email and transfer, desktop controls=", game.pc_profile != null)
+
+func verify_map(landscape, version: String, failures: Array[String]) -> void:
+	var fixture := "map-1035-compat.json" if version == "1035" else "../project/tests/river_1035/server_river.json"
+	var path: String = get_script().resource_path.get_base_dir().path_join(fixture)
+	var ref = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not ref is Dictionary or ref.ground.size() != 2079:
+		failures.append("missing map fixture " + version)
+		return
+	var level := float(ref.level if version == "1035" else ref.waterLevel)
+	var heights := 0
+	var water := 0
+	for row in ref.ground:
+		var height: float = landscape.raw_height_for_lots(row[0], row[1], [])
+		if not is_finite(height) or absf(height - float(row[2])) > 0.00001:
+			heights += 1
+		if (height < level) != (float(row[2]) < level):
+			water += 1
+	print("MAP_",version," points=2079 height_mismatch=",heights," water_mismatch=",water)
+	if heights != 0 or water != 0:
+		failures.append("terrain mismatch " + version)

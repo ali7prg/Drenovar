@@ -1,16 +1,11 @@
 {
   "id": "lf_civilian_courier",
-  "generation": "v2 image-based (painted turnaround silhouettes + template depth, painting projection)",
+  "generation": "v3 skinned portrait and wrist geometry on painted v2 body",
   "rig": "human_shared",
   "tris": {
-    "LOD0": 11903,
-    "LOD1": 5877,
+    "LOD0": 17356,
+    "LOD1": 7941,
     "LOD2": 2134
-  },
-  "budget": {
-    "LOD0": 12000,
-    "LOD1": 6000,
-    "LOD2": 2200
   },
   "bones": {
     "deform": 50,
@@ -167,12 +162,7 @@
       "rootTranslation": "in_place",
       "groundSpeed_mps": 1.0,
       "strideLength_m": 1.12,
-      "markers": {},
-      "footSlip_mm": {
-        "Left": 0.0,
-        "Right": 20.0
-      },
-      "ikOverreach_m": 0.0
+      "markers": {}
     },
     "lf_civilian_follow": {
       "seconds": 1.1,
@@ -180,27 +170,15 @@
       "rootTranslation": "in_place",
       "groundSpeed_mps": 1.2,
       "strideLength_m": 1.32,
-      "markers": {},
-      "footSlip_mm": {
-        "Left": 0.0,
-        "Right": 0.0
-      },
-      "ikOverreach_m": 0.0,
-      "loopSeamMaxQuatDiff": 0.0
+      "markers": {}
     },
     "lf_civilian_follow_tired": {
-      "seconds": 1.25,
+      "seconds": 1.2666666666666666,
       "loop": true,
       "rootTranslation": "in_place",
       "groundSpeed_mps": 0.95,
-      "strideLength_m": 1.1875,
-      "markers": {},
-      "footSlip_mm": {
-        "Left": 0.0,
-        "Right": 15.83
-      },
-      "ikOverreach_m": 0.0,
-      "loopSeamMaxQuatDiff": 0.0
+      "strideLength_m": 1.2033333333333334,
+      "markers": {}
     },
     "lf_civilian_wait": {
       "seconds": 4.4,
@@ -294,5 +272,10 @@
     "material": "lf_civilian_courier_hair_cards (alphaMode MASK 0.5, double sided)",
     "atlas": "forest_rescue/blender/textures/humans/lf_civilian_courier_hair_cards.png",
     "source": "strand clumps cut from the painted hair outline of the portrait inset"
+  },
+  "originalBodyBudget": {
+    "LOD0": 12000,
+    "LOD1": 6000,
+    "LOD2": 2200
   }
 }

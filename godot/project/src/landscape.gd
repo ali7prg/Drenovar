@@ -27,7 +27,7 @@ const OwnerTrees = preload("res://src/trees/owner_trees.gd")  # build 1035: the 
 const River = preload("res://src/river/river.gd")  # build 1035: the wide river (src/river/)
 const FieldBlock = preload("res://src/field_march/field_block.gd")  # [field-march-1035 hook] a field army's block
 const FieldBeasts = preload("res://src/field_march/field_beasts.gd")  # [field-march-1035 hook] round 5: beasts round field armies
-const FieldSpots = preload("res://src/field_march/field_rules.gd")  # [solids-1035 hook] the 1021 forest's trees where the server has them
+const YardRule = preload("res://src/trees/yard_rule.gd")  # [solids-1035 hook] the 1021 forest's trees where the server has them
 const BeastGlades = preload("res://src/beasts/beast_glades.gd")  # [beasts-visible-1035 hook] open ground round the beasts' lairs
 const WorldAim = preload("res://src/beasts/world_aim.gd")  # [beasts-visible-1035 hook] the world camera aims at the land
 const SCENERY_SHADER = preload("res://src/scenery.gdshader")
@@ -1207,7 +1207,7 @@ func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, s
 		for tree in data.woods:
 			if tree.village and not city.get("kingdom") is Dictionary:
 				continue
-			var drawn: Vector2 = FieldSpots.drawn_at(tree)  # [solids-1035 hook] where the server's solids and the forest layer have it
+			var drawn: Vector2 = YardRule.drawn_spot(tree)  # [solids-1035 hook] where the server's solids and the forest layer have it
 			if not OwnerTrees.resource_clear(self, tree, drawn, exclusions, yard_ctx):
 				continue
 			var at := Vector3(drawn.x, sample_city(drawn.x, drawn.y), drawn.y)
@@ -1837,6 +1837,8 @@ func present_city(state: Dictionary, staged := false) -> void:
 	walls.custom_main_gate = not gate_scene.is_empty()
 	walls.main_gate_span = GATE_SCENE_HALF_SPAN * gate_scene_scale(defence_level)
 	walls.plan(hall_spot, hall_level, defence_level, walls_shown(hall_level, defence_level), obstacles, district, sample_city, lairs)
+	if forest_world != null and forest_world.fog != null:
+		forest_world.fog.set_yard(walls)
 	River.walls_changed(self)  # build 1035: the town landing stage shows only clear of the wall
 	var gate_signature := ""
 	if walls.visible and walls.custom_main_gate:

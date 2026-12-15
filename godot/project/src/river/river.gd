@@ -7,6 +7,7 @@ extends RefCounted
 ##   build(stage)         the water (one mesh, one draw call), bank rocks and reeds, the raft landing stages
 ##   walls_changed(stage) the town landing stage shows only clear of the town wall
 
+const MapProfile = preload("res://src/map_profile.gd")
 const RiverShape = preload("res://src/river/river_shape.gd")
 const RiverWater = preload("res://src/river/river_water.gd")
 const RiverGround = preload("res://src/river/river_ground.gd")
@@ -24,9 +25,26 @@ static func ground(x: float, z: float, land: float) -> float:
 ## v92 river. Takes out the resource trees (woods) and the understory now in the water or on its bank strip,
 ## once per data dictionary.
 static func prepare_data(data: Dictionary) -> void:
+	# game.json may survive a reconnect. Keep the original arrays so a newly
+	# negotiated legacy session can recover all trees, props and demo positions.
+	if MapProfile.legacy:
+		if data.has("_river_base"):
+			var original: Dictionary = data["_river_base"]
+			if original.has("encounters"):
+				data.demo.encounters = original.encounters
+				original.erase("encounters")
+			data.merge(original, true)
+			data.erase("_river_base")
+			data.erase("river_1035")
+		return
 	if data.get("river_1035", false):
 		return
 	data["river_1035"] = true
+	var base := {}
+	for key in ["woods", "cityUnderstory"]:
+		if data.has(key):
+			base[key] = data[key]
+	data["_river_base"] = base
 	if data.get("woods") is Array:
 		data.woods = (data.woods as Array).filter(func(tree): return keeps_tree(tree))
 	if data.get("cityUnderstory") is Array:
@@ -35,6 +53,9 @@ static func prepare_data(data: Dictionary) -> void:
 	# at DEMO_LAIR (citySpawns / cityPatrol of river-1035-v1 for the demo city)
 	var demo: Variant = data.get("demo")
 	if demo is Dictionary and demo.get("encounters") is Array:
+		# main.gd already holds a reference to data.demo at this point.
+		base["encounters"] = demo.encounters
+		demo.encounters = demo.encounters.duplicate(true)
 		for e: Dictionary in demo.encounters:
 			var home: Dictionary = e.get("home", e.get("position", {}))
 			if String(e.get("map", "city")) == "city" and not home.is_empty() and not RiverShape.plantable(float(home.x), float(home.z)):

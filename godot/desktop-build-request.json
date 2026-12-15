@@ -1,8 +1,8 @@
 {
   "revision": "1",
-  "candidate": 9,
+  "candidate": 10,
   "publish": false,
   "platforms": ["windows"],
-  "note": "Windows 1036 PC1 integration candidate. Requires the coordinated maps server and release acceptance before publication.",
-  "qa": "HANDOFF/INTEGRATION-1036-RU.md"
+  "note": "Private Windows 1036 PC1 RC10. Build from the same revision as SideStore 1036.5. No public release.",
+  "qa": "qa/acceptance-1036/windows.py"
 }

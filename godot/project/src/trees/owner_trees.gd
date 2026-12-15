@@ -32,6 +32,7 @@ const OAK_SHARE := 0.35
 static var hide_resource_inside_wall := true
 static var thin_inner_meadows := true
 const SHADER := preload("res://src/trees/owner_tree.gdshader")
+const MapProfile := preload("res://src/map_profile.gd")
 const YardRule := preload("res://src/trees/yard_rule.gd")
 const BeastGlades := preload("res://src/beasts/beast_glades.gd")  # [beasts-visible-1035 hook] the glades round the beasts' lairs
 const CARD_SHADER := preload("res://src/trees/owner_tree_card.gdshader")
@@ -192,8 +193,42 @@ static func tree_gone(tree: Dictionary, ctx: Dictionary) -> bool:
 static func resource_clear(stage: Node3D, tree: Dictionary, drawn: Vector2, exclusions: Array, ctx: Dictionary) -> bool:
 	if tree_gone(tree, ctx):
 		return false
+	if MapProfile.legacy and stage.forest_world != null and _legacy_reserved(stage.forest_world, drawn):
+		return false
 	var original := Vector2(float(tree.p[0]), float(tree.p[2]))
 	return not _blocked(stage, original, exclusions) and (drawn == original or not _blocked(stage, drawn, exclusions))
+
+
+## The old TREE_POOL predates the forest adventure. Some original positions now
+## sit in a pond, on a path or inside a quest site. Suppress those targets and
+## their visuals together. Cache only fixed terrain per world, leaving city
+## exclusions, the moving gates and the wall-bent paths dynamic.
+static func _legacy_reserved(world: Node3D, p: Vector2) -> bool:
+	if not world.has_meta("_legacy_tree_slots"):
+		var discs: Array = world.landmarks.clearances()
+		for site: Dictionary in world.atlas.sites + world.atlas.extra_glades:
+			discs.append([Vector2(site.center.x, site.center.z), float(site.radius) + 0.5])
+		discs.append([Vector2(world.atlas.arena_center.x, world.atlas.arena_center.z), world.atlas.ARENA_CLEAR_RADIUS])
+		for id in ["lf_home_reception", "lf_horse_origin"]:
+			var point: Vector3 = world.poi_position(id)
+			discs.append([Vector2(point.x, point.z), 2.5])
+		world.set_meta("_legacy_tree_slots", {"discs": discs, "reserved": {}})
+	var slots: Dictionary = world.get_meta("_legacy_tree_slots")
+	if not slots.reserved.has(p):
+		slots.reserved[p] = _forest_overlap(world, p, slots.discs)
+	return slots.reserved[p]
+
+
+static func _forest_overlap(world: Node3D, p: Vector2, discs: Array) -> bool:
+	if world.atlas.river_bank_distance(p.x, p.y) < 0.5 or world.terrain.ground_height(p.x, p.y) < -0.35:
+		return true
+	for body: Dictionary in world.terrain.water_bodies:
+		if world.ForestTerrain.shore_distance(body, p.x, p.y) < 0.5:
+			return true
+	for disc: Array in discs:
+		if p.distance_to(disc[0]) < float(disc[1]):
+			return true
+	return float(world.atlas.nearest_route(p.x, p.y, true).get("distance", INF)) < 1.9
 
 
 static func _blocked(stage: Node3D, spot: Vector2, exclusions: Array) -> bool:

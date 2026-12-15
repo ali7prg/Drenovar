@@ -14,7 +14,7 @@ jobs:
         with:
           sparse-checkout-cone-mode: false
           sparse-checkout: /godot/project/qa_civilian_portraits.gd
-      - name: Verify published archive and play offline skeleton clips with its executable
+      - name: Check release integrity, launch the game and test its pack on Windows
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -32,10 +32,22 @@ jobs:
           $script = (Resolve-Path godot/project/qa_civilian_portraits.gd).Path
           $log = Join-Path $env:RUNNER_TEMP "npc-qa.log"
           $exe = (Resolve-Path build/DRENOVAR/DRENOVAR.exe).Path
-          $proc = Start-Process -PassThru -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList "--headless --log-file `"$log`" --script `"$script`""
-          if (!$proc.WaitForExit(120000)) { $proc.Kill(); Get-Content $log; throw "Timed out" }
-          $text = Get-Content $log -Raw
-          Write-Output $text
-          if ($proc.ExitCode -ne 0 -or $text -notmatch "PASS: eight faces" -or $text -match "SCRIPT ERROR|ERROR:") {
-            throw "Civilian rig playback failed"
+          $folder = Split-Path $exe
+          $pack = Join-Path $folder 'DRENOVAR.pck'
+          function Invoke-GameCheck($binary, $arguments, $filename, $expected) {
+            $proc = Start-Process -PassThru -FilePath $binary -WorkingDirectory $folder -ArgumentList "--headless --log-file `"$filename`" $arguments"
+            $finished = $proc.WaitForExit(120000)
+            if (!$finished) { $proc.Kill() }
+            $text = Get-Content $filename -Raw
+            Write-Output $text
+            if (!$finished -or $proc.ExitCode -ne 0 -or $text -notmatch $expected -or $text -match "SCRIPT ERROR|ERROR:") {
+              Get-Content $filename | Select-Object -Last 12 | ForEach-Object { Write-Output "::error::$_" }
+              throw "Windows check failed: $binary"
+            }
           }
+          Invoke-GameCheck $exe '--quit-after 120 -- --server=http://127.0.0.1:1' "$env:RUNNER_TEMP/launch.log" 'Godot Engine'
+          $version = 'Godot_v4.6.3-stable_win64.exe'
+          Invoke-WebRequest "https://github.com/godotengine/godot/releases/download/4.6.3-stable/$version.zip" -OutFile editor.zip
+          Expand-Archive editor.zip -DestinationPath editor
+          $editor = (Resolve-Path "editor/$version").Path
+          Invoke-GameCheck $editor "--main-pack `"$pack`" -s `"$script`"" $log 'PASS: eight faces'

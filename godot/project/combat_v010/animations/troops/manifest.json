@@ -23,24 +23,24 @@
       "lod_validation": [
         {
           "buffers": {
-            "ENG-01-lod1.bin": "9447f08e0ac6828be9a6b0c343e908fa419f3aef8920c3fc21f79c38f3c1b528"
+            "ENG-01-lod1.bin": "a4900b59c922bb2bb9cdf285126e9bb5339b20174bdd2e8fde7ae6744bbf2850"
           },
           "file": "res://assets/army/troops06/ENG-01-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "d17061265c4635906344e919020fc7576f1bc98f4f341e05c54ac7ca19639b97"
+          "sha256": "4d06ce16e946e398cc745e57f75d2b6ec3f0a7c9dac787692f535d94e7d884e2"
         },
         {
           "buffers": {
-            "ENG-01-lod2.bin": "95eacf1064f89a72bd5f7b5ffb001bd855fcd8e620323d60f8ae711ba531d49d"
+            "ENG-01-lod2.bin": "b5c6e5a531e3735623bb8bd65c0f4bedce41e0973b8bd058d25fa0605eab27b1"
           },
           "file": "res://assets/army/troops06/ENG-01-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "077f3c30dc847a13d5deac88c08553c99ee6851161ecd78df66c37a5cf5f09b9"
+          "sha256": "de993ba8d0496ccc60e77fdba8b23c0e23039075eb72ba3f75a79e1eb82aa9e1"
         }
       ],
       "skeleton_path": "ENG01_Rig/Skeleton3D",
       "source_attack": "Attack",
-      "source_sha256": "d17061265c4635906344e919020fc7576f1bc98f4f341e05c54ac7ca19639b97",
+      "source_sha256": "4d06ce16e946e398cc745e57f75d2b6ec3f0a7c9dac787692f535d94e7d884e2",
       "validation": "Both LODs instantiated and every animated bone resolved."
     },
     {
@@ -64,24 +64,24 @@
       "lod_validation": [
         {
           "buffers": {
-            "ENG-02-lod1.bin": "8791c95fea8dc5ced22c3dc2adeebf1c1eaba7cd4b02547b07bc5cfdb5385a57"
+            "ENG-02-lod1.bin": "91cbfb7e3e31e393ece795d290354c4d2e2516495d2c4ab2a16892a5d7ba7ff9"
           },
           "file": "res://assets/army/troops06/ENG-02-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "38050a0e37100d6aa631cdd6fa5f5f288d2e1bac2bf448108269345115f926b4"
+          "sha256": "a771509066bf0e199d22239b085063714ccb53748e082199aed6b64b7426d0d1"
         },
         {
           "buffers": {
-            "ENG-02-lod2.bin": "6f509d0e75e28455974fdc188823337ac493cc82b3a5548d1295a24d06db6f9d"
+            "ENG-02-lod2.bin": "bead1dbf8d54588f4819809c695dccf291ee0ba9bb73cca0bbfcd1fdd719d178"
           },
           "file": "res://assets/army/troops06/ENG-02-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "6db4c289b44e7ed21ddc614b329efc5208368bae658184f03e7a07c13151cf20"
+          "sha256": "71072184a2dae2ba3caf8f6f01619476159d3abc533c62da4808f3e08d48d184"
         }
       ],
       "skeleton_path": "ENG02_Rig/Skeleton3D",
       "source_attack": "Attack",
-      "source_sha256": "38050a0e37100d6aa631cdd6fa5f5f288d2e1bac2bf448108269345115f926b4",
+      "source_sha256": "a771509066bf0e199d22239b085063714ccb53748e082199aed6b64b7426d0d1",
       "validation": "Both LODs instantiated and every animated bone resolved."
     },
     {
@@ -105,24 +105,24 @@
       "lod_validation": [
         {
           "buffers": {
-            "ENG-03-lod1.bin": "6fcb3b21134a591255e2bbf75551ffc725413e395a43578f374acfbb7e57dd83"
+            "ENG-03-lod1.bin": "3e82361b03438d845b8204194e91f784cf2e0cfe66232135ea657407158ba8d5"
           },
           "file": "res://assets/army/troops06/ENG-03-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "2231a273513c79a50700ea3bfe206089cb71dd6e147c04e644c3f4e70def2e7a"
+          "sha256": "9b70514d1ab0456878ae34b8f559737cc790a3de8a6450e7a6c2701352784864"
         },
         {
           "buffers": {
-            "ENG-03-lod2.bin": "6eee79f06834aa497bbb589bd2da5da0ef30e53632b85f597aa1a0da49e5b255"
+            "ENG-03-lod2.bin": "59f8818da45995a7a2a977beabf777b6145940e59da73a958c56e1174a8d5cd8"
           },
           "file": "res://assets/army/troops06/ENG-03-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "23851de255747ed8cbaef73a6d21f9937e9c681e9997ab43c8878615ccb4d5bd"
+          "sha256": "3952befc9e4a0552d23b098638f472294dda9bb907b4b75203dc1b672c2e34f2"
         }
       ],
       "skeleton_path": "ENG03_Rig/Skeleton3D",
       "source_attack": "Bow_Draw",
-      "source_sha256": "2231a273513c79a50700ea3bfe206089cb71dd6e147c04e644c3f4e70def2e7a",
+      "source_sha256": "9b70514d1ab0456878ae34b8f559737cc790a3de8a6450e7a6c2701352784864",
       "validation": "Both LODs instantiated and every animated bone resolved."
     },
     {
@@ -146,24 +146,24 @@
       "lod_validation": [
         {
           "buffers": {
-            "ENG-04-lod1.bin": "d848066352613d753bd048a9dccb6c8a13925c6001e796ac5d929b0cfe1c51f9"
+            "ENG-04-lod1.bin": "b3f048ade16c1713cf0292600f22e7aac10e317bfc55e288220ce9f0be533a22"
           },
           "file": "res://assets/army/troops06/ENG-04-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "1751285a1b75c3730e137c87f88d7dc7381fedb578404d5cd8d2518c883d5c2f"
+          "sha256": "a9200e999e3e19c6e34bf3a0c62c5e84244a53e1cf9ab33c2da86fcf32f4c0a1"
         },
         {
           "buffers": {
-            "ENG-04-lod2.bin": "0695325ab4d2bbb264544ffc0d62abcf3b82290fef91e036ed4fa8d308d5a20a"
+            "ENG-04-lod2.bin": "6402160641362f232132b47f9c81d00dafeab6b3ef3076c938547e33a968f8f0"
           },
           "file": "res://assets/army/troops06/ENG-04-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "15253c3af2ca2f021f8326d89e0524232eec9b07261d20951adc52f88aa5be0d"
+          "sha256": "c0c0856fdce0ab7bcf8f443890d45defa5bdc915a55f04604ee2e6ae606474ae"
         }
       ],
       "skeleton_path": "ENG04_Rig/Skeleton3D",
       "source_attack": "Attack",
-      "source_sha256": "1751285a1b75c3730e137c87f88d7dc7381fedb578404d5cd8d2518c883d5c2f",
+      "source_sha256": "a9200e999e3e19c6e34bf3a0c62c5e84244a53e1cf9ab33c2da86fcf32f4c0a1",
       "validation": "Both LODs instantiated and every animated bone resolved."
     },
     {
@@ -188,25 +188,25 @@
       "lod_validation": [
         {
           "buffers": {
-            "ENG-06-lod1-detail.bin": "ead5fcbb13bfe30cfd1dc6fa2a64d321ab255b511db11986bcb694ff16b17e88",
+            "ENG-06-lod1-detail.bin": "0621761d29a222ab82aa538158c89d0cf2a4f244ac62035b511f63189515584c",
             "ENG-06-lod1.bin": "dfe02c860dc58cbc306c3402851101cdd86ce4492e38519c44ca995b116d136a"
           },
           "file": "res://assets/army/troops06/ENG-06-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "dc723b9565c490f0d6038182dd8f23ee025614d440fcc27160e1758a692385b1"
+          "sha256": "c7ac671ab6936f20f9f37057e345d4fbd4afc50db4c04b2f4135cde2af99fa10"
         },
         {
           "buffers": {
-            "ENG-06-lod2.bin": "07986d810e9a0be97d7821c1986ac06b3324a0f9f830288975f06ec40de8cc6d"
+            "ENG-06-lod2.bin": "79659a942ae15b28b979f2e8ea64618ba9c84339787db3a83c71ed1727491a06"
           },
           "file": "res://assets/army/troops06/ENG-06-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "21686705022b0bfa586f8e0d7fb85cc505f16126c647be9514a921d1abe87923"
+          "sha256": "9927a3e3be9a9e572d20590f5af90b9bdd49cf52cc8f547831cdd5ee9e03cd6e"
         }
       ],
       "skeleton_path": "ENG-06 Armature/Skeleton3D",
       "source_attack": "Attack",
-      "source_sha256": "dc723b9565c490f0d6038182dd8f23ee025614d440fcc27160e1758a692385b1",
+      "source_sha256": "c7ac671ab6936f20f9f37057e345d4fbd4afc50db4c04b2f4135cde2af99fa10",
       "validation": "Both LODs instantiated and every animated bone resolved."
     }
   ],

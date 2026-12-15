@@ -24,16 +24,8 @@ const Lang = preload("res://src/i18n/loc.gd")
 const UiKit = preload("res://src/ui_kit.gd")
 const WarriorVisual = preload("res://src/warrior_visual.gd")
 
-## V4 opening angles on the existing turntable. Keep the free hand and face visible.
-## The same local yaw is used for the card, the loading portrait and the live model.
-const RECRUIT_YAW := {"ENG-01": 26.0, "ENG-02": 18.0, "ENG-03": 55.0, "ENG-04": 45.0, "ENG-06": 5.0}
-
 ## Measured furthest sole/hoof from the pivot in Recruit_Showcase plus the rim.
-const STANCE_RADIUS := {"ENG-01": 0.59, "ENG-02": 0.56, "ENG-03": 0.51, "ENG-04": 0.56, "ENG-06": 0.82}
-
-static func set_showcase_angle(unit: Node3D, id: String) -> void:
-	if RECRUIT_YAW.has(id):
-		unit.rotation_degrees.y = float(RECRUIT_YAW[id])
+const STANCE_RADIUS := {"ENG-01": 0.45, "ENG-02": 0.44, "ENG-03": 0.53, "ENG-04": 0.43, "ENG-06": 0.86}
 
 ## Common view from the front right, a little above the chest.
 const VIEW := Vector3(0.62, 0.2, 1.0)
@@ -797,7 +789,6 @@ func place_model(scene: PackedScene) -> void:
 	var warrior := unit_id.begins_with("ENG-")
 	if warrior:
 		WarriorVisual.prepare(model)
-		set_showcase_angle(model, unit_id)
 	stage_materials(model)
 	mount.add_child(model)
 	if not warrior:

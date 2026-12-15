@@ -7,6 +7,15 @@ const Combat = preload("res://combat_v010/runtime/combat_v010_presenter.gd")
 const UNITS := ["ENG-01","ENG-02","ENG-03","ENG-04","ENG-06"]
 const BONES := [67,67,69,67,91]
 const TITLES := ["Spearman","Swordsman","English Longbowman","Crossbowman","Knight"]
+# 1036.13 recruitment poses, in skeleton space at t=0. One landmark per limb.
+const MARKS := ["wrist.L", "wrist.R", "foot.L", "foot.R"]
+const OPENING_POSE := {
+	"ENG-01": [Vector3(0.32969, 0.94661, 0.18474), Vector3(-0.41060, 1.21966, 0.11193), Vector3(0.26598, 0.07585, 0.12143), Vector3(-0.22755, 0.08313, 0.08139)],
+	"ENG-02": [Vector3(0.28642, 0.97042, -0.01198), Vector3(-0.31657, 1.00811, 0.00686), Vector3(0.22235, 0.08856, -0.03083), Vector3(-0.20351, 0.08856, -0.03083)],
+	"ENG-03": [Vector3(0.69276, 1.45650, -0.02398), Vector3(-0.10792, 1.44594, 0.16267), Vector3(0.32426, 0.09499, -0.11966), Vector3(-0.30316, 0.09077, 0.12131)],
+	"ENG-04": [Vector3(0.37850, 1.00990, 0.04867), Vector3(0.00646, 1.09772, 0.22756), Vector3(0.12185, 0.08599, -0.10314), Vector3(-0.19503, 0.08599, 0.07982)],
+	"ENG-06": [Vector3(0.27751, 1.72900, 0.42274), Vector3(-0.28367, 1.85900, 0.06872), Vector3(0.26022, 0.96200, 0.32269), Vector3(-0.42654, 0.96200, -0.07381)],
+}
 var failures := 0
 var checks := 0
 var shots := ""
@@ -132,6 +141,13 @@ func run() -> void:
 		check(skel.get_bone_count() == BONES[idx], id + " showcase rig")
 		check(player.current_animation == "Recruit_Showcase" and player.get_animation("Recruit_Showcase").loop_mode == Animation.LOOP_LINEAR, id + " stance")
 		check(not Stage.portrait(id) == null and not Stage.portrait(id,true) == null, id + " portraits")
+		check(absf(stage.model.rotation.y) < 0.0001, id + " unexpected yaw on preview")
+		player.seek(0.0, true)
+		for n in MARKS.size():
+			var bone := skel.find_bone(MARKS[n])
+			var expected: Vector3 = OPENING_POSE[id][n]
+			check(bone >= 0 and skel.get_bone_global_pose(bone).origin.distance_to(expected) < 0.003,
+				id + " changed opening pose " + MARKS[n])
 		rotate(stage,touch)
 		if not shots.is_empty() and DisplayServer.get_name() != "headless":
 			stage.set_process(false)

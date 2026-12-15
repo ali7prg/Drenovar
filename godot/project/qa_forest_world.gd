@@ -47,6 +47,13 @@ func build_city(data: Dictionary, flag_on: bool) -> Node3D:
 ## 1022: every resource the two layers preload (transitively) is in ForestFlags.GAME_LAYER / WORLD_LAYER,
 ## leaves before the scripts that preload them, so load_staged() never compiles a whole layer in one frame.
 func check_layer_lists() -> void:
+	# This QA constructs Landscape directly. In the actual game main.gd owns
+	# the map handshake before either forest layer can start. Check the
+	# dependency in that entry point, then reproduce its cache state here.
+	var profile_path := "res://src/map_profile.gd"
+	check(_preloads("res://src/main.gd").has(profile_path), "main must preload map selection before the forest")
+	var profile := ResourceLoader.load(profile_path) as Script
+	check(profile != null and profile.can_instantiate() and ResourceLoader.has_cached(profile_path), "map selection compiled and cached")
 	for entry in [[ForestFlags.GAME_LAYER, ForestFlags.GAME_LAYER_SCRIPT], [ForestFlags.WORLD_LAYER, ForestFlags.WORLD_LAYER_SCRIPT]]:
 		var listed: Array = entry[0]
 		var wanted: Array = []

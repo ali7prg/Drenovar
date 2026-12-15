@@ -29,6 +29,7 @@ extends SceneTree
 
 const FIXTURES := "res://data/forest_rescue/game/fixtures/"
 const OWNER_TREES := "res://src/trees/owner_trees.gd"
+const ForestCanopy = preload("res://src/forest_rescue/world/forest_canopy.gd")
 const FPS := 30.0
 const FILL_TYPES := ["RES-01", "RES-04", "MIL-01", "ECO-04", "ECO-01", "MIL-02", "MIL-03", "RES-02", "RES-03",
 	"RES-05", "ECO-03", "SUP-01", "SUP-02", "SUP-04", "SUP-05", "MIL-04", "MIL-05"]
@@ -732,11 +733,17 @@ func run_checks() -> void:
 	await hall(3, "fixture")
 	look(Vector3(-76, 0, 8), 40.0)
 	await frames(4)
-	var before := canopy_snapshot()
-	await frames(75)
-	var after := canopy_snapshot()
-	check(not before.is_empty() and before == after, "tree instance buffers changed over 2.5 s of idle (%d vs %d batches)" % [before.size(), after.size()])
-	note("D idle: %d tree batches compared over 75 frames, identical: %s" % [before.size(), before == after])
+	check_idle_comparison()
+	var fades := {}
+	var before := canopy_snapshot(fades)
+	check(not before.is_empty(), "no visible tree batches for the idle check")
+	var stable := true
+	for frame in 75:
+		await frames(1)
+		var current := canopy_snapshot(fades)
+		check(before == current, "tree instance buffers changed at idle frame %d (%d vs %d batches)" % [frame + 1, before.size(), current.size()])
+		stable = stable and before == current
+	note("D idle: %d tree batches compared on each of 75 frames, stable: %s, verified faded trees: %d" % [before.size(), stable, fades.size()])
 	# ---- E. felling ---------------------------------------------------------------------------
 	await check_felling(OwnerTrees)
 	# ---- A (1021 forest) + world map -----------------------------------------------------------
@@ -881,14 +888,72 @@ func forest_trees() -> Array:
 	return out
 
 
-func canopy_snapshot() -> Dictionary:
+## An occluding tree is drawn as a separate translucent mesh. ForestCanopy hides
+## its ordinary instance with CUSTOM.r until ForestOccluders releases the copy.
+## Check the live ID and exact transform before normalising that single flag.
+## Impostors use another layout, so compare their entire buffers verbatim.
+func idle_bytes(buffer: PackedFloat32Array, mesh: int, faded: Dictionary, seen: Dictionary) -> PackedByteArray:
+	if mesh == ForestCanopy.IMPOSTOR_KEY.x:
+		return buffer.to_byte_array()
+	for o in range(0, buffer.size(), ForestCanopy.STRIDE):
+		var at := Vector2(buffer[o + 3], buffer[o + 11])
+		var cell := ForestCanopy.cell_of(at.x, at.y)
+		var id := "%d:%d:%.2f:%.2f" % [cell, mesh, at.x, at.y]
+		if not faded.has(id):
+			if buffer[o + 12] != 0.0:
+				return PackedByteArray()
+			continue
+		var entry: Dictionary = faded[id]
+		if buffer[o + 12] != 1.0 or entry.cell != cell or entry.mesh != mesh or entry.origin != at:
+			return PackedByteArray()
+		var copy: MeshInstance3D = entry.node
+		if not is_instance_valid(copy) or not copy.is_visible_in_tree() or copy.is_queued_for_deletion() or copy.mesh == null:
+			return PackedByteArray()
+		var basis := Basis(Vector3(buffer[o], buffer[o + 4], buffer[o + 8]),
+			Vector3(buffer[o + 1], buffer[o + 5], buffer[o + 9]), Vector3(buffer[o + 2], buffer[o + 6], buffer[o + 10]))
+		if copy.global_transform != Transform3D(basis, Vector3(at.x, buffer[o + 7], at.y)):
+			return PackedByteArray()
+		seen[id] = true
+		buffer[o + 12] = 0.0
+	return buffer.to_byte_array()
+
+
+func check_idle_comparison() -> void:
+	var reference := PackedFloat32Array([1, 0, 0, 2, 0, 1, 0, 3, 0, 0, 1, 4, 0, 1, 1, 0])
+	var tree := MeshInstance3D.new()
+	tree.mesh = BoxMesh.new()
+	tree.position = Vector3(2, 3, 4)
+	root.add_child(tree)
+	var cell := ForestCanopy.cell_of(2, 4)
+	var id := "%d:0:2.00:4.00" % cell
+	var faded := {id: {"node":tree, "cell":cell, "mesh":0, "origin":Vector2(2, 4)}}
+	var hidden := reference.duplicate()
+	hidden[12] = 1.0
+	check(idle_bytes(hidden.duplicate(), 0, faded, {}) == reference.to_byte_array(), "valid fade changes only visibility")
+	check(idle_bytes(hidden.duplicate(), 0, {}, {}).is_empty(), "unregistered hidden tree rejected")
+	check(idle_bytes(hidden.duplicate(), 1, faded, {}).is_empty(), "a different mesh cannot authorise a fade")
+	check(idle_bytes(reference.duplicate(), 0, faded, {}).is_empty(), "duplicate opaque tree rejected")
+	tree.position.y += 1.0
+	check(idle_bytes(hidden.duplicate(), 0, faded, {}).is_empty(), "displaced fade copy rejected")
+	tree.free()
+	for i in ForestCanopy.STRIDE:
+		var changed := reference.duplicate()
+		changed[i] += 0.25
+		check(idle_bytes(changed, 0, {}, {}) != reference.to_byte_array(), "changed tree component %d rejected" % i)
+
+
+func canopy_snapshot(fades: Dictionary) -> Dictionary:
 	var snap := {}
 	for key in world.canopy.nodes:
 		var node: MultiMeshInstance3D = world.canopy.nodes[key]
 		var spec_key: String = "impostors" if key == world.canopy.IMPOSTOR_KEY else String(world.canopy.meshes[key.x].key)
 		if node.visible and (spec_key.begins_with("tree:") or spec_key == "impostors"):
 			var count := node.multimesh.visible_instance_count
-			snap[str(key)] = node.multimesh.buffer.slice(0, count * 16)
+			var buffer := node.multimesh.buffer.slice(0, count * ForestCanopy.STRIDE)
+			var bytes := idle_bytes(buffer, key.x, world.occluders.faded, fades)
+			if bytes.size() != count * ForestCanopy.STRIDE * 4:
+				check(false, "unverified tree visibility flag or missing copy in batch %s" % str(key))
+			snap[str(key)] = bytes
 	return snap
 
 

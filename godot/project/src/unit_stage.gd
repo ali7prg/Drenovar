@@ -24,7 +24,18 @@ const Lang = preload("res://src/i18n/loc.gd")
 const UiKit = preload("res://src/ui_kit.gd")
 const WarriorVisual = preload("res://src/warrior_visual.gd")
 
-## One 3/4 view for the whole roster: from the front right, a little above the chest.
+## V4 opening angles on the existing turntable. Keep the free hand and face visible.
+## The same local yaw is used for the card, the loading portrait and the live model.
+const RECRUIT_YAW := {"ENG-01": 26.0, "ENG-02": 18.0, "ENG-03": 55.0, "ENG-04": 45.0, "ENG-06": 5.0}
+
+## Measured furthest sole/hoof from the pivot in Recruit_Showcase plus the rim.
+const STANCE_RADIUS := {"ENG-01": 0.59, "ENG-02": 0.56, "ENG-03": 0.51, "ENG-04": 0.56, "ENG-06": 0.82}
+
+static func set_showcase_angle(unit: Node3D, id: String) -> void:
+	if RECRUIT_YAW.has(id):
+		unit.rotation_degrees.y = float(RECRUIT_YAW[id])
+
+## Common view from the front right, a little above the chest.
 const VIEW := Vector3(0.62, 0.2, 1.0)
 const FOV := 24.0
 ## Stage framing in fractions of the stage height (0 top): the whole figure, lance tip
@@ -778,6 +789,7 @@ func place_model(scene: PackedScene) -> void:
 	var warrior := unit_id.begins_with("ENG-")
 	if warrior:
 		WarriorVisual.prepare(model)
+		set_showcase_angle(model, unit_id)
 	stage_materials(model)
 	mount.add_child(model)
 	if not warrior:
@@ -797,6 +809,7 @@ func place_model(scene: PackedScene) -> void:
 	# stone 3 % of the view high.
 	var reach := maxf(box.size.x, box.size.z) * 0.5
 	var radius := clampf(reach * 0.78, 0.42, 1.5) if warrior else clampf(reach * 1.06, 1.0, 3.2)
+	radius = maxf(radius, float(STANCE_RADIUS.get(unit_id, 0.0)))
 	radius = minf(radius, visible_height * aspect * (0.4 if warrior else 0.33))
 	var plinth := make_plinth(radius, visible_height * (0.05 if warrior else 0.032), visible_height * 0.03, hash(unit_id))
 	plinth.position = feet

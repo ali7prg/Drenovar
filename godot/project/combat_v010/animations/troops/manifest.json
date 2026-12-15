@@ -1,16 +1,8 @@
 {
   "engine": "4.6.3-stable (official)",
   "generator": "res://combat_v010/tools/build_troop_animations_troops06.gd",
-  "limitations": [
-    "Event time is authored pose timing; target surface contact requires per-instance staging.",
-    "Bowstring, bolt and thrown weapon geometry lack independent animation controls.",
-    "Package spear-aim correction measured on the 27-series rig is not ported; troops06 spear uses its own Attack direction.",
-    "No physical iPhone or browser performance measurements.",
-    "Inherited Hit/Death and locomotion retain original quality limitations."
-  ],
   "models": [
     {
-      "baked_attack_max_foot_error_m": 0.000328227615682408,
       "bone_count": 67,
       "clips": [
         "attack_a",
@@ -21,34 +13,37 @@
         "run",
         "walk"
       ],
-      "contact_or_release_s": 0.64,
+      "contact_or_release_s": 0.47,
       "event": "contact",
       "family": "spear",
       "file": "res://assets/army/troops06/ENG-01-lod1.gltf",
       "id": "ENG-01",
-      "length_s": 1.7,
+      "length_s": 1.0,
       "library": "animations/troops/ENG-01.res",
       "lod_validation": [
         {
-          "bin_sha256": "a4809b0d56152f98bd4ab645e6d6ae0d66ab37bb7d33889f42b9e843f4710bdb",
+          "buffers": {
+            "ENG-01-lod1.bin": "9447f08e0ac6828be9a6b0c343e908fa419f3aef8920c3fc21f79c38f3c1b528"
+          },
           "file": "res://assets/army/troops06/ENG-01-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "7dbba6165ad2b9ffb56dfe4bd939a7f7af104bff8930809b01cdbae9f1481f9c"
+          "sha256": "d17061265c4635906344e919020fc7576f1bc98f4f341e05c54ac7ca19639b97"
         },
         {
-          "bin_sha256": "15003d6cb0feff032011f98e8715cde61680e3569e444e73ef48d448152045dd",
+          "buffers": {
+            "ENG-01-lod2.bin": "95eacf1064f89a72bd5f7b5ffb001bd855fcd8e620323d60f8ae711ba531d49d"
+          },
           "file": "res://assets/army/troops06/ENG-01-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "6cd9f4bbbe1fa134ab476fcfe84d59446ed47176467fd2228ac5cd719e142cd3"
+          "sha256": "077f3c30dc847a13d5deac88c08553c99ee6851161ecd78df66c37a5cf5f09b9"
         }
       ],
       "skeleton_path": "ENG01_Rig/Skeleton3D",
       "source_attack": "Attack",
-      "source_sha256": "7dbba6165ad2b9ffb56dfe4bd939a7f7af104bff8930809b01cdbae9f1481f9c",
-      "validation": "Godot load, exact node/bone path checks LOD1+2, foot lock for infantry attacks; aesthetic review pending"
+      "source_sha256": "d17061265c4635906344e919020fc7576f1bc98f4f341e05c54ac7ca19639b97",
+      "validation": "Both LODs instantiated and every animated bone resolved."
     },
     {
-      "baked_attack_max_foot_error_m": 0.00025291895144619,
       "bone_count": 67,
       "clips": [
         "attack_a",
@@ -59,34 +54,37 @@
         "run",
         "walk"
       ],
-      "contact_or_release_s": 0.64,
+      "contact_or_release_s": 0.47,
       "event": "contact",
       "family": "sword",
       "file": "res://assets/army/troops06/ENG-02-lod1.gltf",
       "id": "ENG-02",
-      "length_s": 1.7,
+      "length_s": 1.0,
       "library": "animations/troops/ENG-02.res",
       "lod_validation": [
         {
-          "bin_sha256": "604864739bebd1614470c19d866022866d5300fc7998624c4e35c533360b5565",
+          "buffers": {
+            "ENG-02-lod1.bin": "8791c95fea8dc5ced22c3dc2adeebf1c1eaba7cd4b02547b07bc5cfdb5385a57"
+          },
           "file": "res://assets/army/troops06/ENG-02-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "b789754a7a5e9d5164391d41371b5fa065c7fd4534df1638b4f72fe22b006d95"
+          "sha256": "38050a0e37100d6aa631cdd6fa5f5f288d2e1bac2bf448108269345115f926b4"
         },
         {
-          "bin_sha256": "205994c1af1d8e8dac31095abec1186ce42481720cb0c0d9bf0c493bec097bf5",
+          "buffers": {
+            "ENG-02-lod2.bin": "6f509d0e75e28455974fdc188823337ac493cc82b3a5548d1295a24d06db6f9d"
+          },
           "file": "res://assets/army/troops06/ENG-02-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "8e4e5a69dd41fc3649c56246cf87cdb01f363ab7a97dc7cd97424916c1d9cde6"
+          "sha256": "6db4c289b44e7ed21ddc614b329efc5208368bae658184f03e7a07c13151cf20"
         }
       ],
       "skeleton_path": "ENG02_Rig/Skeleton3D",
-      "source_attack": "Sword_Drill",
-      "source_sha256": "b789754a7a5e9d5164391d41371b5fa065c7fd4534df1638b4f72fe22b006d95",
-      "validation": "Godot load, exact node/bone path checks LOD1+2, foot lock for infantry attacks; aesthetic review pending"
+      "source_attack": "Attack",
+      "source_sha256": "38050a0e37100d6aa631cdd6fa5f5f288d2e1bac2bf448108269345115f926b4",
+      "validation": "Both LODs instantiated and every animated bone resolved."
     },
     {
-      "baked_attack_max_foot_error_m": 0.00395158026367426,
       "bone_count": 69,
       "clips": [
         "attack_a",
@@ -106,25 +104,28 @@
       "library": "animations/troops/ENG-03.res",
       "lod_validation": [
         {
-          "bin_sha256": "74555fa4125dc61fb070af6f4677781969c6bf61ee0e0ee93993994781a4d6b4",
+          "buffers": {
+            "ENG-03-lod1.bin": "6fcb3b21134a591255e2bbf75551ffc725413e395a43578f374acfbb7e57dd83"
+          },
           "file": "res://assets/army/troops06/ENG-03-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "7e75689756cd664b857c6868c5f3ba089f5f471170891e41a02e093f1d3d4064"
+          "sha256": "2231a273513c79a50700ea3bfe206089cb71dd6e147c04e644c3f4e70def2e7a"
         },
         {
-          "bin_sha256": "ce54d668d23cc4d56c6e179880b4c04b179ad53bbfcac472052b3529273d01d5",
+          "buffers": {
+            "ENG-03-lod2.bin": "6eee79f06834aa497bbb589bd2da5da0ef30e53632b85f597aa1a0da49e5b255"
+          },
           "file": "res://assets/army/troops06/ENG-03-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "057c87c53963745bcf7f0bddd35d992c5e13696a7c2a3c5950c7cf34104edb0f"
+          "sha256": "23851de255747ed8cbaef73a6d21f9937e9c681e9997ab43c8878615ccb4d5bd"
         }
       ],
       "skeleton_path": "ENG03_Rig/Skeleton3D",
       "source_attack": "Bow_Draw",
-      "source_sha256": "7e75689756cd664b857c6868c5f3ba089f5f471170891e41a02e093f1d3d4064",
-      "validation": "Godot load, exact node/bone path checks LOD1+2, foot lock for infantry attacks; aesthetic review pending"
+      "source_sha256": "2231a273513c79a50700ea3bfe206089cb71dd6e147c04e644c3f4e70def2e7a",
+      "validation": "Both LODs instantiated and every animated bone resolved."
     },
     {
-      "baked_attack_max_foot_error_m": 0.000275897065876052,
       "bone_count": 67,
       "clips": [
         "attack_a",
@@ -135,34 +136,37 @@
         "run",
         "walk"
       ],
-      "contact_or_release_s": 0.72,
+      "contact_or_release_s": 0.5,
       "event": "release",
       "family": "crossbow",
       "file": "res://assets/army/troops06/ENG-04-lod1.gltf",
       "id": "ENG-04",
-      "length_s": 3.2,
+      "length_s": 1.0,
       "library": "animations/troops/ENG-04.res",
       "lod_validation": [
         {
-          "bin_sha256": "fabc0c2696772b730731e74cb076d9de4f1a3f074ef88e4ed463c315f039c211",
+          "buffers": {
+            "ENG-04-lod1.bin": "d848066352613d753bd048a9dccb6c8a13925c6001e796ac5d929b0cfe1c51f9"
+          },
           "file": "res://assets/army/troops06/ENG-04-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "693f156d0d6647dc629b6e74f965215821fcba4f02b06e37f84273c185dae8c0"
+          "sha256": "1751285a1b75c3730e137c87f88d7dc7381fedb578404d5cd8d2518c883d5c2f"
         },
         {
-          "bin_sha256": "e038d90f3db7c802a70993108fecb046817825a67f44fd4047b71a7cdb077229",
+          "buffers": {
+            "ENG-04-lod2.bin": "0695325ab4d2bbb264544ffc0d62abcf3b82290fef91e036ed4fa8d308d5a20a"
+          },
           "file": "res://assets/army/troops06/ENG-04-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "0a0000f00161ae176a21f0fb50172c573170d80147b0a71e0e65f26c54cac754"
+          "sha256": "15253c3af2ca2f021f8326d89e0524232eec9b07261d20951adc52f88aa5be0d"
         }
       ],
       "skeleton_path": "ENG04_Rig/Skeleton3D",
-      "source_attack": "Crossbow_Reload",
-      "source_sha256": "693f156d0d6647dc629b6e74f965215821fcba4f02b06e37f84273c185dae8c0",
-      "validation": "Godot load, exact node/bone path checks LOD1+2, foot lock for infantry attacks; aesthetic review pending"
+      "source_attack": "Attack",
+      "source_sha256": "1751285a1b75c3730e137c87f88d7dc7381fedb578404d5cd8d2518c883d5c2f",
+      "validation": "Both LODs instantiated and every animated bone resolved."
     },
     {
-      "baked_attack_max_foot_error_m": 0.0,
       "bone_count": 91,
       "clips": [
         "attack_a",
@@ -174,33 +178,38 @@
         "trot",
         "walk"
       ],
-      "contact_or_release_s": 0.68,
+      "contact_or_release_s": 0.693749982118607,
       "event": "contact",
       "family": "mounted",
       "file": "res://assets/army/troops06/ENG-06-lod1.gltf",
       "id": "ENG-06",
-      "length_s": 1.7,
+      "length_s": 1.54166662693024,
       "library": "animations/troops/ENG-06.res",
       "lod_validation": [
         {
-          "bin_sha256": "4a3a3eba7e38e4f7293b8e221b71f4f5f34227c8924b9061388abaf055bc3c2d",
+          "buffers": {
+            "ENG-06-lod1-detail.bin": "ead5fcbb13bfe30cfd1dc6fa2a64d321ab255b511db11986bcb694ff16b17e88",
+            "ENG-06-lod1.bin": "dfe02c860dc58cbc306c3402851101cdd86ce4492e38519c44ca995b116d136a"
+          },
           "file": "res://assets/army/troops06/ENG-06-lod1.gltf",
           "missing_bindings": [],
-          "sha256": "093e5075e7a84a64764553d63172066dd73daeb59827cb618cc41307bbc7a5cf"
+          "sha256": "dc723b9565c490f0d6038182dd8f23ee025614d440fcc27160e1758a692385b1"
         },
         {
-          "bin_sha256": "7ccbfd80dbdd12ef5b56f5dc1c9d83df82796b3f7cff2e19c66a0be7741c35bc",
+          "buffers": {
+            "ENG-06-lod2.bin": "07986d810e9a0be97d7821c1986ac06b3324a0f9f830288975f06ec40de8cc6d"
+          },
           "file": "res://assets/army/troops06/ENG-06-lod2.gltf",
           "missing_bindings": [],
-          "sha256": "55e2c37dc60352a0efb756b2542f40fce6d83314407853d027395c90aef06ad1"
+          "sha256": "21686705022b0bfa586f8e0d7fb85cc505f16126c647be9514a921d1abe87923"
         }
       ],
       "skeleton_path": "ENG-06 Armature/Skeleton3D",
       "source_attack": "Attack",
-      "source_sha256": "093e5075e7a84a64764553d63172066dd73daeb59827cb618cc41307bbc7a5cf",
-      "validation": "Godot load, exact node/bone path checks LOD1+2, foot lock for infantry attacks; aesthetic review pending"
+      "source_sha256": "dc723b9565c490f0d6038182dd8f23ee025614d440fcc27160e1758a692385b1",
+      "validation": "Both LODs instantiated and every animated bone resolved."
     }
   ],
   "package": "DRENOVAR-combat-v0.1.0",
-  "rebuild": "troops06 rig port"
+  "rebuild": "English V4"
 }

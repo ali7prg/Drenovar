@@ -1,8 +1,8 @@
 {
   "revision": "1",
-  "candidate": 18,
+  "candidate": 19,
   "publish": false,
   "platforms": ["windows"],
-  "note": "Private Windows 1036 PC1 RC18. Paired with SideStore 1036.13. Check forest clearings between adjacent trails, unrevealed quests, brightness and scene changes.",
+  "note": "Private Windows 1036 PC1 RC19. English V4 rigged roster, combat-ready recruitment turntable and matching cards, calibrated field movement and combat clips. Retains RC18 map fixes.",
   "qa": "qa/acceptance-1036/windows.py"
 }

@@ -4573,7 +4573,7 @@ func load_unit_preview(preview: SubViewportContainer, visual: Dictionary, framin
 		WarriorVisual.ground_shadow(root, bounds)
 	WarriorVisual.add_reflections(fill, Color("#8b9874"))
 	camera.environment = fill
-	var clip: String = "Recruit_Showcase" if warrior and visual.drill == "Mounted_Drill" else visual.drill
+	var clip: String = "Recruit_Showcase" if warrior else visual.drill
 	stage.play_animation(unit, clip, visual.drill)
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw

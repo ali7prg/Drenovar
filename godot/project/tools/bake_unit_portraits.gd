@@ -68,6 +68,7 @@ func stage_unit(id: String, scene: PackedScene, parent: Node3D) -> Node3D:
 	var warrior := id.begins_with("ENG-")
 	if warrior:
 		WarriorVisual.prepare(unit)
+		UnitStage.set_showcase_angle(unit, id)
 	UnitStage.stage_materials(unit)
 	parent.add_child(unit)
 	if not warrior:
@@ -139,6 +140,14 @@ func bake(id: String, scene: PackedScene, drill: String) -> void:
 		clip = UnitStage.showcase_clip(player)
 	probe.free()
 	var ext := await measure(id, scene, clip)
+	# Orthographic measurement understates the near foot, bow and mounted pennant
+	# in the perspective shot. Keep a turning margin at the top of the live stage.
+	if UnitStage.RECRUIT_YAW.has(id):
+		var span := float(ext.up[1]) - float(ext.up[0])
+		ext.up[0] = snappedf(float(ext.up[0]) - span * (0.068 if id == "ENG-06" else 0.031), 0.01)
+		ext.up[1] = snappedf(float(ext.up[1]) + span * (0.126 if id == "ENG-06" else 0.054), 0.01)
+		var half := maxf(absf(ext.right[0]), absf(ext.right[1]))
+		ext.right = [-half, half]
 	framing[id] = ext
 	for bust: bool in [false, true]:
 		var size := BUST if bust else PORTRAIT

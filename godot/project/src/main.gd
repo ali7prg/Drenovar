@@ -5988,7 +5988,7 @@ func forest_load_share() -> float:
 func update_forest_progress(delta: float) -> void:
 	if not is_instance_valid(forest_progress):
 		return
-	var loading := forest_loading() and map_name == "city" and not scene_loading and \
+	var loading := not grave_replay and forest_loading() and map_name == "city" and not scene_loading and \
 		bool(state.get("adventure", {}).get("access", {}).get("unlocked", false)) if state.get("adventure") is Dictionary else false
 	if not loading and not forest_progress.visible:
 		return

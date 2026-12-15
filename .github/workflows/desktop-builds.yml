@@ -29,7 +29,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: desktop-builds-grave-verdict-${{ github.ref_name }}
+  group: desktop-builds-grave-cinema-${{ github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -75,7 +75,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/codex/drenovar-continuation-2026-11-15 ]]; then
             test "$revision" = 1
             test "$publish" = false
-            jq -e '.revision=="1" and .candidate==24 and .publish==false and .platforms==["windows"] and .qa=="qa/acceptance-1036/windows.py"' godot/desktop-build-request.json
+            jq -e '.revision=="1" and .candidate==25 and .publish==false and .platforms==["windows"] and .qa=="qa/acceptance-1036/windows.py"' godot/desktop-build-request.json
             test -s qa/acceptance-1036/windows.py
             grep -Fx 'application/file_version="0.6.0.1036"' godot/project/export_presets.cfg
             grep -Fx 'custom_features="drenovar_pc"' godot/project/export_presets.cfg
@@ -260,7 +260,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/codex/drenovar-continuation-2026-11-15'
         with:
-          name: DRENOVAR-Windows-x64-RC24
+          name: DRENOVAR-Windows-x64-RC25
           path: |
             ${{ runner.temp }}/dist/DRENOVAR-Windows-x64.zip
             ${{ runner.temp }}/dist/SHA256.txt
@@ -294,7 +294,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: DRENOVAR-Windows-x64-RC24
+          name: DRENOVAR-Windows-x64-RC25
           path: ${{ runner.temp }}/artifact
       - name: Verify ZIP and PCK then open the email form with no account or live endpoints
         env:
@@ -309,7 +309,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:
-          name: Gravedigger-RC24-Windows-${{ matrix.part }}
+          name: Gravedigger-RC25-Windows-${{ matrix.part }}
           path: ${{ runner.temp }}/grave
           retention-days: 2
           compression-level: 0
@@ -317,7 +317,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-1036-PC1-RC24-${{ matrix.size }}-${{ matrix.lang }}
+          name: Windows-1036-PC1-RC25-${{ matrix.size }}-${{ matrix.lang }}
           path: |
             ${{ runner.temp }}/standalone/reports/summary.json
             ${{ runner.temp }}/standalone/reports/??-first-launch-loading.png
@@ -341,7 +341,7 @@ jobs:
             godot/project/assets/forest_rescue/audio
       - uses: actions/download-artifact@v4
         with:
-          pattern: Gravedigger-RC24-Windows-*
+          pattern: Gravedigger-RC25-Windows-*
           path: frames
       - name: Verify all 1001 frames and mix the original sounds on the battle clock
         run: |
@@ -350,7 +350,7 @@ jobs:
           python3 qa/acceptance-1036/film.py frames film
       - uses: actions/upload-artifact@v4
         with:
-          name: DRENOVAR-Gravedigger-Windows-film-RC24
+          name: DRENOVAR-Gravedigger-Windows-film-RC25
           path: film
           if-no-files-found: error
           retention-days: 14

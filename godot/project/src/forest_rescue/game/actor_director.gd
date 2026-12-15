@@ -2858,10 +2858,10 @@ func update_battle_hud(now: float) -> void:
 		title = "%s · %s" % [game.content.species_name(species), game.content.text("boss.phase." + phase)]
 		sub = telegraphs.current_warning()
 		if not grave_frame.is_empty():
-			if elapsed < 4.62:
+			if grave_frame.dead > .72 or elapsed < 4.62:
 				game.hud.hide_battle()
 				return
-			game.hud.battle_header.modulate.a = smoothstep(4.62,5.12,elapsed)
+			game.hud.battle_header.modulate.a = smoothstep(4.62,5.12,elapsed) * (1. - smoothstep(.0,.71,grave_frame.dead))
 			title = game.content.species_name(species).to_upper()
 			sub = game.content.text("boss.phase." + phase) if grave_frame.hint == "" else game.content.text("boss.telegraph." + grave_frame.hint)
 	game.hud.show_battle(title, hp, hp_max, sub, true, clock)
@@ -2898,10 +2898,19 @@ func update_boss(now: float, delta: float) -> void:
 	var arena: Vector3 = game.target_position("lf_boss_ancient_maw")
 	var known: bool = state != "locked" or not game.client.poi("lf_boss_ancient_maw").is_empty()
 	if not known or arena == Vector3.INF:
+		if is_instance_valid(grave_fx):
+			grave_fx.visible = false
 		if rigs.has("boss"):
 			rigs.boss.set_active(false)
 		telegraphs.clear()
 		return
+	# Construct the VFX pools before the player engages, while the boss is
+	# still disguised. They remain hidden outside the authoritative report.
+	if not is_instance_valid(grave_fx) and is_instance_valid(root):
+		grave_fx = FieldFX.new()
+		grave_fx.visible = false
+		grave_fx.terrain = game.ground
+		root.add_child(grave_fx)
 	var fresh := not rigs.has("boss")
 	var actor := rig("boss", BOSS_GLB, "", boss_scale)
 	if fresh:
@@ -2978,10 +2987,6 @@ func update_boss(now: float, delta: float) -> void:
 		target.point = boss_gap_point(target.point.z, target.point.x)
 	grave_body.pose(actor, pose, game.ground)
 	if modern and active:
-		if not is_instance_valid(grave_fx):
-			grave_fx = FieldFX.new()
-			grave_fx.terrain = game.ground
-			root.add_child(grave_fx)
 		grave_fx.position = arena
 		grave_fx.rotation.y = heading
 		grave_fx.enabled_sound = game.audio.allowed()
@@ -3768,7 +3773,7 @@ func on_marker(actor: Node3D, clip_id: String, marker_name: String) -> void:
 		return
 	match clip_id:
 		"lf_soldier_attack":
-			if lower.contains("contact"):
+			if grave_frame.is_empty() and lower.contains("contact"):
 				game.fx.burst_world(actor.global_position + Vector3.UP * 1.1 + actor.global_basis.z * 0.9, "hit")
 		"lf_soldier_unlock":
 			if lower == "latch_release":

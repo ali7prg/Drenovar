@@ -26,6 +26,13 @@ var shakes:=0.0
 var terrain: Callable
 var ground_cache: Dictionary={}
 var enabled_sound:=true
+var film:=ShaderMaterial.new()
+var backdrop:=CanvasLayer.new()
+var rim:=OmniLight3D.new()
+
+func sync_backdrop() -> void:
+	backdrop.visible=is_visible_in_tree()
+
 
 func pool(mesh: Mesh,n: int) -> MultiMesh:
 	var m:=MultiMesh.new()
@@ -57,6 +64,22 @@ func _ready() -> void:
 	light.shadow_enabled=false
 	light.omni_range=9.8
 	add_child(light)
+	# A grazing, cool highlight on the shell separates the legs from the soil.
+	rim.shadow_enabled=false
+	rim.omni_range=12.5
+	rim.light_color=Color("#badcff")
+	rim.light_energy=0.
+	add_child(rim)
+	backdrop.layer=-1
+	add_child(backdrop)
+	var gradient:=ColorRect.new()
+	gradient.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	gradient.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	film.shader=preload("res://grave/atmosphere.gdshader")
+	gradient.material=film
+	backdrop.add_child(gradient)
+	visibility_changed.connect(sync_backdrop)
+	sync_backdrop()
 	var matte:=StandardMaterial3D.new()
 	matte.vertex_color_use_as_albedo=true
 	matte.roughness=.85
@@ -143,9 +166,9 @@ func crown(p: Vector3,r: float,growth: float,fade: float,age: float) -> void:
 	for i in 19:
 		var angle:=TAU*i/19.+.055*sin(i*3.62)
 		var axis:=Vector3(cos(angle),0,sin(angle))
-		var wide:=.58+.21*sin(i*3.4)
+		var wide:=.88+.31*sin(i*3.4)
 		var g:=smoothstep(0.,1.,growth*1.41-.36*absf(cos(i*12.57+i*.42)))
-		var h:=(1.46+.62*cos(i*2.85)+.49*sin(i*7.52))*g*fade
+		var h:=(1.86+.78*cos(i*2.85)+.58*sin(i*7.52))*g*fade
 		if h<.005:
 			roots.set_instance_transform(i,Transform3D(Basis.IDENTITY,p-Vector3.UP*8.))
 			continue
@@ -396,6 +419,16 @@ func draw(score: RefCounted,s: Dictionary) -> void:
 	var p: Vector3=s.pos
 	var dead: float=s.dead
 	play_cues(score,s)
+	var reveal:=smoothstep(1.7,4.52,t)
+	var fade:=smoothstep(.2,2.95,dead)
+	var emergence:float=s.landing
+	rim.position=p+Vector3(-4.7,7.2,-2.)
+	rim.light_energy=(1.-s.under)*reveal*(1.24+1.77*s.roar+.55*s.charge-.69*fade)
+	film.set_shader_parameter("silence",smoothstep(.07,2.19,t)*(1.-smoothstep(4.1,6.15,t))+.65*s.under)
+	film.set_shader_parameter("rise",s.roar)
+	film.set_shader_parameter("pulse",s.thud*.68)
+	film.set_shader_parameter("fall",fade)
+	film.set_shader_parameter("breach",emergence)
 	for i in pools.size():used[i]=0
 	roots.visible_instance_count=0
 	face_glow(s)
@@ -484,6 +517,18 @@ func draw(score: RefCounted,s: Dictionary) -> void:
 				cracks(pos,3.4*force,smoothstep(0.,.18,age),Color(GOLD if root else RUBY,a*.76))
 				shakes=maxf(shakes,.066*force*a)
 			if root:plume(pos,age-.33,2.9,57,11,true)
+	# Cued on the confirmed volley, not the soldier clip marker. Short slivers
+	# instead of persistent orange reward motes in front of the dying boss.
+	if not s.wound.is_empty():
+		var cut: float=t-s.wound.t
+		if cut>=0. and cut<.31:
+			var u:=cut/.31
+			var spot:=p+Vector3(1.17*sin(s.wound.t*7.),2.52,4.52).rotated(Vector3.UP,s.yaw)
+			halo(spot,2.89,.47,CREAM,.77*(1.-u))
+			for i in 13:
+				var v:=Vector3(sin(i*9.),.39+cos(i*3.7),sin(i*1.5))
+				var loc:=spot+v*(.26+u*1.97)-Vector3.UP*u*u*.8
+				beam(loc-v*.26,loc,.036*(1.-u),Color(CREAM,1.-u),Vector3.FORWARD)
 	if dead>=0.:
 		plume(p,dead-1.59,1.78,79,17)
 		for k in 8:

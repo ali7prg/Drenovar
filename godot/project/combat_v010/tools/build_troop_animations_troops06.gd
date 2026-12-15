@@ -11,7 +11,7 @@ const SPECS := {
 	"ENG-02": {"source":"Attack", "phase":0.47, "family":"sword"},
 	"ENG-03": {"source":"Bow_Draw", "phase":0.43, "family":"bow"},
 	"ENG-04": {"source":"Attack", "phase":0.50, "family":"crossbow"},
-	"ENG-06": {"source":"Attack", "phase":0.45, "family":"mounted"}
+	"ENG-06": {"source":"Attack", "phase":0.50, "family":"mounted"}
 }
 const SCALE_EPS := 0.0005
 var report := {"package":"DRENOVAR-combat-v0.1.0", "rebuild":"English V4", "engine":Engine.get_version_info().string,

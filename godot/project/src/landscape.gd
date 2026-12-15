@@ -4264,7 +4264,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 				side *= MarchLanes.squeeze(cache.lane, travel - rear, float(cache.lane_half), float(cache.lane_body))
 			# Each row walks the route itself, `rear` metres behind the anchor.
 			var row: Array = FieldBlock.row(self, cache, army, slot, travel, heading, server_ms) if cache.has("field_block") \
-				else column_point(cache, travel, side, rear, heading, returning and not plan.is_empty())  # [field-march-1035 hook]
+				else column_point(cache, travel, side, rear, heading, returning and not plan.is_empty(), slot.mounted)  # [field-march-1035 hook]
 			var place: Vector3 = row[0]
 			# Build 1028 (QA №6 «воины перестраиваются перед отправлением, оставаясь в стойке»): the lane is
 			# planned in the background and put in place 0.5-0.8 s after the column appeared, while it
@@ -4285,7 +4285,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 					# lane through the footprint and the nearest edge flipped (east, then north): a knight
 					# jumped 3.3 m in one frame (98.7 m/s).
 					if not musters.has(key) or (not bool(musters[key][2]) and solid_ready):
-						var formed: Array = column_point(cache, 0.0, open_side, rear, heading, false)
+						var formed: Array = column_point(cache, 0.0, open_side, rear, heading, false, slot.mounted)
 						musters[key] = [solid_free(formed[0], float(formed[1]), bool(slot.get("mounted", false))), float(formed[1]), solid_ready]
 					place = musters[key][0]
 					row[1] = musters[key][1]
@@ -4304,7 +4304,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 						# Blend the row's starting offset into its current one. Keeping the initial
 						# squeeze on a widening bend added the opening width twice and flung the
 						# outer rider beyond the formation at the Town Hall exit.
-						var formed: Array = column_point(cache, 0.0, 0.0, rear, heading, false)
+						var formed: Array = column_point(cache, 0.0, 0.0, rear, heading, false, slot.mounted)
 						var across := Vector3(cos(float(row[1])), 0.0, -sin(float(row[1]))) * side
 						var off: Vector3 = (muster[0] as Vector3) - (formed[0] as Vector3) - across
 						off.y = 0.0
@@ -4321,7 +4321,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 				var old_total := maxf(0.001, float(old_route.distances[-1]))
 				var f := clampf(fraction, 0.0, 1.0)
 				var w := clampf((f - float(cache.blend_f0)) * old_total / (LANE_BLEND_M * unit_k), 0.0, 1.0)
-				var was: Array = column_point(old_route, f * old_total, side, rear, heading, false)
+				var was: Array = column_point(old_route, f * old_total, side, rear, heading, false, slot.mounted)
 				w = w * w * (3.0 - 2.0 * w)
 				place = (was[0] as Vector3).lerp(place, w)
 				row[1] = lerp_angle(float(was[1]), float(row[1]), w)
@@ -4735,7 +4735,7 @@ func engage_plan(cache: Dictionary, encounter: Dictionary) -> Dictionary:
 	var heading := route_heading(cache, stop, atan2(-face.x, -face.z))
 	var origins := {}
 	for slot in placement_slots:
-		var at: Vector3 = column_point(cache, stop, float(slot.side), float(slot.rear), heading)[0]
+		var at: Vector3 = column_point(cache, stop, float(slot.side), float(slot.rear), heading, false, slot.mounted)[0]
 		origins["%s:%d" % [slot.id, int(slot.index)]] = Vector2((at - beast).dot(face), (at - beast).dot(side))
 	var places := {}
 	var local_places := crowd_places(placement_slots, origins, body, unit_k)
@@ -4773,7 +4773,7 @@ func refine_engage_plan(plan: Dictionary, solver, placement_slots: Array, cache:
 		if plan.get("locked", false) or not solver.space.is_valid():
 			break
 		var member := "%s:%d"%[slot.id,int(slot.index)]
-		var origin := ground_point(column_point(cache, stop, float(slot.side), float(slot.rear), heading)[0])
+		var origin := ground_point(column_point(cache, stop, float(slot.side), float(slot.rear), heading, false, slot.mounted)[0])
 		var result: Dictionary=await solver.choose(member,plan.places[member],origin,bool(slot.mounted))
 		if result.is_empty() or plan.get("locked", false):
 			break
@@ -5402,7 +5402,7 @@ func lane_clear_from(cache: Dictionary, open_side: float, rear: float, heading: 
 		var side := open_side
 		if cache.has("lane"):
 			side *= MarchLanes.squeeze(cache.lane, t - rear, float(cache.lane_half), float(cache.lane_body))
-		var row: Array = column_point(cache, t, side, rear, heading, false)
+		var row: Array = column_point(cache, t, side, rear, heading, false, mounted)
 		var at: Vector3 = row[0]
 		var free := solid_free(at, float(row[1]), mounted)
 		if Vector2(at.x, at.z).distance_to(Vector2(free.x, free.z)) < 0.02:
@@ -5413,7 +5413,7 @@ func lane_clear_from(cache: Dictionary, open_side: float, rear: float, heading: 
 ## Metres of march (at unit scale 1) over which a soldier walks from its muster place into the column.
 const MUSTER_BLEND_M := 6.0
 
-func column_point(cache: Dictionary, travel: float, side: float, rear: float, fallback: float, from_start := false) -> Array:
+func column_point(cache: Dictionary, travel: float, side: float, rear: float, fallback: float, from_start := false, mounted := false) -> Array:
 	var total := maxf(0.001, float(cache.distances[-1]))
 	var at := travel - rear
 	if from_start:
@@ -5421,6 +5421,15 @@ func column_point(cache: Dictionary, travel: float, side: float, rear: float, fa
 		# beyond it would stand on the far side of the creature.
 		at = maxf(at, 0.0)
 	var heading := route_heading(cache, maxf(at, 0.0), fallback, COLUMN_TURN_M)
+	if mounted:
+		# Smooth the change in angular speed when a lane corner enters or leaves
+		# the heading window. The outer riders cover a much wider arc than the
+		# centre. Use the same distance samples for a live row and a planned halt.
+		var centre := maxf(at, 0.0)
+		var span := 0.48 * unit_k
+		var before := route_heading(cache, maxf(0.0, centre - span), heading, COLUMN_TURN_M)
+		var after := route_heading(cache, centre + span, heading, COLUMN_TURN_M)
+		heading += 0.25 * (angle_difference(heading, before) + angle_difference(heading, after))
 	var base: Vector3
 	if at >= 0.0:
 		base = along_route(cache, at / total)

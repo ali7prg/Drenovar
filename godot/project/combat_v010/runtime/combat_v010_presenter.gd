@@ -39,14 +39,15 @@ const TROOP_CLIPS := ["idle", "walk", "run", "attack_a", "attack_b", "hit", "dea
 # ground; crossbow: crouched in the reload, the bow never aimed). A crowd standing in
 # those frames read as "strange poses" on the phone. The authored Attack is an
 # overhead chop / thrust / aimed shot whose wrist reaches forward at `event` of its
-# length (sword and spear 0.47 s of 1.0 s, riders 0.60 s of 1.33 s and 0.69 s of
+# length (sword and spear 0.47 s of 1.0 s, V4 rider 0.77 s of
 # 1.54 s, crossbow release 0.5 s); Idle is the authored stance. Bow and javelin keep
 # the library clips (release at 0.86 s / 0.66 s, aimed stance).
 const SOURCE_FIGHT := {
 	"spear": {"attack": &"Attack", "guard": &"Idle", "event": 0.47},
 	"sword": {"attack": &"Attack", "guard": &"Idle", "event": 0.47},
 	"heavy": {"attack": &"Attack", "guard": &"Idle", "event": 0.47},
-	"mounted": {"attack": &"Attack", "guard": &"Idle", "event": 0.45},
+	# V4 reaches the extended pose halfway through the mounted take.
+	"mounted": {"attack": &"Attack", "guard": &"Idle", "event": 0.50},
 	"crossbow": {"attack": &"Attack", "guard": &"Idle", "event": 0.50, "reload": &"Crossbow_Reload"},
 }
 # Authored Attack lengths (s) of the troops06 models, for strike scheduling before

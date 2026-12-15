@@ -113,6 +113,11 @@ static func model_for(game_data: Dictionary, id: String) -> String:
 static func request(path: String) -> void:
 	if path.is_empty() or scenes.has(path) or requested.has(path):
 		return
+	# The dummy renderer's texture store cannot allocate several 4K maps
+	# concurrently. The rendered game keeps its background loader.
+	if DisplayServer.get_name() == "headless":
+		cache_scene(path, load(path) as PackedScene)
+		return
 	if ResourceLoader.load_threaded_request(path, "PackedScene", true) == OK:
 		requested[path] = true
 	if not requested.has(DAIS_STONE) and not ResourceLoader.has_cached(DAIS_STONE):
@@ -133,12 +138,15 @@ static func take(path: String) -> PackedScene:
 		return null
 	requested.erase(path)
 	var scene := ResourceLoader.load_threaded_get(path) as PackedScene
+	cache_scene(path, scene)
+	return scene
+
+static func cache_scene(path: String, scene: PackedScene) -> void:
 	if scene != null:
 		scenes[path] = scene
 		recent.push_front(path)
 		while recent.size() > 3:
 			scenes.erase(recent.pop_back())
-	return scene
 
 ## Baked portrait of a unit: full figure for cards, bust for queues and small slots.
 static func portrait(id: String, bust := false) -> Texture2D:

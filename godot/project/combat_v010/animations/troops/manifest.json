@@ -178,7 +178,7 @@
         "trot",
         "walk"
       ],
-      "contact_or_release_s": 0.693749982118607,
+      "contact_or_release_s": 0.770833313465118,
       "event": "contact",
       "family": "mounted",
       "file": "res://assets/army/troops06/ENG-06-lod1.gltf",

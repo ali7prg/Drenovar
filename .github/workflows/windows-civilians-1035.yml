@@ -1,0 +1,41 @@
+name: Windows 1035 pc2 civilian smoke test
+on:
+  push:
+    branches: ['codex/drenovar-continuation-2026-11-15']
+    paths: ['.github/workflows/windows-civilians-1035.yml']
+permissions:
+  contents: read
+jobs:
+  civilians:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /godot/project/qa_civilian_portraits.gd
+      - name: Verify published archive and play offline skeleton clips with its executable
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "desktop-v0.6.0-b1035-pc2"
+          $zip = "DRENOVAR-Windows-x64.zip"
+          gh release download $tag -p $zip -p SHA256.txt
+          if ($LASTEXITCODE) { throw "Release download failed" }
+          $checks = Get-Content SHA256.txt -Raw
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($checks -notmatch $hash -or $checks -notmatch "9afbcdf36ac87f6f19df6de765ad5bb2e8b18ab3") {
+            throw "Wrong archive hash or source revision"
+          }
+          Expand-Archive $zip -DestinationPath build
+          $script = (Resolve-Path godot/project/qa_civilian_portraits.gd).Path
+          $log = Join-Path $env:RUNNER_TEMP "npc-qa.log"
+          $exe = (Resolve-Path build/DRENOVAR/DRENOVAR.exe).Path
+          $proc = Start-Process -PassThru -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList "--headless --log-file `"$log`" --script `"$script`""
+          if (!$proc.WaitForExit(120000)) { $proc.Kill(); Get-Content $log; throw "Timed out" }
+          $text = Get-Content $log -Raw
+          Write-Output $text
+          if ($proc.ExitCode -ne 0 -or $text -notmatch "PASS: eight faces" -or $text -match "SCRIPT ERROR|ERROR:") {
+            throw "Civilian rig playback failed"
+          }

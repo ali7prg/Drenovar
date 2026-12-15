@@ -82,6 +82,19 @@ func verify_tempo() -> void:
 				verify(not teleported, "bounded steps " + who)
 				verify(float(lane.total) - actor.position.x < 0.60, "arrival " + who)
 	verify(worst < 0.12, "mounted lag over 120 ms")
+	# A late stage change after destruction of the mobile scene must be safe
+	# even if a freed entry precedes other actors in the registry.
+	var old_horse := Rig.new()
+	var other := Rig.new()
+	director.rigs["horse"] = old_horse
+	director.rigs["squad_0"] = other
+	director.handoffs["horse"] = {}
+	old_horse.free()
+	director.on_stage_changed()
+	verify(director.rigs.is_empty() and director.motion.is_empty() and director.handoffs.is_empty(), "discard old forest on mobile map change")
+	verify(other.is_queued_for_deletion(), "a stale actor cannot prevent cleanup of its companions")
+	director.on_stage_changed()
+	verify(director.rigs.is_empty(), "repeated detach")
 	print("FOREST_TEMPO checks=%d failures=%d max_follow_ms=%.2f" % [checks, failures, worst * 1000.0])
 	actor.free()
 	director.free()

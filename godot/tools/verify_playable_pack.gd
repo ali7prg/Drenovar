@@ -42,7 +42,7 @@ func run() -> void:
 		failures.append("mobile export must have profiles without desktop controls")
 	if str(ProjectSettings.get_setting("application/config/build_number")) != "1036":
 		failures.append("wrong desktop build")
-	if mobile_accounts and game.display_build() != "1036.10":
+	if mobile_accounts and game.display_build() != "1036.11":
 		failures.append("wrong iPhone package revision")
 	if profile.legacy:
 		failures.append("production must start directly on map 1036")

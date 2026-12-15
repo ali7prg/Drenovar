@@ -14,6 +14,7 @@ func run() -> void:
 	desktop = OS.get_environment("DRENOVAR_PC") == "1"
 	root.size = Vector2i(1600, 900) if desktop else Vector2i(1366, 630)
 	game = load("res://main.tscn").instantiate()
+	game.single_scene = not desktop
 	root.add_child(game)
 	if not check(await wait_until(func(): return not game.scene_loading and is_instance_valid(game.stage) and game.loopback and game.v6_panels.enabled(), 90.0), "local V6 session"):
 		quit(1)
@@ -34,6 +35,8 @@ func run() -> void:
 	if failures.is_empty():
 		await game.show_scene("world")
 		await try_map("world")
+	if not desktop and failures.is_empty():
+		await verify_mobile_swaps()
 	print("FIELD_CONTROLS ", JSON.stringify({"pc": desktop, "checks": checks, "failures": failures}))
 	game.drain_retired_scenes(true)
 	game.queue_free()
@@ -49,6 +52,26 @@ func run() -> void:
 			OS.delay_msec(4)
 		await process_frame
 	quit(0 if failures.is_empty() else 1)
+
+func verify_mobile_swaps() -> void:
+	var forest = game.forest_game
+	if not check(is_instance_valid(forest), "adventure loaded before mobile scene changes"):
+		return
+	for which in ["city", "world", "city"]:
+		if which == "city" and not check(forest.actors.rigs.is_empty() and forest.actors.handoffs.is_empty(), "no stale forest actors on the world map"):
+			return
+		await game.show_scene(which)
+		await frames(10)
+		check(game.map_name == which and game.scene_cache.size() == 1 and game.scene_cache.has(which), "only current map retained on phone")
+		if which == "city":
+			if not check(await forest.ensure_world(), "forest restored on city re-entry"):
+				return
+			if not check(await wait_until(func(): return not forest.actors.rigs.is_empty() and is_instance_valid(forest.actors.root), 15.0), "forest actors reattached"):
+				return
+			for rig: Variant in forest.actors.rigs.values():
+				if not is_instance_valid(rig) or not game.stage.is_ancestor_of(rig):
+					check(false, "actor retained outside the current city")
+					return
 
 func field_rows() -> Array:
 	return fm._armies(game.state).filter(func(a): return a.get("field", false) and fm.own(a) and a.get("status") != "returned")

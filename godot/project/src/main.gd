@@ -2827,6 +2827,10 @@ func free_current_scene() -> void:
 	retired_nodes.append(stage)
 	retired_nodes.append_array(stage.find_children("*", "", true, false))
 	stage = null
+	# The adventure controller outlives the mobile scene. Detach it while
+	# its actors still exist, before any network callback can use the old rigs.
+	if is_instance_valid(forest_game):
+		forest_game.track_stage()
 	drain_retired_scenes(true)
 
 func prewarm_may_continue() -> bool:

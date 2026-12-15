@@ -1,8 +1,8 @@
 {
   "revision": "1",
-  "candidate": 15,
+  "candidate": 16,
   "publish": false,
   "platforms": ["windows"],
-  "note": "Private Windows 1036 PC1 RC15. Paired with SideStore 1036.10. Check troop movement, the mounted return, tree detail and the settlement wall.",
+  "note": "Private Windows 1036 PC1 RC16. Paired with SideStore 1036.11. Check forest re-entry, troop movement, the mounted return and world trees.",
   "qa": "qa/acceptance-1036/windows.py"
 }

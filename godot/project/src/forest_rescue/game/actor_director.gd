@@ -120,10 +120,11 @@ func setup(owner_game: Node) -> void:
 func on_stage_changed() -> void:
 	_warm_generation += 1
 	_warming = false
-	for id in rigs.keys():
-		var rig: Node = rigs[id]
-		if is_instance_valid(rig):
-			rig.queue_free()
+	# A single-scene switch can have freed the forest with its parent.
+	# Assigning a stale reference to a typed Node aborts cleanup before the validity check.
+	for actor: Variant in rigs.values():
+		if is_instance_valid(actor) and not actor.is_queued_for_deletion():
+			actor.queue_free()
 	rigs.clear()
 	motion.clear()
 	site_props.clear()

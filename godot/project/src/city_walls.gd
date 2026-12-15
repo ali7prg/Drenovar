@@ -88,6 +88,40 @@ func radius_at(x: float, z: float) -> float:
 func wall_point(i: int) -> Vector2:
 	return center + direction(i % SAMPLES) * radii[i % SAMPLES]
 
+# The server normally leaves the whole patrol well clear. A cached settlement,
+# a new wall under construction, a sidestep or a battle lunge can differ.
+# Project along the radial ray past the outer edge of all intersecting panels
+# expanded by the full turning radius, including rounded ends.
+var boundary := PackedVector2Array()
+var outer_radius := 0.0
+
+func outside_body(p: Vector2, room: float) -> Vector2:
+	if not visible or boundary.is_empty():
+		return p
+	var offset := p - center
+	var distance := offset.length()
+	if distance >= outer_radius + room:
+		return p
+	var ray := offset / distance if distance > 0.001 else Vector2.DOWN
+	var limit := distance
+	var a := boundary[-1]
+	var side_a := ray.cross(a)
+	for b in boundary:
+		var side_b := ray.cross(b)
+		if absf(side_b) < room:
+			limit = maxf(limit, ray.dot(b) + sqrt(room * room - side_b * side_b))
+		if maxf(side_a, side_b) >= -room and minf(side_a, side_b) <= room and side_b > side_a:
+			var normal := (b - a).normalized()
+			normal = Vector2(normal.y, -normal.x)
+			var t := (a.dot(normal) + room) / ray.dot(normal)
+			if t > limit:
+				var hit := ray * t - normal * room
+				if (hit - a).dot(hit - b) <= 0.001:
+					limit = t
+		a = b
+		side_a = side_b
+	return p if limit <= distance else center + ray * limit
+
 # Inside the yard with a margin (metres) from the wall line.
 func inside(x: float, z: float, margin := 0.0) -> bool:
 	return Vector2(x, z).distance_to(center) <= radius_at(x, z) - margin
@@ -239,6 +273,11 @@ func plan(hall_position: Vector2, level: int, defence_level: int, show_wall: boo
 			eased[i] = minf(dry[i], maxf(minf(required[i], dry[i]), (low + sum / 7.0) * 0.5))
 		radii = eased
 	keep_creatures_outside(creatures)
+	boundary.resize(SAMPLES)
+	outer_radius = 0.0
+	for i in SAMPLES:
+		boundary[i] = direction(i) * radii[i]
+		outer_radius = maxf(outer_radius, radii[i])
 	plan_gates(obstacles, district)
 	var parts: Array = [visible, wall_level, Array(gates), custom_main_gate, main_gate_half]
 	if custom_main_gate:

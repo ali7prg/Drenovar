@@ -170,9 +170,9 @@ var minimap: Minimap
 var environment_atlas: Texture2D
 var endpoint := LIVE_SERVER
 const MapProfile = preload("res://src/map_profile.gd")
-# The live realm predates the river cutover. The upgraded Worker advertises
-# the required map on discovery or rejects a legacy request before D1.
-static var live_map_build := "1035"
+# Start on the active terrain. An older realm can still request 1035 via
+# discovery or a 426. The two maps keep separate snapshots of the same login.
+static var live_map_build := "1036"
 var changing_map := false
 
 func choose_map() -> void:
@@ -430,9 +430,7 @@ func _ready() -> void:
 		loopback = false
 	choose_map()
 	# Account selection is independent of desktop controls, video settings and window sizing.
-	var mobile_accounts := OS.has_feature("ios") or OS.has_feature("mobile_accounts") or (
-		OS.has_feature("editor") and OS.get_environment("DRENOVAR_MOBILE_ACCOUNTS") == "1")
-	if (pc_profile != null or mobile_accounts) and not loopback and not smoke:
+	if (pc_profile != null or uses_mobile_accounts()) and not loopback and not smoke:
 		account_flow = AccountFlow.new(self)
 		add_child(account_flow)
 	diagnostics.start(str(ProjectSettings.get_setting("application/config/version")), Time.get_unix_time_from_system())
@@ -444,6 +442,7 @@ func _ready() -> void:
 	add_child(old_api)
 	var launch := LaunchScreen.new()
 	add_child(launch)
+	Landscape.prepare_city_shaders()
 	# Window kit textures decode on worker threads while the launch screen shows.
 	UiKit.preload_async()
 	# Give the branded screen a frame before parsing game data and loading meshes.
@@ -496,11 +495,11 @@ func _ready() -> void:
 			# First launch: the intro and the choice stand on a local fresh settlement (nothing is
 			# asked of the server until «Continue on this account»).
 			show_cached_state(account_flow.first_launch_state())
-	launch.show_step(Lang.t("Готовим поселение…"), 52 if restore_running else 72)
+	launch.settlement_step(52)
 	var launch_started := Time.get_ticks_msec()
 	# Under the launch screen the city is built in large slices (Landscape.launching).
 	Landscape.launching = true
-	await show_scene("city")
+	await show_scene("city", launch)
 	Landscape.launching = false
 	var city_built_ms := Time.get_ticks_msec() - launch_started
 	if restore_running and not showing_cached_state:
@@ -2696,7 +2695,7 @@ func refresh_hud() -> void:
 		elif message.text.begins_with(Lang.t("Башня:")):
 			message.text = ""
 
-func show_scene(scene_name: String) -> void:
+func show_scene(scene_name: String, launch: LaunchScreen = null) -> void:
 	if scene_loading:
 		return
 	if is_instance_valid(stage) and scene_name == map_name:
@@ -2736,7 +2735,15 @@ func show_scene(scene_name: String) -> void:
 		next = Landscape.new()
 		next.set_active(false)
 		add_child(next)
-		await next.setup(data, state, scene_name, saved_views.get(scene_name, {}))
+		if launch != null:
+			next.settlement_progress.connect(launch.settlement_step)
+		await next.setup(data, state, scene_name, saved_views.get(scene_name, {}), func(): return state)
+		if launch != null:
+			next.settlement_progress.disconnect(launch.settlement_step)
+			if Landscape.mobile_renderer():
+				# Draw the progress step before the first 3D frame.
+				await get_tree().process_frame
+				await Landscape.finish_launch_batch()
 		scene_cache[scene_name] = next
 	if is_instance_valid(stage):
 		stage.set_active(false)
@@ -5619,10 +5626,14 @@ func set_combat_diagnostics(on: bool, remember := true) -> void:
 		combat_diagnostics.queue_free()
 		combat_diagnostics = null
 
+static func uses_mobile_accounts() -> bool:
+	return OS.has_feature("ios") or OS.has_feature("mobile_accounts") or (
+		OS.has_feature("editor") and OS.get_environment("DRENOVAR_MOBILE_ACCOUNTS") == "1")
+
 ## The IPA revision is user-visible. API compatibility still follows the shared client build.
 func display_build() -> String:
 	var build := str(ProjectSettings.get_setting("application/config/build_number", ""))
-	if OS.has_feature("ios") or OS.has_feature("mobile_accounts"):
+	if uses_mobile_accounts():
 		build = str(ProjectSettings.get_setting("application/config/ios_revision", build))
 	return build
 

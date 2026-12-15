@@ -46,9 +46,20 @@ const WORLD_TREES := {
 	"giant_aspen": [LEAFY, 7.07], "sapling": [LEAFY, 2.62],
 }
 
-## Lit look per species (owner_tree.gdshader, owner_tree_card.gdshader rows).
-const LIT_GAIN := [0.74, 0.56, 0.56]
-const LIT_SATURATION := [0.9, 0.78, 0.76]
+## The painted settlement crowns and sunlit world use the same species palette.
+const OWNER_LOOK := {
+	"owner_evergreen": {"painted_light_mix": 0.68, "height_ao": 0.4, "albedo_sat": 0.95, "albedo_gain": 0.9, "hue_shift": 0.0},
+	"owner_oak": {"painted_light_mix": 0.66, "height_ao": 0.36, "albedo_sat": 0.8, "albedo_gain": 0.8, "hue_shift": 7.0},
+	"owner_leafy": {"painted_light_mix": 0.66, "height_ao": 0.36, "albedo_sat": 0.78, "albedo_gain": 0.8, "hue_shift": 8.0},
+}
+
+static func world_lod(zoom: float, reach: float = 1.0) -> int:
+	var size := zoom / reach
+	if size < 24.0:
+		return 0
+	if size < 44.0:
+		return 1
+	return 2 if size < 76.0 else 3
 
 static var _meta: Dictionary = {}
 static var _lods: Dictionary = {}          # species -> [Mesh LOD0, LOD1, LOD2, LOD3]
@@ -159,9 +170,12 @@ static func lit_material(species: int) -> ShaderMaterial:
 	material.shader = SHADER
 	material.resource_name = "owner_tree_" + NAMES[species]
 	material.set_shader_parameter("albedo_tex", albedo(species))
-	# under the scene's own sun the Tripo atlas reads lime-bright: toned per species like the forest layer
-	material.set_shader_parameter("albedo_gain", float(LIT_GAIN[species]))
-	material.set_shader_parameter("saturation", float(LIT_SATURATION[species]))
+	var look: Dictionary = OWNER_LOOK["owner_" + NAMES[species]]
+	var angle := deg_to_rad(float(look.hue_shift))
+	material.set_shader_parameter("albedo_gain", look.albedo_gain)
+	material.set_shader_parameter("saturation", look.albedo_sat)
+	material.set_shader_parameter("hue_cs", Vector2(cos(angle), sin(angle)))
+	material.set_shader_parameter("ao_low", 1.0 - float(look.height_ao))
 	_lit[species] = material
 	return material
 
@@ -394,7 +408,7 @@ static func batch_city_forest(stage: Node3D, group: Node3D, entries: Array, fell
 
 
 # ---------------------------------------------------------------------------------------- world map
-## The world map's trees (landscape.build_world_scenery): per species a near batch (LOD2/3), a far batch
+## The world map's trees (landscape.build_world_scenery): per species a near batch (LOD0–3), a far batch
 ## (crossed cards, no shadows) and, for the trees that had one, an overview silhouette batch.
 ## items: data.environment entries whose id is in WORLD_TREES; specs: data.environmentModels.
 static func batch_world_trees(stage: Node3D, parent: Node3D, items: Array, specs: Dictionary, tilt: float, slice_started := -1) -> int:
@@ -428,7 +442,7 @@ static func batch_world_trees(stage: Node3D, parent: Node3D, items: Array, specs
 			slice_started = await stage.setup_slice(slice_started)
 		stage.batch_mesh(parent, meshes[3], Transform3D.IDENTITY, cells, transforms.size(), lit_material(species),
 			{"far": false, "tree": true, "detail": false, "resource": false, "canopy": silhouette, "owner_tree": species,
-			"close_mesh": meshes[2], "wide_mesh": meshes[3]})
+			"tree_meshes": meshes})
 		if slice_started >= 0:
 			slice_started = await stage.setup_slice(slice_started)
 		stage.batch_mesh(parent, card_mesh(species), Transform3D.IDENTITY, cells, transforms.size(), card_material(),

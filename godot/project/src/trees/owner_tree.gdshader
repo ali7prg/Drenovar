@@ -9,6 +9,7 @@ render_mode cull_disabled, depth_draw_opaque;
 // column, so the soldiers between the trees stay in sight.
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform vec2 hue_cs = vec2(1.0, 0.0);
 uniform float albedo_gain = 1.0;
 uniform float saturation = 1.0;
 uniform float ao_low = 0.62;
@@ -32,6 +33,9 @@ void vertex() {
 
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb * albedo_gain;
+	// The settlement hue rotation, precomputed once for the species.
+	vec3 axis = vec3(0.57735027);
+	c = c * hue_cs.x + cross(axis, c) * hue_cs.y + axis * dot(axis, c) * (1.0 - hue_cs.x);
 	float l = dot(c, vec3(0.299, 0.587, 0.114));
 	c = max(mix(vec3(l), c, saturation), vec3(0.0));
 	c *= mix(ao_low, 1.0, smoothstep(0.0, 0.55, height_share));

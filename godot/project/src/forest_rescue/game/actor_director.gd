@@ -132,6 +132,7 @@ func on_stage_changed() -> void:
 	mechanisms.clear()
 	exit_paths.clear()
 	walk_plans.clear()
+	handoffs.clear()
 	for id in exiting:
 		arrival_until.erase(id)
 	exiting.clear()
@@ -505,8 +506,7 @@ func predict(action: String, fields: Dictionary) -> void:
 			if not (squad.get("move") is Dictionary) and not target.is_empty() and squad_member_count() > 0:
 				var path := predicted_path(node, target)
 				if path.size() >= 2:
-					# Only a new ordinary walk uses the server's mounted travel capability.
-					# Escort and plate timings, like already issued moves, remain independent.
+					# Predict each leg only at its own advertised speed.
 					var speed := preview_pace(action, squad, walk_speed_mps)
 					predicted.move = {"path": path, "targetId": target, "departAt": now_ms(), "predicted": true, "speed": speed}
 					# The points already lie on the drawn trail: no visual_path() remap (≈ 0.1 ms per metre
@@ -553,14 +553,19 @@ func settle_prediction(ok: bool) -> void:
 		var squad: Dictionary = game.client.squad()
 		var move: Variant = squad.get("move")
 		if move is Dictionary:
-			var pred_d := predicted_distance(predicted.move, now_ms())
+			var now := now_ms()
+			var pred_d := minf(float(predicted.route.total), predicted_distance(predicted.move, now))
 			var key := "%s|%s|%s" % [str(move.get("departAt", 0)), str(move.get("arriveAt", 0)), str(move.get("targetId", ""))]
 			var route := route_for(key, move.get("path", []))
-			var server_d := PathMotion.travelled(move, route, now_ms())
+			var server_d := PathMotion.travelled(move, route, now)
 			if action == "move" and float(route.total) > 0.1 and move.get("arriveAt") != null and float(move.get("speed", 0.0)) <= 4.2:
 				walk_speed_mps = clampf(float(route.total) / maxf(0.1, (float(move.arriveAt) - float(move.departAt)) / 1000.0), 0.6, 4.2)
-			if pred_d > server_d:
-				handoffs["%s|%s" % [str(move.get("departAt", 0)), str(move.get("targetId", ""))]] = {"lead": minf(pred_d - server_d, 4.0), "at": Time.get_ticks_msec()}
+			var speed := PathMotion.speed(move, route)
+			if pred_d > server_d and speed > 0.0 and move.get("targetId") == predicted.move.get("targetId"):
+				# The same extra time moves horse and squad along their own schedules.
+				# A fixed four-metre clamp lost most of the preview at mounted speed.
+				var lead_ms := (pred_d - server_d) * 1000.0 / speed
+				handoffs[leg_id(move)] = {"lead_ms":lead_ms, "start":now, "span":maxf(HANDOFF_MS, lead_ms * 3.0)}
 	if not ok:
 		if action == "engage_guardian":
 			engage_pending_for = ""
@@ -581,7 +586,7 @@ func settle_prediction(ok: bool) -> void:
 		engage_pending_for = "" if not ok else engage_pending_for
 	predicted = {}
 	for key in handoffs.keys():
-		if Time.get_ticks_msec() - int(handoffs[key].at) > HANDOFF_MS * 2.0:
+		if now_ms() >= float(handoffs[key].start) + float(handoffs[key].span):
 			handoffs.erase(key)
 
 ## The drawn trail (world trail_path) from the squad's node to the target as server-style points.
@@ -607,6 +612,8 @@ func predicted_path(from_node: String, target: String) -> Array:
 const PREDICT_RAMP_S := 0.4
 
 static func preview_pace(action: String, squad: Dictionary, last_walk: float) -> float:
+	if action == "escort_start" and squad.has("escortSpeed"):
+		return clampf(float(squad.escortSpeed), 0.6, 5.6)
 	if action == "move" and squad.has("travelSpeed"):
 		return clampf(float(squad.travelSpeed), 0.6, 14.7)
 	return clampf(last_walk, 0.6, 4.2)
@@ -681,17 +688,24 @@ static func target_kind(target_id: String) -> String:
 		return target_id.get_slice(":", 1)
 	return ""
 
+# Horse and squad have different arrival times on a shared leg. Keep one
+# starting formation so sampling the horse cannot reset the soldiers' poses.
+static func leg_id(move: Dictionary) -> String:
+	return "%s|%s" % [str(move.get("departAt", 0)), str(move.get("targetId", ""))]
+
+func displayed_distance(move: Dictionary, route: Dictionary, now: float) -> float:
+	var handoff: Dictionary = handoffs.get(leg_id(move), {})
+	if not handoff.is_empty():
+		# smoothstep's peak slope is 1.5. A span >= 3 * lead guarantees
+		# continuous forward motion at >= half speed until the clocks agree.
+		var fade := 1.0 - smoothstep(0.0, float(handoff.span), now - float(handoff.start))
+		now += float(handoff.lead_ms) * fade
+	return PathMotion.travelled(move, route, now)
+
 func move_sample(move: Dictionary, now: float, back := 0.0, stand_off := -1.0, who := "squad") -> Dictionary:
 	var key := "%s|%s|%s" % [str(move.get("departAt", 0)), str(move.get("arriveAt", 0)), str(move.get("targetId", ""))]
 	var route := route_for(key, move.get("path", []))
-	var distance := PathMotion.travelled(move, route, now)
-	# 1024: the optimistic walk started before the server answered; the authoritative walk takes over
-	# without stepping back — the lead the prediction had fades over HANDOFF_MS (a slightly slower pace).
-	var handoff_key := "%s|%s" % [str(move.get("departAt", 0)), str(move.get("targetId", ""))]
-	if handoffs.has(handoff_key):
-		var handoff: Dictionary = handoffs[handoff_key]
-		var fade := 1.0 - smoothstep(0.0, HANDOFF_MS, float(Time.get_ticks_msec() - int(handoff.at)))
-		distance = minf(float(route.total), distance + float(handoff.lead) * fade)
+	var distance := displayed_distance(move, route, now)
 	# Presentation: the squad stops short of a cage / guardian / device / boss spot (the server
 	# node is the spot itself); the ribbon and arrival timing are unchanged.
 	if stand_off < 0.0:
@@ -742,12 +756,8 @@ var walk_from: Dictionary = {}
 func move_progress(move: Dictionary, now: float) -> Dictionary:
 	var key := "%s|%s|%s" % [str(move.get("departAt", 0)), str(move.get("arriveAt", 0)), str(move.get("targetId", ""))]
 	var route := route_for(key, move.get("path", []))
-	var distance := PathMotion.travelled(move, route, now)
-	var handoff_key := "%s|%s" % [str(move.get("departAt", 0)), str(move.get("targetId", ""))]
-	if handoffs.has(handoff_key):
-		var handoff: Dictionary = handoffs[handoff_key]
-		var fade := 1.0 - smoothstep(0.0, HANDOFF_MS, float(Time.get_ticks_msec() - int(handoff.at)))
-		distance = minf(float(route.total), distance + float(handoff.lead) * fade)
+	key = leg_id(move)
+	var distance := displayed_distance(move, route, now)
 	var arrived := now >= float(move.get("arriveAt", 0)) or distance >= float(route.total) - 0.001
 	if String(walk_from.get("key", "")) != key:
 		# First sight of this move: the walkers start from where they stand — the spots the optimistic
@@ -971,7 +981,7 @@ func update_horse(now: float, delta: float) -> void:
 		speed_now = float(walk.speed)
 		if moving:
 			yaw = float(walk.yaw)
-	elif predicted.get("action") == "move" and predicted.has("route") and predicted.has("move") \
+	elif predicted.get("action") in ["move", "escort_start"] and predicted.has("route") and predicted.has("move") \
 			and float(predicted.move.speed) > 5.5 and horse.get("joined", false) and horse.has("travelLeadMs") \
 			and Time.get_ticks_msec() - int(predicted.at) < PREDICT_TTL_MS:
 		var preview_speed := mare_pace(float(predicted.route.total), float(predicted.move.speed), float(horse.travelLeadMs))

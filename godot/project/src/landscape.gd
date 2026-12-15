@@ -74,6 +74,7 @@ var fight_positions := {}
 var fight_cores := {}
 var announced_fights := {}
 signal fight_started(army_id: String, position: Vector3)
+signal settlement_progress(percent: int)
 const Formations = preload("res://src/formations.gd")
 # [forest_rescue_v1 hook] versioned world layer flag; OFF = legacy forest (rollback).
 const ForestFlags = preload("res://src/forest_rescue/world/forest_flags.gd")
@@ -238,7 +239,20 @@ var work_sites := {}
 # kingdom settlement, whose plot table is the V6 one (see v6_plot_spots).
 var v6_spots := {}
 
-func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_view: Dictionary) -> void:
+## Godot 4.6.3 Forward Mobile can deadlock on a cold shader cache (godot#125817).
+## Queue shader variants before loading meshes can occupy the same pool with
+## pipeline jobs. Reuse the real materials' shaders, including the street mask.
+static func prepare_city_shaders() -> void:
+	if not mobile_renderer():
+		return
+	for shader: Shader in [TownGround.SHADER, River.RiverWater.SHADER, BIOME_SHADER,
+			SCENERY_SHADER, MEADOW_SHADER, OwnerTrees.SHADER, OwnerTrees.CARD_SHADER, WATER_SHADER]:
+		shader.get_rid()
+
+static func mobile_renderer() -> bool:
+	return DisplayServer.get_name() != "headless" and RenderingServer.get_current_rendering_method() == "mobile"
+
+func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_view: Dictionary, latest_state := Callable()) -> void:
 	data = game_data
 	map_name = scene_name
 	if scene_name == "city":
@@ -321,6 +335,7 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 		terrain_slice = await setup_slice(terrain_slice)
 	if is_city:
 		River.carve_ground(self)  # build 1035: the baked ground tiles follow the wide river
+		settlement_progress.emit(60)
 	add_child(buildings)
 	add_child(actors)
 	add_child(creatures)
@@ -374,7 +389,11 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 		resource_layer = saved_view.get("resources", true)
 		detail_layer = saved_view.get("details", true)
 	if is_city:
-		await present_city(state, true)
+		# A restore can finish while the ground and river load. Lay out the
+		# latest city once, without first building a full demo settlement.
+		settlement_progress.emit(66)
+		await present_city(latest_state.call() if latest_state.is_valid() else state, true)
+		settlement_progress.emit(84)
 	else:
 		present(state)
 	update_camera(0, true)
@@ -1092,8 +1111,9 @@ func batch_mesh(parent: Node3D, mesh: Mesh, offset: Transform3D, cells: Dictiona
 	var low_by_cell := PackedVector3Array()
 	var high_by_cell := PackedVector3Array()
 	var mesh_bounds := mesh.get_aabb()
-	if layer.has("close_mesh"):
-		mesh_bounds = mesh_bounds.merge(layer.close_mesh.get_aabb())
+	if layer.has("tree_meshes"):
+		for lod: Mesh in layer.tree_meshes:
+			mesh_bounds = mesh_bounds.merge(lod.get_aabb())
 	var silhouette: bool = layer.get("silhouette", false)
 	var casts_shadow: bool = layer.is_empty() or not (layer.far or layer.detail or layer.resource)
 	for placements: Array in cells.values():
@@ -1350,12 +1370,27 @@ var background_gate := Callable()
 
 static var launch_slice_start := 0
 
+## A high-priority marker behind the pipelines queued by the previous frame.
+## Let those jobs start before a mesh load takes the renderer's shader lock.
+## Poll across frames, never block the renderer to wait for a worker.
+static func _pipeline_marker() -> void:
+	pass
+
+static func finish_launch_batch() -> void:
+	var task := WorkerThreadPool.add_task(_pipeline_marker, true, "Settlement shader queue")
+	var loop := Engine.get_main_loop() as SceneTree
+	while not WorkerThreadPool.is_task_completed(task):
+		await loop.process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+
 func yield_frame() -> void:
 	# One frame; in a background build, also waits while the player interacts.
 	# Under the launch screen a frame is yielded only once a large slice is used up.
 	if launching and launch_slices and Time.get_ticks_usec() - launch_slice_start < LAUNCH_SLICE_USEC:
 		return
 	await get_tree().process_frame
+	if launching and mobile_renderer():
+		await finish_launch_batch()
 	launch_slice_start = Time.get_ticks_usec()
 	while background_gate.is_valid() and not background_gate.call():
 		await get_tree().process_frame
@@ -1383,7 +1418,7 @@ func build_world_scenery() -> void:
 			slice_started = await setup_slice(slice_started)
 		if BeastGlades.world_covers(item, data.environmentModels.get(item.id, {}), MarchLanes.world_table()):
 			continue  # [beasts-visible-1035 hook] open ground round a world creature's site (the shared table's glades)
-		if owner_on and OwnerTrees.WORLD_TREES.has(item.id):
+		if owner_on and (OwnerTrees.WORLD_TREES.has(item.id) or data.environmentModels[item.id].tree):
 			owner_trees.append(item)
 			continue
 		if not batches.has(item.id):
@@ -1442,6 +1477,7 @@ func update_visible_batches() -> void:
 	# Full-detail city trees around the camera focus: 27 m up to zoom 47 on the phone; a PC draws
 	# them further out and at higher zooms (PcGraphics.detail_reach).
 	var reach := PcGraphics.detail_reach
+	var world_tree_lod := OwnerTrees.world_lod(camera_zoom, reach)
 	var city_near_squared := pow(27.0 * reach, 2.0) if camera_zoom <= 47.0 * (1.0 + (reach - 1.0) * 0.6) else 0.0
 	var city_mid_radius := clampf(camera_zoom * 0.52, 31.0, 46.0) * reach
 	var city_mid_squared := city_mid_radius * city_mid_radius
@@ -1470,10 +1506,9 @@ func update_visible_batches() -> void:
 			if near_zoom and layer.far and not town and not layer.tree:
 				node.hide()
 				continue
-		if layer.has("close_mesh"):
-			# Same cells, instance buffers and draw count. The zoomed-in world
-			# shows few enough trees for the next denser crown mesh.
-			var wanted_mesh: Mesh = layer.close_mesh if camera_zoom < 39.0 * reach else layer.wide_mesh
+		if layer.has("tree_meshes"):
+			# Reuse the visible instance buffer and draw count at all four LODs.
+			var wanted_mesh: Mesh = layer.tree_meshes[world_tree_lod]
 			if node.multimesh.mesh != wanted_mesh:
 				node.multimesh.mesh = wanted_mesh
 		var mask := PackedByteArray()
@@ -1713,8 +1748,9 @@ func present(state: Dictionary) -> void:
 	for site in data.sites:
 		if not occupied.has(site.slot):
 			empty_plots.append({"position":point(site)+Vector3(0,2,0), "kind":"world-plot", "item":site})
-	var frame := combat_view.frame(state, float(state.serverTime), map_name)
-	present_armies(frame.state, frame.time)
+	# Main draws armies once per frame after FieldMarch has applied the live
+	# clock. Drawing again here on the delayed combat clock rewinds field units
+	# for one frame on every world snapshot and bypasses the gate fade.
 
 # Every point a city creature stands on or patrols to: the wall stays inside them.
 # Defeated creatures keep their place, so the wall does not jump after a hunt.
@@ -1906,6 +1942,7 @@ func present_city(state: Dictionary, staged := false) -> void:
 	works2.observe_city(city, plot_positions)
 	work_sites = plot_positions
 	if staged:
+		settlement_progress.emit(73)
 		await yield_frame()
 	# The yards and streets follow the plan and the ground under them (the pads: an upgrade or a new
 	# construction site can level it anew without a new plan).
@@ -1925,6 +1962,7 @@ func present_city(state: Dictionary, staged := false) -> void:
 		geometries["vegetation_signature"] = vegetation_key
 		geometries["ground_signature"] = ground_key
 		if staged:
+			settlement_progress.emit(78)
 			await yield_frame()
 			await build_forest(city, exclusions, rebuild_ground, true)
 		elif Engine.get_meta("drenovar_pc", false) and forest_world != null and is_instance_valid(trees.get("node")):
@@ -2370,6 +2408,8 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 					heading = arrive + diff * smoothstep(0.15, 0.85, phase / 4000.0)
 		if map_name == "city" and encounter.status == "alive" and not battles.has(id) and not approaches.has(id) and not corpse:  # [field-march-1035 hook] round 5: a new lair walked to, field armies kept off
 			var held: Array = FieldBeasts.place(self, encounter, p, heading, moving, server_ms); p = held[0]; heading = held[1]; moving = held[2]
+		if map_name == "city" and species == "tenerys" and int(encounter.level) == 2:
+			p = tenerys_outside(p, creature_body(encounter).x)
 		p = ground_point(p)
 		creature_markers.append({"position":p + Vector3.UP * 2.5, "id":id, "kind":"encounter", "item":encounter})
 		# Drawn while its body is inside the camera frustum and nearer than the end
@@ -2656,7 +2696,9 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				var body := creature_body(encounter)
 				if actor.get_meta("shore_body", 0.0) != body.x:
 					actor.set_meta("shore_body", body.x)
-				actor.position = shore_pose(actor.position, body.x)
+				if int(encounter.level) == 2:
+					actor.set_meta("wall_guard", true)
+				actor.position = tenerys_pose(actor, actor.position)
 			if trail_on:
 				var back := Vector3(sin(yaw), 0, cos(yaw)) * trail_from.x + Vector3(-cos(yaw), 0, sin(yaw)) * trail_from.y
 				back = battle_bank(anchor, anchor + back, 4.4) - anchor
@@ -3120,7 +3162,7 @@ func strike_point(actor: Node3D, species: String, clip: String, special: bool, p
 	var offset_at_hit := Vector3(sin(heading), 0.0, cos(heading)) * moved.x + Vector3(-cos(heading), 0.0, sin(heading)) * moved.y
 	var base := ground_point(battle_bank(p, p + offset_at_hit, 4.4))
 	if actor.has_meta("shore_body"):
-		base = shore_pose(base, actor.get_meta("shore_body"))
+		base = tenerys_pose(actor, base)
 	return base + Basis(Vector3.UP, heading + CREATURE_YAW) * (offset * actor.scale.x)
 
 ## Round 2: where a creature's body is now (the mean of its skeleton's bones, on the ground): a fallen creature's
@@ -5044,6 +5086,18 @@ static func ellipse_normal(a: float, b: float, q: Vector2) -> Vector2:
 ## other river. Use the full turning radius: the centre of a resting wolf
 ## must not slide sideways when its nose and tail exchange places.
 var shore_edges := {}
+
+func tenerys_outside(p: Vector3, radius: float) -> Vector3:
+	var spot := walls.outside_body(Vector2(p.x, p.z), radius + 4.0)
+	if spot.x != p.x or spot.y != p.z:
+		var lift := p.y - ground_point(p).y
+		p = ground_point(Vector3(spot.x, 0.0, spot.y)) + Vector3.UP * lift
+	return p
+
+func tenerys_pose(actor: Node3D, p: Vector3) -> Vector3:
+	var radius := float(actor.get_meta("shore_body"))
+	p = shore_pose(p, radius)
+	return tenerys_outside(p, radius) if actor.has_meta("wall_guard") else p
 
 func shore_pose(p: Vector3, radius: float) -> Vector3:
 	if River.RiverShape.distance(p.x, p.z) > 18.0:

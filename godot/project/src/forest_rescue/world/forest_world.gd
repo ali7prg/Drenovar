@@ -783,11 +783,7 @@ func _mesh_for(asset: Dictionary, key: String, kind: int, variant: int, variant_
 ## unshaded painted light, fog receiver, whole-tree occluder fade, fixed-camera impostors) on the Tripo
 ## atlas, no wind. Per species: painted_light_mix (the Tripo atlas carries little light of its own, so
 ## more of the crown light shapes the volume), a lifted floor of the soft height occlusion, colour.
-const OWNER_LOOK := {
-	"owner_evergreen": {"painted_light_mix": 0.68, "height_ao": 0.4, "albedo_sat": 0.95, "albedo_gain": 0.9, "hue_shift": 0.0},
-	"owner_oak": {"painted_light_mix": 0.66, "height_ao": 0.36, "albedo_sat": 0.8, "albedo_gain": 0.8, "hue_shift": 7.0},
-	"owner_leafy": {"painted_light_mix": 0.66, "height_ao": 0.36, "albedo_sat": 0.78, "albedo_gain": 0.8, "hue_shift": 8.0},
-}
+const OWNER_LOOK := OwnerTrees.OWNER_LOOK
 static var _owner_materials: Dictionary = {}
 
 

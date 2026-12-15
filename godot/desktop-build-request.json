@@ -1,8 +1,8 @@
 {
   "revision": "1",
-  "candidate": 13,
+  "candidate": 14,
   "publish": false,
   "platforms": ["windows"],
-  "note": "Private Windows 1036 PC1 RC13. Paired with SideStore 1036.8. Check the new surface textures, field controls and forest interactions.",
+  "note": "Private Windows 1036 PC1 RC14. Paired with SideStore 1036.9. Check troop movement, the mounted return, tree detail and the settlement wall.",
   "qa": "qa/acceptance-1036/windows.py"
 }

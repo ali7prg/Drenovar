@@ -32,7 +32,7 @@ func test() -> void:
 	change_scene_to_file("res://main.tscn")
 	var game = await loaded(0)
 	if game == null: return
-	verify(Profile.legacy and game.api.requests_total == 0, "initial live profile")
+	verify(not Profile.legacy and game.api.requests_total == 0, "initial live profile is 1036")
 	var before := Time.get_ticks_usec()
 	game.note_game_response("", before, true, 304, HTTPRequest.RESULT_SUCCESS)
 	game.note_game_response("", before - 1, false, 0, HTTPRequest.RESULT_TIMEOUT)
@@ -49,16 +49,16 @@ func test() -> void:
 	var headers := PackedStringArray(["X-Drenovar-Required-Map-Build: 1036"])
 	verify(not game.follow_server_map("native/game/state", 426, headers, {"code":"CLIENT_UPDATE_REQUIRED"}), "economy error ignored")
 	verify(not game.follow_server_map("auth/info", 200, headers, {"api_version":5}), "wrong API ignored")
-	verify(game.follow_server_map("native/game/state", 426, PackedStringArray(), {"code":"CLIENT_UPDATE_REQUIRED", "required_map_build":"1036"}), "recognized map response")
-	game = await loaded(previous)
-	if game == null: return
-	verify(not Profile.legacy and game.api.requests_total == 0, "1036 restart without account requests")
 	verify(not game.follow_server_map("auth/info", 200, headers, {"api_version":6}), "current map does not loop")
-	previous = game.get_instance_id()
 	verify(game.follow_server_map("auth/info", 200, PackedStringArray(), {"api_version":6}), "legacy discovery")
 	game = await loaded(previous)
 	if game == null: return
 	verify(Profile.legacy and game.api.requests_total == 0, "legacy recovery")
+	previous = game.get_instance_id()
+	verify(game.follow_server_map("native/game/state", 426, PackedStringArray(), {"code":"CLIENT_UPDATE_REQUIRED", "required_map_build":"1036"}), "recognized map response")
+	game = await loaded(previous)
+	if game == null: return
+	verify(not Profile.legacy and game.api.requests_total == 0, "1036 restart without account requests")
 	print("RELEASE_TRAFFIC checks=%d failures=%d" % [checks, failures.size()])
 	game.queue_free()
 	for i in 35:

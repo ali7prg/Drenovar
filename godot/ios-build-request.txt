@@ -1,2 +1,2 @@
-1036.8 (0.6.0) · Private SideStore draft from the same revision as Windows PC1 RC13.
-Requested by the owner. Keep com.drenovar.game.v6test.rc1036 for updates.
+1036.9 (0.6.0) · Private SideStore update for the 1036.8 settlement loading stall.
+Keep com.drenovar.game.v6test.rc1036 and retain the existing profiles.

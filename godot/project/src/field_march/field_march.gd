@@ -112,6 +112,8 @@ var slots_state: Dictionary = {}
 var homeward := {}
 ## The clock the field rows were put on this frame (their times are shifted to compare with it).
 var shown_ms := 0.0
+var live_ms := -INF
+var live_ticks := -1
 var slots_next := 0
 ## QA: what the player saw and did.
 ## Round 5 (R5.1): reach maps by key, the one being built, the keys asked for and who waits for them.
@@ -195,6 +197,7 @@ func _bind_stage() -> void:
 		ground.hide()
 		ground.queue_free()
 	stage = ui.stage
+	live_ticks = -1
 	solids = FieldSolids.new()
 	solids_busy = false
 	FieldBlock.solids = null
@@ -351,7 +354,12 @@ func adjust_frame(frame: Dictionary) -> void:
 	if not on:
 		return
 	_bind_stage()
-	var live: float = ui.server_time()
+	# Do not rewind the formation if a very late poll resets the clock offset.
+	# Keep walking while amortising the correction against monotonic elapsed time.
+	var ticks := Time.get_ticks_msec()
+	live_ms = march_time(live_ms, ui.server_time(), ticks - live_ticks if live_ticks >= 0 else -1)
+	live_ticks = ticks
+	var live := live_ms
 	var lag := live - float(frame.time)
 	shown_ms = float(frame.time)
 	var list: Array = _armies(frame.state)
@@ -385,6 +393,12 @@ func adjust_frame(frame: Dictionary) -> void:
 	for id: String in homeward.keys():
 		if not kept.has(id):
 			homeward.erase(id)
+
+
+static func march_time(previous: float, sample: float, elapsed: int) -> float:
+	if elapsed < 0 or sample > previous + elapsed + 2500.0:
+		return sample
+	return clampf(sample, previous + elapsed * 0.9, previous + elapsed * 1.1)
 
 
 ## A march home that ends just inside the wall (the trimmed route): the way on into the town for the column's

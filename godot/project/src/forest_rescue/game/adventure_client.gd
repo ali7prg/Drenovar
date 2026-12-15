@@ -48,7 +48,7 @@ var supported := true
 var received_ticks := 0
 var received_server_ms := 0.0
 var clock_ms := 0.0
-var clock_ticks := 0
+var clock_ticks := -1
 var seen: Dictionary = {}
 var seen_queue: Array[String] = []
 var primed := false
@@ -78,6 +78,8 @@ func ingest(state: Dictionary) -> void:
 		known = false
 		supported = true
 		adv = {}
+	if previous.is_empty():
+		clock_ticks = -1
 	received_ticks = Time.get_ticks_msec()
 	received_server_ms = float(adv.get("serverTime", state.get("serverTime", 0)))
 	# Lazily settled server events (arrivals, fog reveals, escort home) come through
@@ -122,13 +124,15 @@ var manual_clock_ms := -1.0
 func server_now() -> float:
 	if manual_clock_ms >= 0.0:
 		return manual_clock_ms
-	var target := received_server_ms + float(Time.get_ticks_msec() - received_ticks)
 	var ticks := Time.get_ticks_msec()
-	if clock_ticks == 0 or absf(target - clock_ms) > 1500.0:
+	var target := received_server_ms + float(ticks - received_ticks)
+	var elapsed := float(ticks - clock_ticks)
+	# A delayed poll or multiple samples in one frame must not rewind a walk.
+	# Slew as a fraction of elapsed time, independent of actor count and FPS.
+	if clock_ticks < 0 or target > clock_ms + elapsed + 1500.0:
 		clock_ms = target
 	else:
-		var advanced := clock_ms + float(ticks - clock_ticks)
-		clock_ms = maxf(clock_ms, advanced + (target - advanced) * 0.2)
+		clock_ms = clampf(target, clock_ms + 0.90 * elapsed, clock_ms + 1.10 * elapsed)
 	clock_ticks = ticks
 	return clock_ms
 
@@ -214,6 +218,7 @@ func has_pending_retry() -> bool:
 ## Replace the dictionary to invalidate only that coroutine, not the next player's order.
 func reset_profile() -> void:
 	profile_serial += 1
+	clock_ticks = -1
 	pending = {}
 	in_flight = false
 	adv = {}

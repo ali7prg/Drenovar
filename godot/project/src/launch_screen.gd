@@ -125,6 +125,9 @@ func show_step(value: String, amount: int) -> void:
 	status.text = value
 	progress.value = amount
 
+func settlement_step(amount: int) -> void:
+	show_step(Lang.t("Готовим поселение…"), amount)
+
 func finish() -> void:
 	show_step(Lang.t("Поселение готово"), 100)
 	if DisplayServer.get_name() == "headless":

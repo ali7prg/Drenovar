@@ -42,10 +42,10 @@ func run() -> void:
 		failures.append("mobile export must have profiles without desktop controls")
 	if str(ProjectSettings.get_setting("application/config/build_number")) != "1036":
 		failures.append("wrong desktop build")
-	if mobile_accounts and game.display_build() != "1036.8":
+	if mobile_accounts and game.display_build() != "1036.9":
 		failures.append("wrong iPhone package revision")
-	if not profile.legacy:
-		failures.append("fresh production install must start with the compatible terrain")
+	if profile.legacy:
+		failures.append("production must start directly on map 1036")
 	if accounts != null:
 		# Native account builds: a fresh install plays the intro first (its loading, then the story) with
 		# «Skip intro» and «Played before? Sign in»; the save window follows it. No device key exists and
@@ -115,6 +115,22 @@ func run() -> void:
 	await game.show_scene("world")
 	if not game.stage.has_node("WorldEdgeClouds"): failures.append("world edge not instantiated")
 	if game.map_name != "world" or not is_instance_valid(game.stage.combat_view): failures.append("world combat presentation missing")
+	var species := {}
+	for batch in game.stage.render_batches:
+		var layer: Dictionary = batch.layer
+		if not layer.get("tree", false) or layer.get("town", false):
+			continue
+		if not layer.has("owner_tree"):
+			failures.append("legacy world tree")
+			continue
+		if not layer.get("far", false):
+			var kind := int(layer.owner_tree)
+			species[kind] = true
+			var trees = game.stage.OwnerTrees
+			if layer.get("tree_meshes", []) != trees.lods(kind) or batch.node.material_override != trees.lit_material(kind):
+				failures.append("mismatched tree mesh or palette")
+	if species.size() != 3:
+		failures.append("expected all three settlement tree species on world map")
 	await game.show_scene("city")
 	# Build 1022: five-unit roster (ENG-01, 02, 03, 04, 06) x preview+field, plus the siege ram field model.
 	if models != 11 or architecture != 162: failures.append("model coverage changed")

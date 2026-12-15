@@ -7,6 +7,8 @@ const REPORT_ROW := "res://src/report_row.gd"
 var v6_panels = V6Panels.new(self)
 
 const Landscape = preload("res://src/landscape.gd")
+const OwnerTrees = preload("res://src/trees/owner_trees.gd")  # build 1035: forest-yard rule (clearings)
+const FieldMarch = preload("res://src/field_march/field_march.gd")  # [field-march-1035 hook] an army to any open spot
 const Minimap = preload("res://src/minimap.gd")
 const LaunchScreen = preload("res://src/launch_screen.gd")
 const TouchScroll = preload("res://src/touch_scroll.gd")
@@ -73,6 +75,7 @@ var state: Dictionary
 var stage: Landscape
 var scene_cache: Dictionary = {}
 var retired_nodes: Array[Node] = []
+var retiring_forest: Array[Landscape] = []
 var saved_views: Dictionary = {}
 var scene_loading := false
 var scene_switch_msec := 0
@@ -87,6 +90,7 @@ signal prewarm_finished
 var map_name := "city"
 var hud := CanvasLayer.new()
 var resource_buttons: Dictionary = {}
+var resource_band: Control
 var resource_amounts: Dictionary = {}
 var resource_icons: Dictionary = {}
 var nav_buttons: Dictionary = {}
@@ -136,6 +140,7 @@ var modal_flourishes: Array = []
 var modal_titles: VBoxContainer
 var modal_header_balance: Control
 var modal_layout := "center"
+var account_keyboard_height := 0.0
 # Share of the screen width the hero column of a full-screen window takes (the recruitment
 # window sets a wider one for its rail and 3D stage; reset on every open).
 var modal_hero_share := 0.4
@@ -164,6 +169,37 @@ var city_backdrop: CityBackdrop
 var minimap: Minimap
 var environment_atlas: Texture2D
 var endpoint := LIVE_SERVER
+const MapProfile = preload("res://src/map_profile.gd")
+# The live realm predates the river cutover. The upgraded Worker advertises
+# the required map on discovery or rejects a legacy request before D1.
+static var live_map_build := "1035"
+var changing_map := false
+
+func choose_map() -> void:
+	var requested := live_map_build if endpoint == LIVE_SERVER else "1036"
+	if endpoint.begins_with("http://127.0.0.1:") and ("--qa-map-1035" in OS.get_cmdline_user_args() or OLD_SERVER.begins_with("http://127.0.0.1:")):
+		requested = "1035"
+	MapProfile.configure(requested)
+
+func follow_server_map(path: String, status: int, headers: PackedStringArray, body: Variant) -> bool:
+	if endpoint != LIVE_SERVER or changing_map:
+		return changing_map
+	var required := ""
+	if status == 426 and body is Dictionary and body.get("code") == "CLIENT_UPDATE_REQUIRED":
+		required = str(body.get("required_map_build", ""))
+	elif status == 200 and path in ["auth/info", "v6/version"] and body is Dictionary and body.get("api_version") == 6:
+		required = header_value(headers, "x-drenovar-required-map-build")
+		if required.is_empty():
+			required = "1035"
+	if required not in ["1035", "1036"] or required == live_map_build:
+		return false
+	# Never change terrain under live render workers or replay a command
+	# across a map switch. A new scene will restore the same device key.
+	live_map_build = required
+	changing_map = true
+	reload_for_language.call_deferred()
+	return true
+
 var loopback := false
 # QA only: key of a closed staging server, read from a file named on the command line
 # (--staging-key-file=). A shipped app has no command line, so it never sends one.
@@ -224,6 +260,7 @@ var modal_generation := 0
 var action_list_key := ""
 var next_training_update := 0.0
 var followed_army := ""
+var field_march: Node  # [field-march-1035 hook] src/field_march/field_march.gd
 var next_minimap_draw := 0
 var forest_game: Node # FOREST_RESCUE hook (null until the server offers the adventure)
 ## Story chapters for Town Hall I–V: quest flag, journal, the intro and the chapter II talk (build 1025).
@@ -231,7 +268,7 @@ var story_flow: Node = preload("res://src/story/story_flow.gd").new()
 ## PC (1034): minimise and exit in the top right corner (src/pc/window_controls.gd).
 const WindowControls = preload("res://src/pc/window_controls.gd")
 var window_controls: Node
-# PC builds (1033): the accounts of this computer (src/pc/account_flow.gd); null on the phone and offline QA.
+# Shared native profiles. Offline QA and legacy clients keep their own entry points.
 var account_flow: Node = null
 # A window that must be answered (the account choice): Esc and the close button do not dismiss it.
 var modal_required := false
@@ -289,6 +326,7 @@ var link_hint_since := 0
 # suspended in the background move it on by their excess, so neither counts as time without
 # a connection; only real request failures and real silence do.
 var last_ok_msec := 0
+var last_game_response_usec := -1
 const LINK_FRAME_CAP_MS := 250
 var link_frame_msec := 0
 var paused_at_msec := -1
@@ -384,8 +422,11 @@ func _ready() -> void:
 			diagnostics.path = arg.trim_prefix("--diagnostics=")
 	if hosted_override:
 		loopback = false
-	# PC builds (1033): the first launch, the guest, the sign-in methods and the saved profiles.
-	if pc_profile != null and not loopback and not smoke:
+	choose_map()
+	# Account selection is independent of desktop controls, video settings and window sizing.
+	var mobile_accounts := OS.has_feature("ios") or OS.has_feature("mobile_accounts") or (
+		OS.has_feature("editor") and OS.get_environment("DRENOVAR_MOBILE_ACCOUNTS") == "1")
+	if (pc_profile != null or mobile_accounts) and not loopback and not smoke:
 		account_flow = AccountFlow.new(self)
 		add_child(account_flow)
 	diagnostics.start(str(ProjectSettings.get_setting("application/config/version")), Time.get_unix_time_from_system())
@@ -423,8 +464,8 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(refresh_safe_area)
 	# FOREST_RESCUE hook: adventure overlay, actors, intro and network client. 1022: lazy, see
 	# maybe_start_forest_game() (QA/capture tools may ask for the eager 1021+forest order).
-	if ForestFlags.eager():
-		await ensure_forest_game()
+	if ForestFlags.eager() and await ensure_forest_game() == null:
+		return
 	if loopback:
 		await sync_account(true)
 	else:
@@ -434,7 +475,7 @@ func _ready() -> void:
 			session = account_flow.vault.active()
 		else:
 			session = SessionStore.read_session()
-		resume_pending_main_login()
+			resume_pending_main_login()
 		if not session.is_empty() and not SessionStore.is_device(session) and LIVE_SERVER != OLD_SERVER_URL and endpoint == LIVE_SERVER:
 			# A login of the old server: never sent to this one; offered for the transfer.
 			pending_old_session = session
@@ -560,6 +601,7 @@ func build_ui() -> void:
 	root.add_child(building_plates)
 	action_ring.clock = timer_now
 	root.add_child(action_ring)
+	field_march = FieldMarch.new(self); add_child(field_march); root.add_child(field_march.overlay)  # [field-march-1035 hook]
 	var outer := VBoxContainer.new()
 	hud_outer = outer
 	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -607,6 +649,7 @@ func build_ui() -> void:
 		window_controls = WindowControls.new(self)
 		root.add_child(window_controls)
 	# One soft oak ribbon behind the counters (the counters themselves stay plate-less).
+	resource_band = wallet
 	wallet.draw.connect(draw_wallet_band.bind(wallet))
 	wallet.sort_children.connect(wallet.queue_redraw)
 	var navigation := HBoxContainer.new()
@@ -1371,7 +1414,8 @@ func show_city_actions() -> void:
 		button(modal_body, Lang.t("Первые шаги"), show_starter_goals)
 	elif state.city.get("kingdom") is Dictionary and not state.city.kingdom.guide.get("skipped", false):
 		button(modal_body, Lang.t("Первые шаги"), show_city_guide)
-	button(modal_body, Lang.t("Расчистка рощ"), show_clearings)
+	if OwnerTrees.felling_open(state.city, data):  # [felling-1035 hook] no grove clearing from Town Hall III
+		button(modal_body, Lang.t("Расчистка рощ"), show_clearings)
 	button(modal_body, Lang.t("Гарнизон"), show_armies)
 
 func show_city_guide() -> void:
@@ -1396,7 +1440,7 @@ func show_city_guide() -> void:
 
 func show_application() -> void:
 	open_modal(Lang.t("Приложение DRENOVAR"))
-	row(modal_body, Lang.t("Версия %s · сборка %s · общий сервер") % [ProjectSettings.get_setting("application/config/version"), ProjectSettings.get_setting("application/config/build_number", "")])
+	row(modal_body, Lang.t("Версия %s · сборка %s · общий сервер") % [ProjectSettings.get_setting("application/config/version"), display_build()])
 	row(modal_body, Lang.t("Игровой прогресс сохраняется в серверном поселении аккаунта.") if not player_id.is_empty() else Lang.t("Войди в аккаунт, чтобы играть со своим поселением."))
 	button(modal_body, Lang.t("Аккаунт"), show_account)
 	button(modal_body, Lang.t("Проверка плавности"), show_performance)
@@ -2155,10 +2199,18 @@ func inspect_construction_order(order: Dictionary) -> void:
 	button(modal_body, Lang.t("К поселению"), show_city_actions)
 
 func show_clearings() -> void:
+	if not OwnerTrees.felling_open(state.city, data):  # [felling-1035 hook] no grove clearing from Town Hall III
+		return
 	open_modal(Lang.t("Расчистка рощ"), "right")
+	var pickable := {}  # build 1035: a grove the forest-yard rule left without trees reads as cleared (no area job)
+	for tree in stage.selectable_trees if is_instance_valid(stage) and stage.map_name == "city" else []:
+		pickable[tree.id] = true
 	for grove in data.clearings:
-		if grove.id in state.city.progress.get("cleared", []):
+		if grove.id in state.city.progress.get("cleared", []) or OwnerTrees.clearing_empty(grove, state.city, data, pickable):
 			row(modal_body, grove.name + Lang.t(" · расчищена"))
+			continue
+		if OwnerTrees.grove_by_hall(grove, state.city):  # [felling-1035 hook] cleared by the hall-III meadow band, not by work
+			row(modal_body, Lang.t(grove.name) + Lang.t(" · расчистится сама с ратуши III"))
 			continue
 		button(modal_body, Lang.t("%s · уровень %d") % [grove.name, int(grove.level)], func():
 			var x := float(grove.x)
@@ -2543,7 +2595,10 @@ func show_armies() -> void:
 			"outbound":
 				countdown(title + Lang.t(" · в пути"), army.arrivesAt)
 				button(modal_body, Lang.t("Ускорить марш"), show_march_speedups.bind(army))
-				if not army.has("worldKind"):
+				if army.get("field", false) or army.get("worldKind") == null:
+					button(modal_body, Lang.t("Отозвать отряд"), command.bind({"kind":"recall", "armyId":army.id}))
+			"stationed":
+				if army.get("field", false):
 					button(modal_body, Lang.t("Отозвать отряд"), command.bind({"kind":"recall", "armyId":army.id}))
 			"fighting":
 				countdown(title + Lang.t(" · бой"), army.battleEndsAt)
@@ -2665,6 +2720,11 @@ func show_scene(scene_name: String) -> void:
 		message.text = Lang.t("Открываем карту…") if scene_name == "world" else Lang.t("Открываем город…")
 		if single_scene:
 			release_inactive_scene()
+			# The lazy forest still owns asynchronous terrain and fog work.
+			# Keep the old scene alive, and keep the next one out of memory,
+			# until its pending setup no longer needs those nodes.
+			while is_instance_valid(stage) and stage.forest_attach_state == "attaching":
+				await get_tree().process_frame
 			free_current_scene()
 		await get_tree().process_frame
 		next = Landscape.new()
@@ -2808,6 +2868,10 @@ func focus_fight(army_id: String, position: Vector3) -> void:
 	# The world map's soldiers are half the city's size (build 1021): its fight is
 	# framed closer.
 	stage.zoom = minf(stage.zoom, 34.0 if map_name == "city" else 36.0)
+	if map_name == "world":  # [beasts-visible-1035 hook] round 11: the fight's picture keeps off the void past the map's edge
+		var framed: Dictionary = Landscape.WorldAim.framing(stage, position, stage.zoom)
+		stage.target += framed.offset
+		stage.zoom = framed.zoom
 
 func release_inactive_scene() -> void:
 	prewarm_paused_until = Time.get_ticks_msec() + 10 * 60 * 1000
@@ -2822,11 +2886,26 @@ func release_inactive_scene() -> void:
 		cached.set_active(false)
 		if get_viewport().size_changed.is_connected(cached.update_visible_batches):
 			get_viewport().size_changed.disconnect(cached.update_visible_batches)
-		# Free leaves before parents in small batches, avoiding a whole-scene teardown spike.
-		retired_nodes.append(cached)
-		retired_nodes.append_array(cached.find_children("*", "", true, false))
+		if cached.forest_attach_state == "attaching":
+			# A running forest build can still add children and resume after
+			# process_frame. Keep the whole subtree until it has finished.
+			retiring_forest.append(cached)
+		else:
+			queue_retired_scene(cached)
+
+func queue_retired_scene(cached: Landscape) -> void:
+	# Free leaves before parents in small batches, avoiding a whole-scene teardown spike.
+	retired_nodes.append(cached)
+	retired_nodes.append_array(cached.find_children("*", "", true, false))
 
 func drain_retired_scenes(urgent := false) -> void:
+	for i in range(retiring_forest.size() - 1, -1, -1):
+		var cached := retiring_forest[i]
+		if is_instance_valid(cached):
+			if cached.forest_attach_state == "attaching":
+				continue
+			queue_retired_scene(cached)
+		retiring_forest.remove_at(i)
 	var deadline := Time.get_ticks_usec() + 1000
 	var freed := 0
 	while not retired_nodes.is_empty() and (urgent or (freed < 48 and Time.get_ticks_usec() < deadline)):
@@ -2845,9 +2924,21 @@ func reload_for_language() -> void:
 	get_tree().reload_current_scene.call_deferred()
 
 func _exit_tree() -> void:
+	# _ready yields before build_ui parents these three nodes. A close
+	# on the first launch frame must release the still-detached helpers.
+	for helper in [hud, action_ring, story_flow]:
+		if is_instance_valid(helper) and helper.get_parent() == null:
+			helper.free()
 	# Window scripts still compiling on a worker thread (v6_panels.warm_views) finish first; then the
 	# windows let go of the panels object (a reference cycle that otherwise outlives the scene).
 	v6_panels.dispose()
+	UiKit.finish_preload()
+	UnitStage.finish_portraits()
+	# The panel warmer may still be waiting for worker textures during an early scene reload.
+	for path: String in pending_panel_textures:
+		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			ResourceLoader.load_threaded_get(path)
+	pending_panel_textures.clear()
 
 func _notification(what: int) -> void:
 	if combat_diagnostics != null:
@@ -3052,7 +3143,11 @@ func focus_own_city() -> void:
 			return
 
 func focus_army(army: Dictionary) -> void:
-	var scene_name := "world" if army.has("worldKind") else "city"
+	# Field orders have an explicit map and a nullable worldKind.
+	var world_order := army.get("worldKind") != null
+	if army.get("field", false):
+		world_order = army.get("map") == "world"
+	var scene_name := "world" if world_order else "city"
 	if scene_name == "world" and not world_map_open():
 		explain_world_lock()
 		return
@@ -3106,6 +3201,41 @@ func apply_safe_area() -> void:
 		if strip.has_method("layout"):
 			strip.layout()
 
+## The system keyboard covers the bottom letterbox bar before it reaches the game canvas.
+func account_keyboard_inset() -> float:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		return 0.0
+	var pixels := DisplayServer.virtual_keyboard_get_height()
+	if pixels <= 0:
+		return 0.0
+	var view := get_viewport().get_visible_rect().size
+	if view.x <= 0.0 or view.y <= 0.0:
+		return 0.0
+	var window := Vector2(DisplayServer.window_get_size())
+	var scale := minf(window.x / view.x, window.y / view.y)
+	if scale <= 0.0:
+		return 0.0
+	var bar := (window.y - view.y * scale) * 0.5
+	return ceilf(maxf(0.0, (pixels - bar) / scale))
+
+## AccountFlow adds a single input after open_modal. The keyboard can stay up across
+## forms even before the new field gains focus. Keep its action in view if both fit.
+func reveal_account_input() -> void:
+	if modal_layout != "account" or not modal.visible or account_keyboard_height <= 0.0:
+		return
+	var fields := modal_body.find_children("*", "LineEdit", false, false)
+	if fields.is_empty():
+		return
+	var field := fields[0] as LineEdit
+	var end_y := field.get_rect().end.y
+	var next := field.get_index() + 1
+	if next < modal_body.get_child_count():
+		var action := modal_body.get_child(next) as Control
+		if action != null and action.get_rect().end.y - field.position.y <= modal_scroll.size.y:
+			end_y = action.get_rect().end.y
+	# A single adjustment in body coordinates avoids adding two scroll deltas in one frame.
+	modal_scroll.scroll_vertical = clampi(ceili(end_y - modal_scroll.size.y), 0, floori(field.position.y))
+
 func place_modal(layout: String) -> void:
 	modal_layout = layout
 	var anchors := Rect2(0.5, 0.5, 0, 0)
@@ -3147,8 +3277,14 @@ func place_modal(layout: String) -> void:
 			# Confirmations and the pairing code (stage 4b): a small centred window.
 			offsets = Rect2(-300, -190, 600, 380)
 		"account":
-			# PC accounts (src/pc/account_flow.gd): the email, code and saved windows, everything in view.
-			offsets = Rect2(-360, -292, 720, 584)
+			account_keyboard_height = account_keyboard_inset()
+			var screen_h := get_viewport().get_visible_rect().size.y
+			var top := SafeArea.top(0.0)
+			var bottom := SafeArea.bottom(account_keyboard_height)
+			var height := clampf(screen_h - top - bottom, 1.0, 584.0)
+			offsets = Rect2(-360, (top - bottom - height) * 0.5, 720, height)
+			if account_keyboard_height > 0.0 and not get_tree().process_frame.is_connected(reveal_account_input):
+				get_tree().process_frame.connect(reveal_account_input, CONNECT_ONE_SHOT)
 		"strip":
 			# Construction strip (src/build_strip.gd): the whole screen, no panel; the blurred
 			# city (city_backdrop) is the window's background.
@@ -3252,6 +3388,9 @@ func arrange_modal() -> void:
 	var margins := {"margin_left": 8 if hero_on else side, "margin_right": side + (10 if hero_on else 0), "margin_top": 22 if crumb_on else 12, "margin_bottom": int(SafeArea.bottom(18)) if full else 20}
 	if strip:
 		margins = {"margin_left": 0, "margin_right": 0, "margin_top": 0, "margin_bottom": 0}
+	elif modal_layout == "account" and account_keyboard_height > 0.0 and modal.size.y < 240.0:
+		margins.margin_top = 4
+		margins.margin_bottom = 4
 	modal_content.begin_bulk_theme_override()
 	for key: String in margins:
 		if modal_content.get_theme_constant(key) != margins[key]:
@@ -3534,17 +3673,24 @@ func warm_views_soon() -> void:
 	await get_tree().process_frame
 	v6_panels.warm_views([REPORT_ROW])
 
+var pending_panel_textures: Array[String] = []
+
 func warm_panel_textures() -> void:
 	# Decode recruitment portraits on a worker thread after launch, so the first
 	# barracks window does not decode eleven images inside the touch handler.
+	# As in UiKit, the headless dummy driver must not create texture RIDs
+	# in parallel with portrait, font and parade model initialization.
+	var serial := DisplayServer.get_name() == "headless"
 	var pending: Array[String] = []
+	if not serial:
+		pending = pending_panel_textures
 	for id in RECRUIT_ORDER:
 		var full: String = "res://assets/ui/web-panels/" + id + ".png"
 		# Units with a baked portrait (assets/ui/units) do not need the older panel art.
-		if not ResourceLoader.exists(UnitStage.PORTRAIT_DIR + id + ".webp") and ResourceLoader.exists(full) and ResourceLoader.load_threaded_request(full, "Texture2D") == OK:
+		if not ResourceLoader.exists(UnitStage.PORTRAIT_DIR + id + ".webp") and ResourceLoader.exists(full) and (serial or ResourceLoader.load_threaded_request(full, "Texture2D") == OK):
 			pending.append(full)
 	var atlas: String = data.environmentAtlas
-	if environment_atlas == null and ResourceLoader.load_threaded_request(atlas, "Texture2D") == OK:
+	if environment_atlas == null and (serial or ResourceLoader.load_threaded_request(atlas, "Texture2D") == OK):
 		pending.append(atlas)
 	warm_dioramas()
 	# Building card art too: the build catalogue and the premium window heroes show it.
@@ -3553,57 +3699,73 @@ func warm_panel_textures() -> void:
 		card_keys[key] = true
 	for key: String in card_keys:
 		var card := "res://assets/ui/buildings/%s.png" % key
-		if not build_cards.has(key) and ResourceLoader.exists(card) and ResourceLoader.load_threaded_request(card, "Texture2D") == OK:
+		if not build_cards.has(key) and ResourceLoader.exists(card) and (serial or ResourceLoader.load_threaded_request(card, "Texture2D") == OK):
 			pending.append(card)
 	# Creature portraits of the world windows (src/world_cards.gd): twelve small images, kept
 	# referenced so the hunt list and a creature's window find them in the resource cache.
 	for species: String in CreatureVisuals.registry().get("species", {}):
 		for path: Variant in CreatureVisuals.entry(species).get("portraits", []):
-			if ResourceLoader.exists(str(path)) and ResourceLoader.load_threaded_request(str(path), "Texture2D") == OK:
+			if ResourceLoader.exists(str(path)) and (serial or ResourceLoader.load_threaded_request(str(path), "Texture2D") == OK):
 				pending.append(str(path))
 	# The creature cards' key art, halos, heads and reward items (src/beast_card.gd): decoded here,
 	# not on the first tap on a creature (that open cost 46 ms of decoding over its 40 ms budget).
 	for file: String in ResourceLoader.list_directory("res://assets/ui/creatures/"):
 		var art_path := "res://assets/ui/creatures/" + file
-		if file.get_extension() == "webp" and ResourceLoader.load_threaded_request(art_path, "Texture2D") == OK:
+		if file.get_extension() == "webp" and (serial or ResourceLoader.load_threaded_request(art_path, "Texture2D") == OK):
 			pending.append(art_path)
 	while not pending.is_empty():
 		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 		for full: String in pending.duplicate():
-			if ResourceLoader.load_threaded_get_status(full) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			if serial or ResourceLoader.load_threaded_get_status(full) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 				pending.erase(full)
-				var texture := ResourceLoader.load_threaded_get(full) as Texture2D
-				if full.begins_with("res://assets/creatures-v2/") or full.begins_with("res://assets/ui/creatures/"):
-					if texture != null:
-						creature_portraits.append(texture)
-					continue
-				if full == atlas:
-					if environment_atlas == null:
-						environment_atlas = texture
-					continue
-				if full.begins_with("res://assets/ui/buildings/"):
-					var card_key := full.get_file().get_basename()
-					if texture != null and build_cards.get(card_key) == null:
-						build_cards[card_key] = texture
-					continue
-				var key: String = full.trim_prefix("res://assets/ui/web-panels/")
-				if texture != null and not panel_textures.has(key):
-					panel_textures[key] = texture
+				finish_panel_texture(full, serial, atlas)
 	# The construction strip's first open (card class and styles, the blurred city's
 	# viewports), a few frames after launch rather than in the first tap on «Строить».
 	await get_tree().process_frame
 	v6_panels.build.warm()
 
+# Keep resource temporaries out of the yielding loader's VM stack. Even if
+# the scene closes between frames the last decoded image has a single owner.
+func finish_panel_texture(full: String, serial: bool, atlas: String) -> void:
+	var texture := (load(full) if serial else ResourceLoader.load_threaded_get(full)) as Texture2D
+	if full.begins_with("res://assets/creatures-v2/") or full.begins_with("res://assets/ui/creatures/"):
+		if texture != null:
+			creature_portraits.append(texture)
+		return
+	if full == atlas:
+		if environment_atlas == null:
+			environment_atlas = texture
+		return
+	if full.begins_with("res://assets/ui/buildings/"):
+		var card_key := full.get_file().get_basename()
+		if texture != null and build_cards.get(card_key) == null:
+			build_cards[card_key] = texture
+		return
+	var key: String = full.trim_prefix("res://assets/ui/web-panels/")
+	if texture != null and not panel_textures.has(key):
+		panel_textures[key] = texture
+
+
 ## The dioramas of the construction strip and the turf of its live 3D view, decoded on worker
 ## threads once the server is known to be V6 (the legacy build sheet never shows them), four
 ## at a time, so the decoding does not slow whatever the player opens first.
-func warm_dioramas() -> void:
-	var deadline := Time.get_ticks_msec() + 60000
-	while not is_v6_server():
-		if Time.get_ticks_msec() > deadline or not is_inside_tree():
-			return
-		await get_tree().create_timer(0.5).timeout
+func warm_dioramas(deadline := Time.get_ticks_msec() + 60000) -> void:
+	if not is_v6_server():
+		# A scene may be closed while waiting for V6. A bound callback
+		# disconnects on free without retaining an unfinished timer await.
+		if Time.get_ticks_msec() <= deadline and is_inside_tree():
+			get_tree().create_timer(0.5).timeout.connect(warm_dioramas.bind(deadline), CONNECT_ONE_SHOT)
+		return
 	var types: Array = V6_CARD_KEYS.keys() + ["B04", "B26", "B27"]
+	if DisplayServer.get_name() == "headless":
+		# The dummy texture storage also handles UnitStage's portraits on this
+		# frame. Warm the same cards and terrain textures on the main thread.
+		for type: String in types + ["tile"]:
+			BuildingStage.card_art(type)
+		BuildingStage.tile_materials()
+		return
 	for start in range(0, types.size(), 4):
 		var batch: Array = types.slice(start, start + 4)
 		BuildingStage.warm_art(batch)
@@ -4432,14 +4594,17 @@ func upgrade_gains(type: String, level: int) -> Array:
 	return gains
 
 func building_preview_parts(type: String, level: int) -> Array:
+	return preview_parts_for(data, type, level)
+
+static func preview_parts_for(catalog: Dictionary, type: String, level: int) -> Array:
 	## [[scene path, scale, material override?], ...] exactly as the city draws this level.
-	var entry: Variant = data.get("levelModels", {}).get(type, {}).get(str(level))
+	var entry: Variant = catalog.get("levelModels", {}).get(type, {}).get(str(level))
 	if entry is Dictionary:
 		return [[entry.path, float(entry.get("scale", 1.0)), false]]
-	var id: String = data.starterHall if type == "ECO-05" and level == 1 else data.types.get(type, "")
+	var id: String = catalog.starterHall if type == "ECO-05" and level == 1 else catalog.types.get(type, "")
 	if id.is_empty():
 		return []
-	var asset: Dictionary = data.models[id]
+	var asset: Dictionary = catalog.models[id]
 	# Level props are the yard dressing of the town plan (added by load_building_preview).
 	return [[asset.path, float(asset.scale) * (1.0 + 0.055 * (level - 1)), false]]
 
@@ -4561,7 +4726,10 @@ func compose_march(kind: String, id: String, title: String) -> void:
 	if v6_panels.enabled() and kind == "pvp":
 		v6_panels.formation(id, title)
 		return
-	var city := kind == "city"
+	# Keep the field formation editor on either map. Unlike the city,
+	# the world relies on the server preview for the complete route.
+	var city := kind == "city" or kind == "field"
+	var world_field := kind == "field" and map_name == "world"
 	open_modal(Lang.t("Создать войско") if city else Lang.t("Сбор отряда"), "wide" if city else "right",
 		Lang.t("DRENOVAR · ПОХОД") if city else Lang.t("ДРЕНОВАР · ВОЕННЫЙ СОВЕТ"))
 	var layout := HBoxContainer.new()
@@ -4611,6 +4779,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 	roster.add_child(quote)
 	modal_footer.show()
 	var back := inspect_current_settlement.bind(id) if kind == "pvp" else inspect_current_encounter.bind(id)
+	if kind == "field": back = field_march.back_to_card  # [field-march-1035 hook]
 	button(modal_footer, Lang.t("Назад"), back)
 	if city:
 		modal_footer.add_child(summary)
@@ -4687,7 +4856,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 		retry.hide()
 		# The party can be sent at once; the route preview only draws the path and the
 		# arrival time, the server computes the real route for the order anyway.
-		send.disabled = total == 0 or submit.sending
+		send.disabled = total == 0 or submit.sending or world_field
 		send.set_meta("route_ready", false)
 		stage.clear_route()
 		route_map.set_path([])
@@ -4697,10 +4866,14 @@ func compose_march(kind: String, id: String, title: String) -> void:
 			timer.stop()
 			quote.text = Lang.t("Выберите воинов")
 			return
+		var why: String = field_march.party_reason(units, party_ui.get("field", Callable())) if kind == "field" else ""  # [field-march-1035 hook] round 5: the party's spot and way first
+		if not why.is_empty():  # [field-march-1035 hook]
+			send.disabled = true; timer.stop(); quote.text = Lang.t(why); return
 		quote.text = Lang.t("Прокладываем путь…") if city else Lang.t("Рассчитываем маршрут…")
-		if city and show_local_march(id, route_map):
+		if city and not world_field and show_local_march(id, route_map):
 			quote.text = Lang.t("Путь через главные ворота · уточняем время…")
 		timer.start()
+	party_ui["field"] = update  # [field-march-1035 hook] round 5: asked again once the party's way is known
 	var set_party := func(all_available: bool):
 		selection_batch.active = true
 		fill_party(selected, all_available)
@@ -4838,6 +5011,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 			order.worldKind = kind
 		elif not march_wall().is_empty():
 			order.wall = march_wall()
+		if kind == "field": order = field_march.order(preview.units)  # [field-march-1035 hook]
 		retry.hide()
 		var predicted := route_wait_ms(id) if forecast.on else 0.0
 		if forecast.on and forecast.asked and not submit.sending:
@@ -4869,6 +5043,11 @@ func compose_march(kind: String, id: String, title: String) -> void:
 			reset_session()
 			close_modal()
 			show_account()
+			return
+		if world_field and (not response.get("path") is Array or response.path.size() < 2):
+			quote.text = response.get("error", Lang.t("Путь недоступен"))
+			retry.show()
+			send.disabled = true
 			return
 		if not response.has("path"):
 			if city and response.get("error", "") == BLOCKED_ROUTE and not submit.sending:
@@ -4953,6 +5132,8 @@ func compose_march(kind: String, id: String, title: String) -> void:
 				return
 		orders.dispatch.call())
 	orders.dispatch = func():
+		if world_field and (submit.order.is_empty() or map_name != "world"):
+			return
 		if submit.sending or preview.units.is_empty():
 			return
 		timer.stop()
@@ -4967,7 +5148,11 @@ func compose_march(kind: String, id: String, title: String) -> void:
 				direct.worldKind = kind
 			elif not march_wall().is_empty():
 				direct.wall = march_wall()
+			if kind == "field": direct = field_march.order(preview.units)  # [field-march-1035 hook]
 			submit.order = direct
+		if kind == "field":  # [field-march-1035 hook] the window closes at once, the army is shown on its way
+			field_march.send(submit.order)
+			return
 		submit.sending = true
 		lock_party.call(true)
 		retry.hide()
@@ -5018,6 +5203,7 @@ func compose_march(kind: String, id: String, title: String) -> void:
 # The route of a city march drawn by the client at once, from the troop base to the
 # creature through the main gate, before (or without) the server's preview.
 func show_local_march(id: String, route_map) -> bool:
+	if field_march.owns(id): return field_march.show_local(route_map)  # [field-march-1035 hook]
 	if map_name != "city" or not is_instance_valid(stage) or stage.parade_center == Vector3.ZERO:
 		return false
 	var target: Dictionary = {}
@@ -5427,6 +5613,13 @@ func set_combat_diagnostics(on: bool, remember := true) -> void:
 		combat_diagnostics.queue_free()
 		combat_diagnostics = null
 
+## The IPA revision is user-visible. API compatibility still follows the shared client build.
+func display_build() -> String:
+	var build := str(ProjectSettings.get_setting("application/config/build_number", ""))
+	if OS.has_feature("ios") or OS.has_feature("mobile_accounts"):
+		build = str(ProjectSettings.get_setting("application/config/ios_revision", build))
+	return build
+
 func connected() -> bool:
 	return loopback or not session.is_empty()
 
@@ -5758,8 +5951,9 @@ func ensure_forest_game() -> Node:
 	forest_load_started_msec = Time.get_ticks_msec()
 	# 1023: both layers' scripts compile on worker threads side by side, whatever the player does.
 	if ForestFlags.enabled():
-		ForestFlags.prefetch(ForestFlags.WORLD_LAYER, get_tree())
-	await ForestFlags.load_staged(ForestFlags.GAME_LAYER, get_tree(), Callable(), "game")
+		ForestFlags.prefetch(ForestFlags.WORLD_LAYER, self)
+	if not await ForestFlags.load_staged(ForestFlags.GAME_LAYER, self, Callable(), "game"):
+		return null
 	var probe_t := Time.get_ticks_usec()
 	var layer: Node = load(ForestFlags.GAME_LAYER_SCRIPT).new()
 	add_child(layer)
@@ -5807,6 +6001,14 @@ func restore_account() -> void:
 	restore_finished.emit()
 
 func apply_restored_state(response: Dictionary) -> void:
+	# Another device may have selected a different settlement on this account.
+	# A cached player ID makes the server reject even the initial GET. Keep the
+	# authenticated device key, discard per-player work and let the next restore
+	# poll discover the selected city without the old player or conditional tag.
+	if int(response.get("httpStatus", 0)) == 409 and response.get("profileChanged", false) and not player_id.is_empty():
+		showing_cached_state = true
+		switch_session(session)
+		return
 	if int(response.get("httpStatus", 0)) in [403, 426]:
 		restoring_session = false
 		client_update_required = int(response.get("httpStatus", 0)) == 426
@@ -5889,6 +6091,7 @@ func sign_out() -> void:
 ## the retry keys, the battle results; an answer still on its way for it is dropped (send_request), and
 ## the map that is not on screen is rebuilt for the new profile when it is next opened.
 func switch_session(next: String) -> void:
+	state_save_pending = false
 	profile_generation += 1
 	request_generation += 1
 	drop_state_tag()
@@ -5900,6 +6103,8 @@ func switch_session(next: String) -> void:
 	pending_works.clear()
 	speed_overrides.clear()
 	retry_keys.clear()
+	stored_retry_keys.clear()
+	retry_keys_loaded = false
 	commands_in_flight.clear()
 	battle_results.reset()
 	result_notice.hide()
@@ -5907,8 +6112,7 @@ func switch_session(next: String) -> void:
 	release_inactive_scene()
 	if forest_game != null:
 		forest_game.entered_session = false
-		forest_game.client.adv = {}
-		forest_game.client.primed = false
+		forest_game.client.reset_profile()
 
 ## The state of the profile just switched to (true once it is on screen). Never creates anything:
 ## a key without a settlement answers needsSettlement and the choice window comes back.
@@ -5930,6 +6134,11 @@ func load_switched_state() -> bool:
 	return false
 
 func reset_session(reason := "auth_401") -> void:
+	state_save_pending = false
+	commands_in_flight.clear()
+	if forest_game != null:
+		forest_game.entered_session = false
+		forest_game.client.reset_profile()
 	drop_state_tag()
 	diagnostics.log_event("session_reset", {"reason": reason}, Time.get_unix_time_from_system())
 	request_generation += 1
@@ -6281,6 +6490,8 @@ func remember_state(force := false) -> void:
 	# Throttled: the copy only has to be recent, and writing it costs a few ms.
 	if loopback or session.is_empty() or showing_cached_state or not state.has("city"):
 		return
+	if player_id.is_empty() or str(state.get("playerId", "")) != player_id:
+		return
 	var now := Time.get_ticks_msec()
 	if not force and now - state_saved_msec < STATE_SAVE_INTERVAL_MSEC:
 		state_save_pending = true
@@ -6320,6 +6531,7 @@ var shown_jobs: Array = []
 var shown_sites: Array = []
 var next_due_poll_msec := 0
 var due_poll_streak := 0
+const DUE_POLL_MSEC := 700
 var shown_site := {}
 var stale_responses := 0
 # Latest confirmed server state: its serverTime and the local wall clock when it
@@ -6367,20 +6579,33 @@ func command(order: Dictionary, after_success := Callable()) -> bool:
 		commands_deduplicated += 1
 		message.text = Lang.t("Команда уже выполняется.")
 		return false
-	commands_in_flight[dedupe] = profile_generation
+	var owner := profile_generation
+	commands_in_flight[dedupe] = owner
 	var done: bool = await _command(order, after_success)
-	commands_in_flight.erase(dedupe)
+	if commands_in_flight.get(dedupe) == owner:
+		commands_in_flight.erase(dedupe)
 	return done
 
 var commands_deduplicated := 0
 
 func _command(order: Dictionary, after_success := Callable()) -> bool:
+	if account_flow != null and account_flow.waiting_for_town():
+		return false
+	var owner := profile_generation
+	# Guard stale cards opened before a hall upgrade or map negotiation.
+	if endpoint == LIVE_SERVER and MapProfile.legacy and order.get("kind") == "resource" and order.get("action") in ["site", "area", "tree"] \
+			and state.has("city") and not OwnerTrees.felling_open(state.city, data):
+		message.text = Lang.t("С ратуши III деревья больше не рубят.")
+		return false
+	if endpoint == LIVE_SERVER and MapProfile.legacy and order.get("kind") in ["fieldMarch", "fieldMove"]:
+		message.text = Lang.t("Новые марши временно недоступны. Отряд можно вернуть домой.")
+		return false
 	if beyond_open_level(order):
 		capped_requests += 1
 		message.text = SOON_LINE
 		return false
-	if is_v6_server() and order.get("kind", "") not in ["v6", "v6quote", "v6catalog", "deploy", "worldMarch", "recall", "retreat", "editNames", "relocateCity", "resource", "speedup", "starter71", "v6collect", "story72"]:
-		if not await ensure_v6_ready():
+	if is_v6_server() and order.get("kind", "") not in ["v6", "v6quote", "v6catalog", "deploy", "worldMarch", "recall", "retreat", "editNames", "relocateCity", "resource", "speedup", "starter71", "v6collect", "story72", "fieldMarch", "fieldMove"]:  # [field-march-1035 hook] field kinds
+		if not await ensure_v6_ready() or owner != profile_generation:
 			return false
 		if order.get("kind", "") == "trade":
 			await v6_panels.trade()
@@ -6405,6 +6630,8 @@ func _command(order: Dictionary, after_success := Callable()) -> bool:
 		while command_in_progress:
 			await command_settled
 		queued_commands -= 1
+	if owner != profile_generation:
+		return false
 	command_in_progress = true
 	diagnostics.log_event("command", {"kind": str(order.get("kind", "")), "action": str(order.get("action", ""))},
 		Time.get_unix_time_from_system())
@@ -6414,7 +6641,7 @@ func _command(order: Dictionary, after_success := Callable()) -> bool:
 	if not instant:
 		var slow_notice := get_tree().create_timer(0.45)
 		slow_notice.timeout.connect(func():
-			if command_in_progress and generation == modal_generation and modal.visible:
+			if owner == profile_generation and command_in_progress and generation == modal_generation and modal.visible:
 				modal_status.text = Lang.t("Отправляем…")
 				modal_status.show())
 	var signature := JSON.stringify(order)
@@ -6432,12 +6659,20 @@ func _command(order: Dictionary, after_success := Callable()) -> bool:
 	# order twice): a dropped mobile connection is usually back within a second (rule 10);
 	# 1024: then every few seconds, jittered, for the rest of the window.
 	for pause in COMMAND_RETRY_DELAYS:
+		if owner != profile_generation:
+			break
 		var wait := retry_pause(pause, response)
 		if not transient_failure(response) or Time.get_ticks_msec() - first_sent + int(wait * 1000.0) > COMMAND_RETRY_WINDOW_MS:
 			break
 		command_retries += 1
 		await get_tree().create_timer(wait).timeout
+		if owner != profile_generation:
+			break
 		response = await request("command", order, key)
+	if owner != profile_generation:
+		command_in_progress = false
+		command_settled.emit()
+		return false
 	if not transient_failure(response):
 		forget_retry_key(signature)
 	if not response.has("city"):
@@ -6494,7 +6729,9 @@ func load_retry_keys() -> void:
 	for signature: String in stored:
 		var entry: Variant = stored[signature]
 		if entry is Dictionary and str(entry.get("key", "")).length() >= 16 and now - float(entry.get("at", 0)) < RETRY_KEY_TTL_SEC:
-			stored_retry_keys[signature] = {"key": str(entry.key), "at": float(entry.at)}
+			# Pre-profile versions used an unscoped key. Upgrade it on first read.
+			var scoped := signature if signature.begins_with("profile/") else profile_signature(signature)
+			stored_retry_keys[scoped] = {"key": str(entry.key), "at": float(entry.at)}
 
 func save_retry_keys() -> void:
 	var now := Time.get_unix_time_from_system()
@@ -6510,7 +6747,13 @@ func save_retry_keys() -> void:
 ## The key an order (or an adventure command: forest_rescue adventure_client.gd) was last sent with,
 ## while its outcome is unknown and younger than RETRY_KEY_TTL_SEC (this session or an earlier one);
 ## "" otherwise.
+func profile_signature(signature: String) -> String:
+	if account_flow == null or player_id.is_empty():
+		return signature
+	return "profile/" + player_id.sha256_text() + "/" + signature
+
 func recall_retry_key(signature: String) -> String:
+	signature = profile_signature(signature)
 	if not retry_keys_loaded:
 		load_retry_keys()
 	var now := Time.get_unix_time_from_system()
@@ -6521,6 +6764,7 @@ func recall_retry_key(signature: String) -> String:
 	return ""
 
 func remember_retry_key(signature: String, key: String) -> void:
+	signature = profile_signature(signature)
 	if not retry_keys_loaded:
 		load_retry_keys()
 	var entry: Variant = retry_keys.get(signature, stored_retry_keys.get(signature))
@@ -6535,6 +6779,7 @@ func remember_retry_key(signature: String, key: String) -> void:
 
 ## The outcome is known (the server answered, yes or no): the key is not needed any more.
 func forget_retry_key(signature: String) -> void:
+	signature = profile_signature(signature)
 	if not retry_keys_loaded:
 		load_retry_keys()
 	var known := retry_keys.erase(signature)
@@ -6878,7 +7123,7 @@ func ask_server_at_zero(works: Array) -> void:
 		return
 	var now_msec := Time.get_ticks_msec()
 	if now_msec >= next_due_poll_msec:
-		next_due_poll_msec = now_msec + 700
+		next_due_poll_msec = now_msec + DUE_POLL_MSEC
 		due_poll_streak += 1
 		poll_account_state(true)
 
@@ -6924,6 +7169,9 @@ func ensure_v6_ready(force_refresh := false) -> bool:
 	return false
 
 func request(path: String, payload: Variant = null, idempotency_key := "") -> Dictionary:
+	# This also covers the forest client and direct panel orders outside _command().
+	if path == "command" and account_flow != null and account_flow.waiting_for_town():
+		return {"cancelled":true, "error":Lang.t("Восстанавливаем подключение к вашему городу…")}
 	if path == "command" and beyond_open_level(payload):
 		capped_requests += 1
 		return {"ok": false, "capped": true, "reason": {"message": SOON_LINE}}
@@ -6946,6 +7194,8 @@ func request(path: String, payload: Variant = null, idempotency_key := "") -> Di
 ## session_override (PC accounts): the device key this request speaks for, instead of the active
 ## profile's (a guest being created, a sign-in on a fresh key, a saved profile's summary).
 func send_request(path: String, payload: Variant = null, foreground := true, timeout_seconds := 12.0, idempotency_key := "", host := "", is_current := Callable(), extra_headers := PackedStringArray(), session_override := "") -> Dictionary:
+	if changing_map:
+		return {"cancelled":true}
 	# 1022: a tap never waits for (or is refused by) another request in flight.
 	if foreground:
 		foreground_in_flight += 1
@@ -6959,7 +7209,9 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 	if host.is_empty():
 		headers.append("X-Drenovar-Economy: DRENOVAR-V6-C1.0")
 		headers.append("X-Drenovar-Client: godot")
-		headers.append("X-Drenovar-Client-Build: " + str(ProjectSettings.get_setting("application/config/build_number", "")))
+		headers.append("X-Drenovar-Client-Build: " + ("1035" if MapProfile.legacy else "1036"))
+		# Independent of terrain. Old clients do not animate mounted travel.
+		headers.append("X-Drenovar-Forest-Tempo: 1")
 	# A request to another server (the old one, during a transfer) carries none of
 	# this server's credentials.
 	var base := endpoint if host.is_empty() else host
@@ -6993,7 +7245,7 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 	# (670 KB) no longer costs its JSON parse on the frame it arrives in.
 	var result: Array = await pool.request(HTTPClient.METHOD_GET if payload == null else HTTPClient.METHOD_POST, "/api/" + path,
 		headers, "" if payload == null else JSON.stringify(payload), timeout_seconds, 8 * 1024 * 1024, foreground, is_current, true)
-	if host.is_empty() and session_override.is_empty() and sent_profile != profile_generation:
+	if host.is_empty() and sent_profile != profile_generation:
 		if foreground:
 			foreground_in_flight = maxi(0, foreground_in_flight - 1)
 			busy = foreground_in_flight > 0
@@ -7018,13 +7270,7 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 	# An HTTP 5xx response proves that the server was reached. Keep transport and
 	# server failures separate; Cloudflare CPU errors are not a lost connection.
 	var transport_ok: bool = result[0] == HTTPRequest.RESULT_SUCCESS and int(result[1]) > 0
-	diagnostics.network_result(transport_ok, "timeout" if result[0] == HTTPRequest.RESULT_TIMEOUT else ("http_%d" % int(result[1]) if result[0] == HTTPRequest.RESULT_SUCCESS else "transport_%d" % int(result[0])),
-		Time.get_unix_time_from_system(), Time.get_ticks_msec())
-	if transport_ok:
-		diagnostics.server_result(int(result[1]), Time.get_unix_time_from_system())
-		if (int(result[1]) >= 200 and int(result[1]) < 300) or int(result[1]) == 304:
-			last_ok_msec = Time.get_ticks_msec()
-	update_connection_notice()
+	note_game_response(host, started_us, transport_ok, int(result[1]), int(result[0]))
 	if not transport_ok:
 		if result[0] == HTTPRequest.RESULT_TIMEOUT:
 			return {"error":Lang.t("Сервер не ответил вовремя. Проверь соединение и повтори."), "transportFailure":true}
@@ -7037,6 +7283,8 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 		return {"notModified":true, "httpStatus":304, "etag":header_value(result[2], "etag"),
 			"serverTime":header_value(result[2], "x-drenovar-server-time"), "quietUntil":header_value(result[2], "x-drenovar-quiet-until")}
 	var parsed: Variant = result[4] if result.size() > 4 else null
+	if host.is_empty() and follow_server_map(path, int(result[1]), result[2], parsed):
+		return {"cancelled":true}
 	var retry_after := header_value(result[2], "retry-after")
 	if parsed is Dictionary:
 		var data: Dictionary = parsed
@@ -7169,6 +7417,26 @@ func on_app_resumed() -> void:
 	link_frame_msec = now
 	poll = 1000.0
 
+func note_game_response(host: String, started_us: int, transport_ok: bool, status: int, outcome: int) -> void:
+	# An old website transfer and the game have separate connection pools.
+	# A late timeout from a poll that overlapped a newer success cannot take the game offline.
+	# The requester still receives its own result and retains its idempotency key.
+	if not host.is_empty():
+		return
+	var recovered := transport_ok and ((status >= 200 and status < 300) or status == 304)
+	if not recovered and started_us < last_game_response_usec:
+		return
+	var now := Time.get_ticks_msec()
+	var timestamp := Time.get_unix_time_from_system()
+	var reason := "timeout" if outcome == HTTPRequest.RESULT_TIMEOUT else ("http_%d" % status if transport_ok else "transport_%d" % outcome)
+	diagnostics.network_result(transport_ok, reason, timestamp, now)
+	if transport_ok:
+		diagnostics.server_result(status, timestamp)
+		if recovered:
+			last_ok_msec = now
+			last_game_response_usec = Time.get_ticks_usec()
+	update_connection_notice()
+
 func connection_notice_due() -> bool:
 	return connected() and (diagnostics.network_failures > 0 or diagnostics.server_failures > 0) \
 		and Time.get_ticks_msec() - last_ok_msec >= CONNECTION_NOTICE_AFTER_MS
@@ -7205,13 +7473,17 @@ func update_connection_notice() -> void:
 	var offline := due and diagnostics.network_failures > 0 and network_silent()
 	offline_notice_shown = offline
 	if is_instance_valid(connection_badge):
-		connection_badge.text = OFFLINE_NOTICE if offline else SERVER_NOTICE
-		connection_badge.visible = due
+		var caption := OFFLINE_NOTICE if offline else SERVER_NOTICE
+		if connection_badge.text != caption:
+			connection_badge.text = caption
+		if connection_badge.visible != due:
+			connection_badge.visible = due
 	if is_instance_valid(link_hint):
 		var hint := not due and link_hint_due()
 		if hint and not link_hint.visible:
 			link_hint_since = Time.get_ticks_msec()
-		link_hint.visible = hint
+		if link_hint.visible != hint:
+			link_hint.visible = hint
 
 func poll_account_state(due := false) -> void:
 	if restore_running or login_in_progress or not connected() or (player_id.is_empty() and not restoring_session):
@@ -7294,6 +7566,13 @@ func apply_not_modified(response: Dictionary, sent_tag: String, tag_serial: int)
 	not_modified_polls += 1
 	accept(advanced_state(server_time))
 
+func runtime_heartbeat() -> void:
+	var now := Time.get_ticks_msec()
+	# The renderer's memory counter and the wall clock are needed by the
+	# five-second report only. Keep the independent per-frame peak monitor.
+	if now >= diagnostics.next_heartbeat and not diagnostics.record.is_empty():
+		diagnostics.heartbeat(map_name, memory_in_use_mb(), now / 1000.0, Time.get_unix_time_from_system(), now)
+
 func _process(delta: float) -> void:
 	if probing:
 		probe_last_frame = probe_frame
@@ -7301,6 +7580,9 @@ func _process(delta: float) -> void:
 	discount_stall()
 	advance_server_clock(delta)
 	update_forest_progress(delta)
+	# iOS can show or resize the keyboard without resizing the game window.
+	if modal_layout == "account" and modal.visible and account_keyboard_height != account_keyboard_inset():
+		place_modal("account")
 	# The safe area can change without a resize (the phone turned from one landscape side to the
 	# other); twice a second is enough and costs two display queries.
 	safe_check_accum += delta
@@ -7312,8 +7594,7 @@ func _process(delta: float) -> void:
 		show_toast_change()
 	drain_retired_scenes()
 	memory_peak_mb = maxf(memory_peak_mb, Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0)
-	diagnostics.heartbeat(map_name, memory_in_use_mb(),
-		Time.get_ticks_msec() / 1000.0, Time.get_unix_time_from_system(), Time.get_ticks_msec())
+	runtime_heartbeat()
 	if not is_instance_valid(stage) or scene_loading:
 		return
 	var camera_moving := stage.camera_dirty or stage.camera_target.distance_squared_to(stage.target) >= 0.01 or \
@@ -7360,7 +7641,9 @@ func _process(delta: float) -> void:
 	var now := server_time()
 	var combat_started := Time.get_ticks_usec()
 	var combat_frame: Dictionary = stage.combat_view.frame(state, now, map_name)
+	field_march.adjust_frame(combat_frame)  # [field-march-1035 hook] field armies on the live clock
 	stage.present_armies(combat_frame.state, combat_frame.time)
+	field_march.after_armies(combat_frame)  # [field-march-1035 hook] unseen inside the wall
 	var combat_usec := Time.get_ticks_usec() - combat_started
 	probe_add("armies", combat_started)
 	if not followed_army.is_empty():
@@ -7404,8 +7687,7 @@ func _process(delta: float) -> void:
 		stage.works2.present(jobs[1], sites[1], timer, delta)
 		# The moment a timer reaches zero the server is asked at once, so the tree
 		# falls / the building appears exactly then, not at the next routine poll.
-		# After zero the server is asked every 1.5 s until it reports the work done
-		# (at most a minute), never more often.
+		# The timer owns state refreshes until completion, for at most a minute.
 		ask_server_at_zero(shown_jobs + shown_sites)
 	if map_name == "city" and now >= next_training_update:
 		stage.present_training(state, now)
@@ -7424,12 +7706,20 @@ func _process(delta: float) -> void:
 		remember_state()
 	if app_in_background:
 		return
+	# The due request already covers the whole state. Don't race its 700 ms
+	# retries with the independently jittered routine poll. Keep saves, pending
+	# login confirmations and session recovery on their own clocks.
+	if due_poll_streak > 0 and not restoring_session and login_proof.is_empty() and Time.get_ticks_msec() < next_due_poll_msec:
+		poll = 0.0
+		return
 	if poll > interval:
 		poll = 0
 		poll_jitter = randf_range(0.85, 1.15)
 		if login_link_used and not login_proof.is_empty():
 			await finish_login()
 		elif connected() and (not player_id.is_empty() or restoring_session):
+			if not restoring_session and forest_game != null and forest_game.artifact_arrival_pending():
+				return
 			await poll_account_state()
 
 const IDLE_SLOW_AFTER_MS := 90000
@@ -7448,6 +7738,7 @@ func poll_interval() -> float:
 	armies.append_array(state.get("armies", []).filter(func(army): return army.get("status", "") != "returned"))
 	var base := 4.0
 	for army: Dictionary in armies:
+		if army.get("status", "") == "stationed": continue  # [field-march-1035 hook] an army standing in the field is quiet
 		base = minf(base, 2.0)
 		var arrive := float(army.get("arrivesAt", army.get("battleAt", 0.0)))
 		var ends := float(army.get("battleEndsAt", army.get("returnStartsAt", arrive)))
@@ -7489,6 +7780,9 @@ func _input(event: InputEvent) -> void:
 		dragging = false
 		return
 	if not is_instance_valid(stage) or modal.visible or scene_loading:
+		return
+	if field_march.input(event):  # [field-march-1035 hook] an army held: its finger, no camera
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenDrag and event.index == placement_finger and not placing.is_empty():
 		fingers[event.index] = event.position
@@ -7587,6 +7881,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	# forest site opens behind a panel, and the wheel over a list does not zoom the map.
 	if pc_profile != null and event is InputEventMouseButton and event.pressed and pointer_over_ui(event.position):
 		return
+	if field_march.press(event):  # [field-march-1035 hook] a press on an own field army holds it
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed and v6_panels.build.blocks_touch(event.position):
 			return
@@ -7640,6 +7937,13 @@ func _unhandled_input(event: InputEvent) -> void:
 ## pointer; plain layout containers (boxes, margins) do not count, anything that draws does
 ## (panels, buttons, lists, pictures, text fields). Controls that ignore the mouse are not seen.
 func pointer_over_ui(at: Vector2) -> bool:
+	# The separators between the resource buttons are painted by a
+	# mouse-ignoring layout. A click there must not issue a field order.
+	if is_instance_valid(resource_band) and resource_band.is_visible_in_tree() and resource_band.get_global_rect().has_point(at):
+		var first := resource_band.get_child(0) as Control
+		var last := resource_band.get_child(-1) as Control
+		if first != null and last != null and first.get_global_rect().merge(last.get_global_rect()).has_point(at):
+			return true
 	var control: Control = get_viewport().gui_get_hovered_control()
 	if control == null or not control.get_global_rect().has_point(at):
 		control = null
@@ -7702,6 +8006,8 @@ func pick_marker(screen_position: Vector2) -> void:
 		return
 	if forest_game != null and forest_game.pick(screen_position): # FOREST_RESCUE hook: forest POIs / locked card
 		return
+	if field_march.tap(screen_position):  # [field-march-1035 hook] an own field army; other taps close its card
+		return
 	for marker in stage.place_markers + stage.army_markers + stage.creature_markers:
 		if stage.camera.is_position_behind(marker.position):
 			continue
@@ -7737,8 +8043,11 @@ func pick_marker(screen_position: Vector2) -> void:
 			inspect_world_plot(best.item)
 		elif map_name == "city":
 			pick_tree(screen_position)
+			if not modal.visible: field_march.tap_ground(screen_position)  # [field-march-1035 hook] «Открытое поле»
 		else:
 			pick_world_feature(screen_position)
+			if not modal.visible and stage.camera_zoom <= 132.0:
+				field_march.tap_ground(screen_position)
 
 func inspect_army(army: Dictionary) -> void:
 	v6_panels.world_view.army(army)
@@ -7839,6 +8148,8 @@ func inspect_plot(plot: Dictionary) -> void:
 	button(modal_body, Lang.t("К списку участков"), show_construction)
 
 func pick_tree(screen_position: Vector2) -> void:
+	if not OwnerTrees.felling_open(state.city, data):  # [felling-1035 hook] from Town Hall III a tree is scenery: the tap is a tap on the ground
+		return
 	var distance := 34.0
 	var selected := {}
 	var felled: Array = state.city.get("progress", {}).get("felled", [])
@@ -7866,6 +8177,8 @@ func pick_tree(screen_position: Vector2) -> void:
 	if selected.id in felled:
 		var order := {"kind":"resource","action":"site","id":selected.id}
 		button(modal_body,Lang.t("Подготовить участок"),command.bind(order),not player_id.is_empty() and builder_ready() and not worked)
+	elif OwnerTrees.felling_far(selected, state.city):  # [felling-1035 hook] a level-III tree is never felled (server FELLING_FAR)
+		row(modal_body, Lang.t("Это дерево слишком далеко от поселения."))
 	else:
 		var seconds := (tree_job_ms if tree_job_ms > 0.0 else float(selected.durationMs)) / 1000.0
 		row(modal_body, Lang.t("%d дерева · %.0f сек.") % [int(selected.wood), seconds])

@@ -32,6 +32,7 @@ extends Node
 const Lang = preload("res://src/i18n/loc.gd")
 const UiKit = preload("res://src/ui_kit.gd")
 const KitMore = preload("res://src/kit_more.gd")
+const SafeArea = preload("res://src/safe_area.gd")
 const AccountVault = preload("res://src/pc/account_vault.gd")
 const FIRST_STATE := "res://assets/first-launch-state.json"
 const LOCAL_PLAYER := "first-launch"
@@ -65,10 +66,13 @@ func load_vault() -> void:
 	while thread.is_alive():
 		await get_tree().process_frame
 	thread.wait_to_finish()
-	if vault.migrated_from_1032:
-		ui.diagnostics.log_event("accounts_migrated", {"from": "1032"}, Time.get_unix_time_from_system(), false)
+	if vault.data.has("pending_legacy") and pending_recovery().is_empty():
+		vault.data.erase("pending_legacy")
+		vault.changed = true
 	if vault.migrated_from_1032 or vault.changed:
-		await vault.save()
+		var saved := await vault.save()
+		if saved and vault.migrated_from_1032:
+			ui.diagnostics.log_event("accounts_migrated", {"from": "session_store"}, Time.get_unix_time_from_system(), false)
 
 ## The local settlement of the first launch (a fresh settlement of the shared server, without any
 ## identity): the intro plays on it and the save window stands over it.
@@ -254,10 +258,10 @@ func skip_look(skip: Button) -> void:
 	skip.focus_mode = Control.FOCUS_ALL
 	UiKit.style_button(skip, "secondary", 19)
 	skip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	skip.offset_left = -330
-	skip.offset_right = -24
-	skip.offset_top = 20
-	skip.offset_bottom = 72
+	skip.offset_left = -SafeArea.right(24) - 306
+	skip.offset_right = -SafeArea.right(24)
+	skip.offset_top = SafeArea.top(20)
+	skip.offset_bottom = skip.offset_top + 52
 	skip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	skip.shortcut = Shortcut.new()
 	var esc := InputEventKey.new()
@@ -279,10 +283,10 @@ func already_played_button(parent: Node) -> Button:
 	button.add_theme_color_override("font_hover_color", Color("#f7e2ad"))
 	button.add_theme_color_override("font_focus_color", Color("#f7e2ad"))
 	button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	button.offset_left = 24
-	button.offset_top = 24
-	button.offset_right = 330
-	button.offset_bottom = 68
+	button.offset_left = SafeArea.left(24)
+	button.offset_top = SafeArea.top(24)
+	button.offset_right = button.offset_left + 306
+	button.offset_bottom = button.offset_top + 44
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.pressed.connect(already_played)
 	parent.add_child(button)
@@ -402,7 +406,7 @@ func show_choice(status := "") -> void:
 	menu.oak_column(menu.game_card())
 	UiKit.section_header(ui.modal_body, Lang.t("Как продолжить") if returning else Lang.t("Вступление пройдено"))
 	if not returning:
-		UiKit.label(ui.modal_body, Lang.t("Сохраните поселение с адресом почты: оно откроется на любом компьютере по коду из письма, со всеми постройками, ресурсами и заданиями."), 18, UiKit.INK)
+		UiKit.label(ui.modal_body, Lang.t("Сохраните поселение с адресом почты: оно откроется на любом устройстве по коду из письма, со всеми постройками, ресурсами и заданиями."), 18, UiKit.INK)
 	var column := VBoxContainer.new()
 	column.name = "AccountChoice"
 	column.add_theme_constant_override("separation", 18)
@@ -435,10 +439,10 @@ func show_choice(status := "") -> void:
 	if not returning:
 		var later: Button = menu.styled(ui.button(row, Lang.t("Позже — играть как гость"), play_later), "tertiary", 17, 46)
 		later.name = "PlayLater"
-		later.tooltip_text = Lang.t("Гостевое поселение хранится на сервере, но открывается только на этом компьютере, пока вы не сохраните его по почте (Меню → Аккаунт).")
+		later.tooltip_text = Lang.t("Гостевое поселение хранится на сервере, но открывается только на этом устройстве, пока вы не сохраните его по почте (Меню → Аккаунт).")
 		later.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	elif not vault.profiles().is_empty():
-		var saved: Button = menu.styled(ui.button(row, Lang.t("Профили на этом компьютере"), show_switch), "tertiary", 17, 46)
+		var saved: Button = menu.styled(ui.button(row, Lang.t("Профили на этом устройстве"), show_switch), "tertiary", 17, 46)
 		saved.name = "SavedProfiles"
 		saved.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var note: Label = UiKit.label(ui.modal_body, status, 17, UiKit.WARN)
@@ -446,7 +450,7 @@ func show_choice(status := "") -> void:
 	note.visible = not status.is_empty()
 	if creating:
 		set_busy(first, true, Lang.t("Готовим ваше поселение…"))
-	first.grab_focus.call_deferred()
+	focus_if_visible.call_deferred(first)
 
 ## A choice button turns busy (its title says what happens; the other ways wait too).
 func set_busy(button: Button, on: bool, title := "") -> void:
@@ -530,9 +534,10 @@ func ensure_guest() -> bool:
 		vault.data.pending_guest = key
 		vault.data.pending_guest_at = Time.get_unix_time_from_system()
 		if not await vault.save():
+			vault.data.pending_guest = ""
 			creating = false
 			set_busy(button, false)
-			choice_status(Lang.t("Не удалось сохранить ключ аккаунта на этом компьютере: %s.") % vault.last_error)
+			choice_status(Lang.t("Не удалось сохранить ключ аккаунта на этом устройстве: %s.") % vault.last_error)
 			return false
 	var answer: Dictionary = {}
 	for attempt in 4:
@@ -567,8 +572,12 @@ func open_profile(session: String) -> bool:
 	ui.open_modal(Lang.t("Аккаунт"), "dialog")
 	lock_window()
 	UiKit.label(ui.modal_body, Lang.t("Открываем поселение…"), 20, UiKit.BRONZE).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var generation := int(ui.profile_generation)
 	var ok: bool = await ui.load_switched_state()
-	refresh_profile_info(session)
+	if generation != int(ui.profile_generation):
+		return false
+	if ok:
+		refresh_profile_info(session)
 	ui.close_modal()
 	if not ok:
 		show_reconnect()
@@ -577,12 +586,15 @@ func open_profile(session: String) -> bool:
 ## The server's summary of the active profile into the saved list (nickname, settlement, world, address).
 func refresh_profile_info(session := "") -> void:
 	var key := session if not session.is_empty() else str(ui.session)
-	if not AccountVault.SessionStore.is_device(key):
+	if not AccountVault.SessionStore.is_device(key) or vault.profile(key).is_empty():
 		return
+	var generation := int(ui.profile_generation)
 	var me: Dictionary = await ui.send_request("auth/me", null, false, 10.0, "", "", Callable(), PackedStringArray(), key)
+	if generation != int(ui.profile_generation) or str(ui.session) != key or vault.profile(key).is_empty() or me.get("cancelled", false):
+		return
 	if me.get("playerId") is String:
 		vault.remember(key, me)
-	elif ui.state.get("city") is Dictionary and str(ui.session) == key:
+	elif not str(ui.player_id).is_empty() and str(ui.state.get("playerId", "")) == str(ui.player_id) and ui.state.get("city") is Dictionary:
 		vault.remember(key, {"playerId": str(ui.state.get("playerId", "")), "settlement": str(ui.state.city.get("name", ""))})
 	if vault.changed:
 		await vault.save()
@@ -599,15 +611,16 @@ func no_settlement_for_active() -> void:
 ## A launch whose profile could not be reached: try again (never a new base).
 func show_reconnect() -> void:
 	ui.open_modal(Lang.t("Нет связи"), "dialog")
-	UiKit.label(ui.modal_body, Lang.t("Не удалось подключиться к поселению. Проверьте интернет и повторите — ваш профиль сохранён на этом компьютере."), 19, UiKit.INK)
+	lock_window()
+	UiKit.label(ui.modal_body, Lang.t("Не удалось подключиться к поселению. Проверьте интернет и повторите — ваш профиль сохранён на этом устройстве."), 19, UiKit.INK)
 	ui.modal_footer.show()
 	var again: Button = ui.v6_panels.menu_view.styled(ui.button(ui.modal_footer, Lang.t("Повторить"), func():
-		ui.close_modal()
-		var ok: bool = await ui.load_switched_state()
-		if not ok:
-			show_reconnect()), "primary", 19, 52)
+		await open_profile(str(ui.session))), "primary", 19, 52)
 	again.custom_minimum_size.x = 220
-	again.grab_focus.call_deferred()
+	if vault.profiles().size() > 1:
+		var other: Button = ui.v6_panels.menu_view.styled(ui.button(ui.modal_footer, Lang.t("Сменить аккаунт"), show_switch), "secondary", 18, 52)
+		other.name = "SwitchAccount"
+	focus_if_visible.call_deferred(again)
 
 func finish_after() -> void:
 	if after_choice.is_valid():
@@ -624,16 +637,223 @@ func back_to_start(text: String) -> void:
 		if not text.is_empty():
 			ui.message.text = text
 
-## The old way for a 1032 owner without a key on this computer: the ChatGPT confirmation of 1032
-## (main.gd begin_main_login → import-old) on a fresh key, which becomes a profile of this computer.
-func restore_with_chatgpt() -> void:
-	var fresh := AccountVault.new_session()
-	vault.remember(fresh, {"guest": false})
+# A separate, opt-in recovery screen for a previously migrated town.
+# The normal login, guest creation and email linking never contact the old Site.
+func recovery_available() -> bool:
+	if ui.endpoint == ui.LIVE_SERVER and ui.OLD_SERVER == ui.OLD_SERVER_URL:
+		return true
+	# Isolated QA must use two local servers. Never send a Site session to a staging override.
+	for origin: String in [ui.endpoint, ui.OLD_SERVER]:
+		if not origin.begins_with("http://127.0.0.1:"):
+			return false
+		var port := origin.trim_prefix("http://127.0.0.1:")
+		if not port.is_valid_int() or int(port) < 1 or int(port) > 65535 or port != str(int(port)):
+			return false
+	return true
+
+func pending_recovery() -> Dictionary:
+	var item: Variant = vault.data.get("pending_legacy")
+	if not item is Dictionary or not recovery_available():
+		return {}
+	var key := str(item.get("key", ""))
+	var proof := str(item.get("proof", ""))
+	var ttl := float(item.get("until", 0)) - Time.get_unix_time_from_system()
+	if item.get("server") != ui.endpoint or item.get("site") != ui.OLD_SERVER or item.get("active") != vault.active():
+		return {}
+	if not AccountVault.SessionStore.is_device(key) or not vault.profile(key).is_empty() or key == str(ui.session):
+		return {}
+	if ttl <= 0 or ttl > 300.0 or proof.length() != 64 or not proof.is_valid_hex_number(false):
+		return {}
+	return item
+
+func recovery_button(parent: Container, id: String, title: String, action: Callable, kind := "secondary") -> Button:
+	var menu = ui.v6_panels.menu_view
+	var control: Button = menu.styled(ui.button(parent, title, action), kind, 18, 50)
+	control.name = id
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return control
+
+func show_recovery(status := "") -> void:
+	if signing or creating or not recovery_available():
+		return
+	# If iOS closed the app during Safari, return here to resume with the sealed proof.
+	ui.open_modal(Lang.t("Восстановление города"), "account")
+	lock_window()
+	var body: Container = ui.modal_body
+	var item := pending_recovery()
+	if item.is_empty():
+		UiKit.label(body, Lang.t("Для города, который вы перенесли из старой веб-игры. Подтвердите прежний аккаунт ChatGPT в браузере. Другие города останутся на устройстве."), 18, UiKit.INK)
+		recovery_button(body, "LegacyStart", Lang.t("Восстановить из веб-игры"), start_recovery, "primary")
+	else:
+		var plate := KitMore.CodePlate.new()
+		plate.name = "LoginCode"
+		plate.code = str(item.proof).sha256_text().left(8).to_upper()
+		plate.accessibility_name = Lang.t("Код подтверждения: ") + plate.code
+		body.add_child(plate)
+		UiKit.label(body, Lang.t("В течение 5 минут введите эти 8 знаков только на сайте DRENOVAR. Нажмите «Разрешить вход», затем вернитесь в игру и проверьте вход."), 17, UiKit.INK)
+		recovery_button(body, "LegacyBrowser", Lang.t("Открыть старую игру в браузере"), open_recovery_site, "primary")
+		recovery_button(body, "LegacyCheck", Lang.t("Проверить вход"), check_recovery)
+	recovery_button(body, "LegacyCancel", Lang.t("Назад"), cancel_recovery, "tertiary")
+	var note := UiKit.label(body, status, 17, UiKit.WARN)
+	note.name = "LegacyStatus"
+	note.visible = not status.is_empty()
+
+func cancel_recovery() -> void:
+	if signing:
+		return
+	signing = true
+	vault.data.erase("pending_legacy")
 	await vault.save()
-	ui.chatgpt_restore_session = fresh
-	ui.close_modal()
-	ui.modal_required = false
-	await ui.begin_main_login()
+	signing = false
+	show_email("login")
+
+func start_recovery() -> void:
+	if signing or creating or not recovery_available():
+		return
+	signing = true
+	var generation := int(ui.profile_generation)
+	vault.data.pending_legacy = {"server":ui.endpoint, "site":ui.OLD_SERVER, "active":vault.active(),
+		"key":AccountVault.new_session(), "proof":Crypto.new().generate_random_bytes(32).hex_encode(),
+		"until":Time.get_unix_time_from_system() + 300.0}
+	var saved := await vault.save()
+	signing = false
+	if not saved:
+		vault.data.erase("pending_legacy")
+	if generation == int(ui.profile_generation):
+		show_recovery("" if saved else Lang.t("Не удалось сохранить ключ на устройстве. Проверьте свободное место и повторите."))
+
+func open_recovery_site() -> void:
+	if signing:
+		return
+	var item := pending_recovery()
+	if item.is_empty():
+		show_recovery(Lang.t("Код истёк. Начните восстановление снова."))
+		return
+	if OS.shell_open(str(ui.OLD_SERVER) + "/api/native/approve?challenge=" + str(item.proof).sha256_text()) != OK:
+		show_recovery(Lang.t("Не удалось открыть браузер. Повторите попытку."))
+
+func recovery_current(item: Dictionary, generation: int) -> bool:
+	return int(ui.profile_generation) == generation and pending_recovery().get("key") == item.key
+
+func check_recovery() -> void:
+	if signing or creating:
+		return
+	var item := pending_recovery()
+	if item.is_empty():
+		show_recovery(Lang.t("Код истёк. Начните восстановление снова."))
+		return
+	signing = true
+	var generation := int(ui.profile_generation)
+	var check: Button = ui.modal_body.find_child("LegacyCheck", true, false)
+	if is_instance_valid(check):
+		check.disabled = true
+		check.text = Lang.t("Проверяем…")
+	var error := await recover_profile(item, generation)
+	signing = false
+	if generation == int(ui.profile_generation) and is_instance_valid(check):
+		show_recovery(error)
+
+func recover_profile(item: Dictionary, generation: int) -> String:
+	var retry := Lang.t("Не удалось проверить вход. Проверьте связь и повторите.")
+	var expired := Lang.t("Код истёк. Начните восстановление снова.")
+	var missing := Lang.t("Для этого аккаунта перенос не подтверждён. Проверьте, что в браузере открыт прежний аккаунт.")
+	var key := str(item.key)
+	# If the response was lost after the alias was committed, check that key first.
+	# Do not consume a second browser confirmation or replace another local profile.
+	var me := {}
+	if item.get("importing", false):
+		me = await ui.send_request("auth/me", null, true, 12.0, "", "", Callable(), PackedStringArray(), key)
+		if not recovery_current(item, generation):
+			return expired
+		if not me.has("playerId") and int(me.get("httpStatus", 0)) != 404:
+			return retry
+	if not me.has("playerId"):
+		var meta: Dictionary = await ui.send_request("auth/info", null, false, 10.0, "", "", Callable(), PackedStringArray(), key)
+		if not recovery_current(item, generation):
+			return expired
+		if not meta.get("owner_login", false):
+			return Lang.t("Сервер не подтвердил доступность восстановления. Повторите позже.")
+		var exchange: Dictionary = await ui.send_request("native/exchange", {"proof": item.proof}, true, 15.0, "", ui.OLD_SERVER)
+		if not recovery_current(item, generation):
+			return expired
+		if int(exchange.get("httpStatus", 0)) == 410:
+			vault.data.erase("pending_legacy")
+			await vault.save()
+			return expired
+		if exchange.get("pending", false):
+			return Lang.t("Подтверждение ещё не получено. Завершите вход в браузере.")
+		var prior := str(exchange.get("session", ""))
+		if not AccountVault.SessionStore.valid(prior) or AccountVault.SessionStore.is_device(prior):
+			return retry
+		item.importing = true
+		if not await vault.save() or not recovery_current(item, generation):
+			return retry
+		# Only the trusted production Worker verifies this short-lived Site session.
+		# It is never written to the vault and never sent with the active town's key.
+		var result: Dictionary = await ui.send_request("auth/import-old", {"oldSession": prior}, true, 45.0, "", "", Callable(), PackedStringArray(), key)
+		if not recovery_current(item, generation):
+			return expired
+		if int(result.get("httpStatus", 0)) in [401,403,409] and not result.get("retryable",false):
+			vault.data.erase("pending_legacy")
+			await vault.save()
+			return expired if result.get("oldLogin", false) else missing
+		if not result.get("linked", false) or not result.get("sharedServer", false) or result.get("imported", true) or not result.get("playerId") is String or result.playerId.is_empty():
+			return retry
+		item.player = result.playerId
+		if not await vault.save() or not recovery_current(item, generation):
+			return retry
+		me = await ui.send_request("auth/me", null, true, 12.0, "", "", Callable(), PackedStringArray(), key)
+	if not recovery_current(item, generation):
+		return expired
+	if not me.get("playerId") is String or me.playerId.is_empty() or me.playerId != item.get("player",me.playerId) or me.get("guest", true):
+		return retry
+	var migrated := false
+	for method in me.get("methods", []):
+		if method is Dictionary and method.get("kind") == "chatgpt":
+			migrated = true
+	if not migrated:
+		return missing
+	var before := vault.data.duplicate(true)
+	remember_verified(key, me)
+	vault.set_active(key)
+	vault.set_stage("done")
+	vault.data.erase("pending_legacy")
+	if not await vault.save():
+		vault.data = before
+		return Lang.t("Не удалось сохранить ключ на устройстве. Проверьте свободное место и повторите.")
+	if generation != int(ui.profile_generation):
+		return ""
+	if await open_profile(key) and str(ui.session) == key and str(ui.player_id) == str(me.playerId) and ui.state.get("playerId") == me.playerId:
+		show_recovered(me, key)
+	return ""
+
+# Only a server-confirmed, nonempty player ID can replace older device
+# keys. Otherwise a second recovery could leave a second entry after sign-out.
+func remember_verified(key: String, profile: Dictionary) -> void:
+	var id := str(profile.playerId) if profile.get("playerId") is String else ""
+	if not id.is_empty():
+		for entry: Dictionary in vault.profiles().duplicate():
+			if entry.get("session", "") != key and entry.get("playerId") == id:
+				vault.forget_profile(str(entry.session))
+	vault.remember(key, profile)
+
+func show_recovered(me: Dictionary, key: String) -> void:
+	ui.open_modal(Lang.t("Город восстановлен"), "account")
+	var buildings: Array = ui.state.get("v6", {}).get("buildings", [])
+	var level_five := 0
+	for building in buildings:
+		if int(building.get("level",0)) == 5:
+			level_five += 1
+	UiKit.label(ui.modal_body, describe(me), 21, UiKit.BRONZE)
+	UiKit.label(ui.modal_body, Lang.t("Ратуша") + " " + str(int(me.get("hall",1))) + "   ·   " + Lang.t("Зданий уровня V") + " " + str(level_five), 18, UiKit.INK)
+	if email_of(me).is_empty():
+		UiKit.label(ui.modal_body, Lang.t("Убедитесь, что это ваш город. Для входа на новом устройстве привяжите почту и подтвердите её кодом из письма."), 17, UiKit.INK)
+		recovery_button(ui.modal_body, "RecoveryEmail", Lang.t("Привязать Gmail или другую почту"), func():
+			if key == str(ui.session) and key == vault.active() and me.playerId == str(ui.player_id) and me.playerId == ui.state.get("playerId"):
+				show_email("link"), "primary")
+	else:
+		UiKit.label(ui.modal_body, Lang.t("Почта уже привязана") + " · " + email_of(me), 17, UiKit.INK)
+	recovery_button(ui.modal_body, "RecoveryClose", Lang.t("Закрыть"), ui.close_modal, "tertiary")
 
 ## main.gd after the ChatGPT restore linked the fresh key to the 1032 base.
 func chatgpt_restored(session: String) -> void:
@@ -646,6 +866,11 @@ func chatgpt_restored(session: String) -> void:
 
 ## purpose "link": save the open settlement with this address; "login": open the settlement of an address.
 func show_email(purpose: String, email := "", status := "") -> void:
+	if waiting_for_town():
+		show_reconnect()
+		return
+	if signing:
+		return
 	var menu = ui.v6_panels.menu_view
 	ui.open_modal(Lang.t("Сохранение поселения") if purpose == "link" else Lang.t("Вход по почте"), "account")
 	if first_launch:
@@ -664,18 +889,122 @@ func show_email(purpose: String, email := "", status := "") -> void:
 	ui.modal_body.add_child(field)
 	var send: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Получить код"), func(): send_code(field.text)), "primary", 20, 54)
 	send.name = "SendCode"
-	if purpose == "login" and ui.OLD_SERVER_URL != "" and ui.endpoint == ui.LIVE_SERVER:
-		var old: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Восстановить поселение версии 1032 через ChatGPT"), restore_with_chatgpt), "tertiary", 16, 44)
-		old.name = "RestoreChatGPT"
-		old.tooltip_text = Lang.t("Для владельца поселения, созданного до сборки 1033, если ключ на этом компьютере не сохранился.")
+	if purpose == "login":
+		var ways := HBoxContainer.new()
+		ways.add_theme_constant_override("separation", 10)
+		ui.modal_body.add_child(ways)
+		recovery_button(ways, "EnterPair", Lang.t("Ввести код подключения"), show_pair)
+		if recovery_available():
+			recovery_button(ways, "LegacyRecovery", Lang.t("Нет доступа к старой игре?"), show_recovery, "tertiary")
 	var back: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Назад"), func(): email_back(purpose)), "tertiary", 18, 48)
 	back.name = "EmailBack"
 	var note: Label = UiKit.label(ui.modal_body, status, 17, UiKit.WARN)
 	note.name = "EmailStatus"
 	note.visible = not status.is_empty()
-	field.grab_focus.call_deferred()
+	if ui.pc_profile != null:
+		focus_if_visible.call_deferred(field)
+
+## A device code is a one-time way to bring a settlement from a previous installation.
+## Never alias the key of an existing profile, even when the player has a guest open.
+func show_pair(status := "") -> void:
+	if signing or creating:
+		return
+	var menu = ui.v6_panels.menu_view
+	ui.open_modal(Lang.t("Код подключения"), "account")
+	lock_window()
+	UiKit.label(ui.modal_body, Lang.t("В старой игре откройте «Меню → Аккаунт → Получить код подключения». Введите здесь 16 знаков в течение 10 минут. Другие профили останутся на устройстве."), 17, UiKit.INK)
+	var field := LineEdit.new()
+	field.name = "PairInput"
+	field.placeholder_text = "XXXX XXXX XXXX XXXX"
+	field.max_length = 24
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field.custom_minimum_size = Vector2(0, 54)
+	field.add_theme_font_size_override("font_size", 22)
+	field.text_submitted.connect(accept_pair)
+	ui.modal_body.add_child(field)
+	var go: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Открыть мой город"), func(): accept_pair(field.text)), "primary", 20, 54)
+	go.name = "PairAccept"
+	var back: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Назад"), func(): show_email("login")), "tertiary", 18, 48)
+	back.name = "PairBack"
+	var note: Label = UiKit.label(ui.modal_body, status, 17, UiKit.WARN)
+	note.name = "EmailStatus"
+	note.visible = not status.is_empty()
+	if ui.pc_profile != null:
+		focus_if_visible.call_deferred(field)
+
+func accept_pair(text: String) -> void:
+	if signing or creating:
+		return
+	var code := text.strip_edges().replace(" ", "").replace("-", "").to_upper()
+	if code.length() != 16 or code.begins_with("+") or not code.is_valid_hex_number(false):
+		email_status(Lang.t("Введите 16 знаков кода подключения. Допустимы цифры и буквы A–F."))
+		return
+	var go: Button = ui.modal_body.find_child("PairAccept", true, false)
+	if go == null:
+		return
+	signing = true
+	go.disabled = true
+	go.text = Lang.t("Проверяем…")
+	ui.modal_body.find_child("PairBack", true, false).disabled = true
+	var field: LineEdit = ui.modal_body.find_child("PairInput", true, false)
+	field.release_focus()
+	field.editable = false
+	var generation := int(ui.profile_generation)
+	var failure := await pair_profile(code, generation)
+	signing = false
+	if not failure.is_empty() and generation == int(ui.profile_generation) and is_instance_valid(go):
+		show_pair(failure)
+
+func pair_profile(code: String, generation: int) -> String:
+	# The server accepts a retry for the same key if the first answer was lost.
+	# Seal the key before sending. Store only the digest of the short-lived code.
+	var digest := code.sha256_text()
+	var key := str(vault.data.get("pending_pair", ""))
+	if digest != vault.data.get("pair_digest", "") or not AccountVault.SessionStore.is_device(key) or not vault.profile(key).is_empty() or key == str(ui.session):
+		key = AccountVault.new_session()
+	vault.data.pending_pair = key
+	vault.data.pair_digest = digest
+	if not await vault.save():
+		return Lang.t("Не удалось сохранить ключ на устройстве. Проверьте свободное место и повторите.")
+	if generation != int(ui.profile_generation):
+		return ""
+	var answer: Dictionary = await ui.send_request("pair/accept", {"code": code}, true, 20.0, "", "", Callable(), PackedStringArray(), key)
+	if generation != int(ui.profile_generation) or answer.get("cancelled", false):
+		return ""
+	if not answer.get("paired", false) or not answer.get("playerId") is String or str(answer.playerId).is_empty():
+		if int(answer.get("httpStatus", 0)) == 409 and not answer.get("retryable", false):
+			return Lang.t("Код неверен, истёк или уже использован. Получите новый код в старой игре.")
+		return Lang.t("Не удалось подключиться. Проверьте связь и повторите ввод того же кода.")
+	var before := vault.data.duplicate(true)
+	# A revoked link may have the right player ID but no longer open the city.
+	# Use the confirmed key. Keep an independent login inside the sealed record until sign-out.
+	var previous: Dictionary = {}
+	for entry: Dictionary in vault.profiles():
+		if str(entry.get("playerId", "")) == str(answer.playerId):
+			previous = entry
+			vault.forget_profile(str(entry.session))
+			break
+	var paired := vault.remember(key, {"playerId": answer.playerId, "guest": false})
+	paired.paired = true
+	if not previous.is_empty():
+		if not previous.get("paired", false):
+			paired.previous_session = str(previous.session)
+		elif previous.has("previous_session"):
+			paired.previous_session = str(previous.previous_session)
+	vault.data.erase("pending_pair")
+	vault.data.erase("pair_digest")
+	vault.set_active(key)
+	vault.set_stage("done")
+	if not await vault.save():
+		vault.data = before
+		return Lang.t("Не удалось сохранить ключ на устройстве. Проверьте свободное место и повторите.")
+	if generation == int(ui.profile_generation):
+		await open_profile(key)
+	return ""
 
 func email_back(purpose: String) -> void:
+	if signing:
+		return
 	if purpose == "login":
 		back_to_start("")
 	elif vault.stage() == "choice":
@@ -700,6 +1029,8 @@ func send_code(email: String) -> void:
 		email_status(Lang.t("Введите корректный адрес почты."))
 		return
 	signing = true
+	var generation := int(ui.profile_generation)
+	var window := int(ui.modal_generation)
 	var button: Button = ui.modal_body.find_child("SendCode", true, false)
 	if button == null:
 		button = ui.modal_body.find_child("ResendCode", true, false)
@@ -709,6 +1040,8 @@ func send_code(email: String) -> void:
 	var answer: Dictionary = await ui.send_request("auth/email/send", {"email": email, "purpose": email_state.purpose, "lang": Lang.language}, true, 25.0,
 		"", "", Callable(), PackedStringArray(), str(email_state.session))
 	signing = false
+	if generation != int(ui.profile_generation) or window != int(ui.modal_generation) or answer.get("cancelled", false):
+		return
 	if answer.get("sent", false):
 		email_state.email = email
 		email_state.hint = str(answer.get("hint", email))
@@ -739,7 +1072,7 @@ func email_error(answer: Dictionary) -> String:
 		"EMAIL_SEND_FAILED":
 			return Lang.t("Письмо не отправилось. Проверьте адрес и попробуйте ещё раз.")
 		"NO_ACCOUNT":
-			return Lang.t("На этом компьютере нет открытого поселения для сохранения.")
+			return Lang.t("На этом устройстве нет открытого поселения для сохранения.")
 	if answer.get("transportFailure", false):
 		return Lang.t("Нет связи с сервером. Проверьте интернет и повторите.")
 	return ui.calm_error(str(answer.get("error", Lang.t("Сервер не ответил"))))
@@ -806,7 +1139,8 @@ func show_code_entry(status := "") -> void:
 		again.text = (Lang.t("Отправить ещё раз через %d с") % left) if left > 0 else Lang.t("Отправить код ещё раз")
 	tick.timeout.connect(update)
 	update.call()
-	field.grab_focus.call_deferred()
+	if ui.pc_profile != null:
+		focus_if_visible.call_deferred(field)
 
 func verify_code(code: String) -> void:
 	if signing:
@@ -819,18 +1153,24 @@ func verify_code(code: String) -> void:
 		email_status(Lang.t("Введите 6 цифр из письма."))
 		return
 	signing = true
+	var generation := int(ui.profile_generation)
+	var window := int(ui.modal_generation)
 	var button: Button = ui.modal_body.find_child("VerifyCode", true, false)
 	if button != null:
 		button.disabled = true
 		button.text = Lang.t("Проверяем…")
 	var answer: Dictionary = {}
 	for attempt in 3:
+		if generation != int(ui.profile_generation) or window != int(ui.modal_generation):
+			break
 		answer = await ui.send_request("auth/email/verify", {"email": email_state.email, "code": digits, "purpose": email_state.purpose}, true, 20.0,
 			"", "", Callable(), PackedStringArray(), str(email_state.session))
 		if not ui.transient_failure(answer):
 			break
 		await get_tree().create_timer(1.5).timeout
 	signing = false
+	if generation != int(ui.profile_generation) or window != int(ui.modal_generation) or answer.get("cancelled", false):
+		return
 	match str(answer.get("code", "")):
 		"CODE_INVALID":
 			show_code_entry(Lang.t("Неверный код. Осталось попыток: %d.") % int(answer.get("attemptsLeft", 0)) if answer.get("attemptsLeft") != null else Lang.t("Введите 6 цифр из письма."))
@@ -857,9 +1197,11 @@ func signed_in(answer: Dictionary, session: String, purpose: String) -> void:
 			show_conflict(answer)
 			return
 	if purpose == "link":
+		if session != str(ui.session) or vault.profile(session).is_empty():
+			return
 		if answer.get("linked", false):
 			if answer.get("profile") is Dictionary:
-				vault.remember(str(ui.session), answer.profile)
+				vault.remember(session, answer.profile)
 			vault.set_stage("done")
 			await vault.save()
 			ui.diagnostics.log_event("settlement_saved", {}, Time.get_unix_time_from_system(), false)
@@ -868,15 +1210,15 @@ func signed_in(answer: Dictionary, session: String, purpose: String) -> void:
 			show_code_entry(email_error(answer))
 		return
 	if answer.get("signedIn", false) and answer.get("profile") is Dictionary:
-		# The same settlement already saved on this computer under an older key: one entry is enough.
-		for entry: Dictionary in vault.profiles().duplicate():
-			if entry.get("session", "") != session and str(entry.get("playerId", "")) == str(answer.profile.get("playerId", "")) and not str(entry.get("playerId", "")).is_empty():
-				vault.forget_profile(str(entry.session))
-		vault.remember(session, answer.profile)
+		var before := vault.data.duplicate(true)
+		remember_verified(session, answer.profile)
 		vault.set_active(session)
 		vault.set_stage("done")
 		vault.data.pending_guest = ""
-		await vault.save()
+		if not await vault.save():
+			vault.data = before
+			back_to_start(Lang.t("Не удалось сохранить ключ на устройстве. Проверьте свободное место и повторите."))
+			return
 		ui.diagnostics.log_event("signed_in", {"via": "email"}, Time.get_unix_time_from_system(), false)
 		if await open_profile(session):
 			ui.message.text = Lang.t("Вы вошли: %s") % describe(answer.profile)
@@ -895,7 +1237,7 @@ func show_saved(profile: Dictionary) -> void:
 	var address: Label = UiKit.label(ui.modal_body, str(email_state.get("email", "")), 21, UiKit.BRONZE, UiKit.LABEL_FONT, false)
 	address.name = "SavedAddress"
 	address.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	UiKit.label(ui.modal_body, Lang.t("На другом компьютере или после переустановки нажмите «Войти в существующий аккаунт» и введите код из письма."), 17, UiKit.INK_MUTED)
+	UiKit.label(ui.modal_body, Lang.t("На другом устройстве или после переустановки нажмите «Войти в существующий аккаунт» и введите код из письма."), 17, UiKit.INK_MUTED)
 	var nick := str(profile.get("nickname", "")) if profile.get("nickname") != null else ""
 	if nick.is_empty():
 		UiKit.section_header(ui.modal_body, Lang.t("Имя в мире"))
@@ -920,13 +1262,14 @@ func show_saved(profile: Dictionary) -> void:
 		var note: Label = UiKit.label(ui.modal_body, "", 17, UiKit.WARN)
 		note.name = "NicknameStatus"
 		note.hide()
-		field.grab_focus.call_deferred()
+		if ui.pc_profile != null:
+			focus_if_visible.call_deferred(field)
 	else:
 		ui.modal_footer.show()
 		var ok: Button = menu.styled(ui.button(ui.modal_footer, Lang.t("Готово"), saved_done), "primary", 19, 52)
 		ok.name = "SavedDone"
 		ok.custom_minimum_size.x = 220
-		ok.grab_focus.call_deferred()
+		focus_if_visible.call_deferred(ok)
 
 func saved_done() -> void:
 	ui.close_modal()
@@ -987,21 +1330,21 @@ func show_conflict(answer: Dictionary) -> void:
 		ui.close_modal()
 		finish_after()), "tertiary", 18, 50)
 	stay.name = "ConflictStay"
-	go.grab_focus.call_deferred()
+	focus_if_visible.call_deferred(go)
 
 func switch_with_ticket(ticket: String) -> void:
 	if signing or ticket.is_empty():
 		return
 	signing = true
+	var generation := int(ui.profile_generation)
+	var window := int(ui.modal_generation)
 	var fresh := AccountVault.new_session()
 	var answer: Dictionary = await ui.send_request("auth/switch", {"ticket": ticket}, true, 15.0, "", "", Callable(), PackedStringArray(), fresh)
 	signing = false
+	if generation != int(ui.profile_generation) or window != int(ui.modal_generation) or answer.get("cancelled", false):
+		return
 	if answer.get("signedIn", false) and answer.get("profile") is Dictionary:
-		vault.remember(fresh, answer.profile)
-		vault.set_active(fresh)
-		vault.set_stage("done")
-		await vault.save()
-		await open_profile(fresh)
+		await signed_in(answer, fresh, "login")
 		return
 	link_result(ui.calm_error(str(answer.get("error", Lang.t("Сервер не ответил")))))
 
@@ -1013,7 +1356,7 @@ func link_result(text: String, success := false) -> void:
 		ui.close_modal()
 		finish_after()), "primary", 19, 52)
 	ok.custom_minimum_size.x = 220
-	ok.grab_focus.call_deferred()
+	focus_if_visible.call_deferred(ok)
 
 static func describe(profile: Dictionary) -> String:
 	var parts := PackedStringArray()
@@ -1029,13 +1372,19 @@ static func describe(profile: Dictionary) -> String:
 
 # ------------------------------------------------------------------ Menu → Account → Switch account
 
+## With a new device key and no state yet, the scene underneath can still be the old town.
+## Allow retrying or selecting a saved device key. Do not offer actions on the old town.
+func waiting_for_town() -> bool:
+	return not first_launch and not vault.active().is_empty() and str(ui.player_id).is_empty()
+
 func show_switch() -> void:
+	var reconnect := waiting_for_town()
 	var menu = ui.v6_panels.menu_view
-	ui.open_modal(Lang.t("Сменить аккаунт"), "full", Lang.t("ПРОФИЛИ НА ЭТОМ КОМПЬЮТЕРЕ"))
-	if first_launch or vault.active().is_empty():
+	ui.open_modal(Lang.t("Сменить аккаунт"), "full", Lang.t("ПРОФИЛИ НА ЭТОМ УСТРОЙСТВЕ"))
+	if first_launch or vault.active().is_empty() or str(ui.player_id).is_empty():
 		lock_window()
 	menu.oak_column(menu.settlement_card() if not str(ui.player_id).is_empty() and str(ui.player_id) != LOCAL_PLAYER else menu.game_card())
-	UiKit.section_header(ui.modal_body, Lang.t("Профили на этом компьютере"))
+	UiKit.section_header(ui.modal_body, Lang.t("Профили на этом устройстве"))
 	var ordered: Array = vault.profiles().duplicate()
 	ordered.sort_custom(func(a, b): return float(a.get("used", 0)) > float(b.get("used", 0)))
 	for entry: Dictionary in ordered:
@@ -1058,12 +1407,18 @@ func show_switch() -> void:
 		else:
 			var open: Button = card.add_action(Lang.t("Открыть"), "secondary", Vector2(170, 48))
 			open.name = "OpenProfile"
-			open.pressed.connect(leave_then.bind(switch_saved.bind(str(entry.session))))
-	var another: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Войти под другой почтой"), leave_then.bind(show_email.bind("login"))), "primary", 20, 54)
-	another.name = "SignInAnother"
+			var select := switch_saved.bind(str(entry.session))
+			open.pressed.connect(select if reconnect else leave_then.bind(select))
+	if not reconnect:
+		var another: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Войти в другой аккаунт"), leave_then.bind(show_email.bind("login"))), "primary", 20, 54)
+		another.name = "SignInAnother"
+		var transfer: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Ввести код подключения"), leave_then.bind(show_pair)), "secondary", 18, 48)
+		transfer.name = "EnterPair"
 	var back: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Назад"), func():
 		if first_launch or vault.active().is_empty():
 			show_choice()
+		elif waiting_for_town():
+			show_reconnect()
 		else:
 			ui.show_account()), "tertiary", 18, 48)
 	back.name = "SwitchBack"
@@ -1075,16 +1430,18 @@ func ways_text(entry: Dictionary) -> String:
 			var kind := str(m.get("kind", ""))
 			if kind == "email":
 				kinds.append(str(m.get("hint", Lang.t("почта"))) if not str(m.get("hint", "")).is_empty() else Lang.t("почта"))
-			else:
-				kinds.append({"google": "Google", "chatgpt": "ChatGPT"}.get(kind, kind))
-	return Lang.t("гость, не сохранено") if kinds.is_empty() else ", ".join(kinds)
+	if not kinds.is_empty():
+		return ", ".join(kinds)
+	return Lang.t("гость, не сохранено") if is_guest(str(entry.get("session", ""))) else Lang.t("Почта не привязана")
 
 ## Before leaving an unsaved guest: offer to save it (skippable); it stays in the list either way.
 func leave_then(next: Callable) -> void:
+	if signing:
+		return
 	if not first_launch and is_guest(str(ui.session)):
 		after_choice = next
 		ui.open_modal(Lang.t("Поселение не сохранено"), "account")
-		UiKit.label(ui.modal_body, Lang.t("Гостевое поселение открывается только на этом компьютере. Сохранить его по почте, прежде чем перейти?"), 19, UiKit.INK)
+		UiKit.label(ui.modal_body, Lang.t("Гостевое поселение открывается только на этом устройстве. Сохранить его по почте, прежде чем перейти?"), 19, UiKit.INK)
 		var row := VBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
 		ui.modal_body.add_child(row)
@@ -1095,17 +1452,26 @@ func leave_then(next: Callable) -> void:
 			ui.close_modal()
 			finish_after()), "tertiary", 19, 50)
 		skip.name = "OfferSkip"
-		save.grab_focus.call_deferred()
+		focus_if_visible.call_deferred(save)
 		return
 	next.call()
 
 func switch_saved(session: String) -> void:
-	if session == str(ui.session) and not first_launch:
+	if signing:
+		return
+	if session == str(ui.session) and not first_launch and not waiting_for_town():
 		ui.close_modal()
 		return
+	signing = true
+	var before := vault.data.duplicate(true)
 	vault.set_active(session)
 	vault.set_stage("done")
-	await vault.save()
+	var saved := await vault.save()
+	signing = false
+	if not saved:
+		vault.data = before
+		ui.message.text = Lang.t("Не удалось сохранить ключ на устройстве. Проверьте свободное место и повторите.")
+		return
 	await open_profile(session)
 
 # ------------------------------------------------------------------ Menu → Account
@@ -1118,15 +1484,15 @@ func account_section(parent: Container) -> void:
 	var email := email_of(entry)
 	var line := ""
 	if not email.is_empty():
-		line = Lang.t("Поселение сохранено за адресом %s. На другом компьютере войдите по коду из письма.") % email
+		line = Lang.t("Поселение сохранено за адресом %s. На другом устройстве войдите по коду из письма.") % email
 	elif is_guest(str(ui.session)):
-		line = Lang.t("Поселение ещё не сохранено: оно открывается только на этом компьютере. Сохраните его по почте — пароль не нужен.")
+		line = Lang.t("Поселение ещё не сохранено: оно открывается только на этом устройстве. Сохраните его по почте — пароль не нужен.")
 	else:
 		line = Lang.t("Почта не привязана. Привяжите её, чтобы входить в это поселение по коду из письма.")
 	var text: Label = UiKit.label(parent, line, 17, UiKit.INK_MUTED)
 	text.name = "AccountSaveLine"
 	if email.is_empty():
-		var save: Button = menu.styled(ui.button(parent, Lang.t("Сохранить поселение") if is_guest(str(ui.session)) else Lang.t("Привязать почту"), func(): show_email("link")), "primary", 19, 52)
+		var save: Button = menu.styled(ui.button(parent, Lang.t("Сохранить поселение") if is_guest(str(ui.session)) else Lang.t("Привязать Gmail или другую почту"), func(): show_email("link")), "primary", 19, 52)
 		save.name = "AccountSave"
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -1147,17 +1513,19 @@ func ask_sign_out() -> void:
 	if is_guest(str(ui.session)):
 		UiKit.label(ui.modal_body, Lang.t("Это гостевое поселение не сохранено. После выхода вернуться в него будет нельзя."), 19, UiKit.WARN)
 	elif not email.is_empty():
-		UiKit.label(ui.modal_body, Lang.t("На этом компьютере вход будет закрыт. Вернуться можно в любой момент по коду, который придёт на %s.") % email, 19, UiKit.INK)
+		UiKit.label(ui.modal_body, Lang.t("На этом устройстве вход будет закрыт. Вернуться можно в любой момент по коду, который придёт на %s.") % email, 19, UiKit.INK)
 	else:
-		UiKit.label(ui.modal_body, Lang.t("На этом компьютере вход будет закрыт. Почта не привязана: вернуться можно будет только через восстановление версии 1032."), 19, UiKit.WARN)
+		UiKit.label(ui.modal_body, Lang.t("Почта не привязана. Перед выходом сохраните поселение по почте, чтобы не потерять доступ."), 19, UiKit.WARN)
 	ui.modal_footer.show()
 	var cancel: Button = menu.styled(ui.button(ui.modal_footer, Lang.t("Отмена"), ui.show_account), "tertiary", 18, 52)
 	cancel.name = "SignOutCancel"
 	cancel.custom_minimum_size.x = 170
-	if is_guest(str(ui.session)):
+	if email.is_empty():
 		var save: Button = menu.styled(ui.button(ui.modal_footer, Lang.t("Сначала сохранить"), func(): show_email("link")), "primary", 18, 52)
 		save.name = "SignOutSave"
 		save.custom_minimum_size.x = 210
+		if not is_guest(str(ui.session)):
+			return
 	var go: Button = menu.styled(ui.button(ui.modal_footer, Lang.t("Выйти"), sign_out), "danger", 19, 52)
 	go.name = "SignOutConfirm"
 	go.custom_minimum_size.x = 170
@@ -1165,14 +1533,30 @@ func ask_sign_out() -> void:
 ## The key of this profile leaves this computer; the settlement stays on the server. The start window
 ## follows (sign in with a code or a new settlement); the other saved profiles stay.
 func sign_out() -> void:
+	if signing:
+		return
+	signing = true
+	var before := vault.data.duplicate(true)
 	var key := str(ui.session)
 	vault.forget_profile(key)
 	vault.data.active = ""
 	vault.set_stage("done")
-	await vault.save()
+	var saved := await vault.save()
+	signing = false
+	if not saved:
+		vault.data = before
+		ui.show_account()
+		ui.message.text = Lang.t("Выход не сохранён. Проверьте свободное место и повторите.")
+		return
 	ui.diagnostics.log_event("signed_out", {}, Time.get_unix_time_from_system(), false)
 	ui.switch_session("")
 	ui.restoring_session = false
 	first_launch = true
 	ui.show_cached_state(first_launch_state())
 	show_choice()
+
+## A rapid second click can replace the entire form before idle time.
+## Never focus a control in a detached, hidden or retired window.
+func focus_if_visible(control: Control) -> void:
+	if is_instance_valid(control) and control.is_inside_tree() and not control.is_queued_for_deletion() and control.is_visible_in_tree():
+		control.grab_focus()

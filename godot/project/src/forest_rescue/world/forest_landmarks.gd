@@ -83,11 +83,10 @@ const FIRE_CENTER := Vector2(-0.5, 1.05)
 const FIRE_RADIUS := 1.05
 const BENCH_RECT := Rect2(-2.8, 0.75, 1.4, 0.9)
 
-## Threaded landmark GLB loads in flight at once during populate(); 0 = all at once (the iPhone
-## build). The PC builds set 1 (src/pc/pc_profile.gd): dozens of parallel GLB loads filled every
-## WorkerThreadPool thread on a 4-thread CPU and deadlocked them against the main thread (Godot
-## 4.6.3, Forward+; the 1022 note in actor_rig.gd describes the same engine deadlock for guardians).
-static var max_parallel_loads := 1 if Engine.get_meta("drenovar_pc", false) else 0
+## Keep the city responsive while loading the forest. With unlimited simultaneous GLBs the
+## Godot 4.6.3 worker pool can stall at populate() on both Forward+ and Mobile (four CPU
+## cores). Keep the existing threaded queue and desktop limit for every account profile.
+static var max_parallel_loads := 1
 
 var atlas: RefCounted
 var placements: Array = []        # [{id, position: Vector3, yaw, footprint, kind, pad, ...}]
@@ -383,7 +382,9 @@ func clearances() -> Array:
 
 
 ## Instantiates every delivered asset; logs missing ones. Safe to call again (picks up new files).
-func populate() -> void:
+## False only when the owning forest cancelled setup. Standalone callers
+## can still populate without a frame callback.
+func populate(next_frame := Callable()) -> bool:
 	for child in get_children():
 		child.free()
 	items.clear()
@@ -421,11 +422,23 @@ func populate() -> void:
 					held[path] = ResourceLoader.load_threaded_get(path) if status == ResourceLoader.THREAD_LOAD_LOADED else null
 		if not pending and queue.is_empty():
 			break
-		await tree.process_frame
+		if next_frame.is_valid():
+			if not await next_frame.call():
+				# Match every accepted request before the scene is destroyed.
+				for path in wanted:
+					if not held.has(path):
+						ResourceLoader.load_threaded_get(path)
+				return false
+		else:
+			await tree.process_frame
 	var slice := Time.get_ticks_usec()
 	for placement in placements:
 		if tree != null and Time.get_ticks_usec() - slice > 8000:
-			await tree.process_frame
+			if next_frame.is_valid():
+				if not await next_frame.call():
+					return false
+			else:
+				await tree.process_frame
 			slice = Time.get_ticks_usec()
 		var proc: bool = String(placement.id).begins_with("proc_")
 		var paths := [] if proc else lod_paths(placement.id, placement.get("dir", ""))
@@ -468,6 +481,14 @@ func populate() -> void:
 		if placement.kind == "camp":
 			holder.add_child(_fire_glow())
 		if placement.kind == "bridge":
+			# build 1035: a long timber bridge (src/river/river_bridge.gd) instead of the kit's stone towers;
+			# the kit keeps only its ground pieces (abutments)
+			for lod_node: Variant in lods:
+				if lod_node is Node3D:
+					for part: MeshInstance3D in (lod_node as Node3D).find_children("*", "MeshInstance3D", true, false):
+						if not String(part.name).contains("_base"):
+							part.visible = false
+			holder.add_child(load("res://src/river/river_bridge.gd").build(placement.position, _material("wood")))
 			holder.add_child(_bridge_dressing())
 		tris_by_lod[placement.id] = tris
 		items.append({"node": holder, "lods": lods, "players": players, "center": Vector2(placement.position.x, placement.position.z),
@@ -476,6 +497,7 @@ func populate() -> void:
 		loaded[placement.id] = paths[0] if not proc else "procedural (kit wood)"
 		_set_lod(items[-1], 1)
 	_populate_arena()
+	return true
 
 
 ## [LOD0, LOD1, LOD2] files of a landmark id ("" when missing). dir: asset folder override
@@ -691,18 +713,14 @@ const BRIDGE_BANNER_SCALE := 0.8
 func _bridge_dressing() -> Node3D:
 	var root := Node3D.new()
 	root.name = "BridgeDressing"
-	var roof := _roof_mesh(1.0, BRIDGE_ROOF)
 	var banner_path := ARENA_DIR + "lf_arena_banner.glb"
 	var banner_scene: Variant = load(banner_path) if ResourceLoader.exists(banner_path) else null
-	for t: Vector2 in BRIDGE_TOWERS:
-		var cap := MeshInstance3D.new()
-		cap.mesh = roof
-		cap.position = Vector3(t.x, BRIDGE_TOWER_TOP, t.y)
-		root.add_child(cap)
+	# build 1035: the banners fly from the timber bridge's gate posts (src/river/river_bridge.gd); no tower roofs
+	for t: Vector2 in load("res://src/river/river_bridge.gd").GATE_POSTS:
 		if banner_scene is PackedScene:
 			var banner: Node3D = (banner_scene as PackedScene).instantiate()
 			ForestKit.paint_scene(banner, LIGHT_MIX)
-			banner.position = Vector3(t.x, BRIDGE_TOWER_TOP + BRIDGE_ROOF * 0.55, t.y)
+			banner.position = Vector3(t.x, load("res://src/river/river_bridge.gd").GATE_TOP + 0.55, t.y)
 			banner.rotation.y = deg_to_rad(45.0)          # cloth faces the city camera (+X +Z)
 			banner.scale = Vector3.ONE * BRIDGE_BANNER_SCALE
 			root.add_child(banner)
@@ -1067,22 +1085,14 @@ func _shape_arena(node: Node3D) -> void:
 				var material := part.get_active_material(surface)
 				if not material is ShaderMaterial:
 					continue
-				var key := [material, rock]
-				if not _arena_looks.has(key):
-					var look := (material as ShaderMaterial).duplicate() as ShaderMaterial
-					look.set_shader_parameter("limestone_base_y", atlas.arena_center.y if atlas != null else -100.0)
-					if rock:
-						look.set_shader_parameter("limestone", ARENA_LIMESTONE)
-					else:
-						look.set_shader_parameter("limestone", ARENA_FOSSIL_LIMESTONE)
-						look.set_shader_parameter("albedo_contrast", ARENA_FOSSIL_CONTRAST)
-						look.set_shader_parameter("albedo_gain", ARENA_FOSSIL_GAIN)
-					ForestKit.register_copy(material, look)
-					_arena_looks[key] = look
-				part.set_surface_override_material(surface, _arena_looks[key])
+				var params := {"limestone_base_y": atlas.arena_center.y if atlas != null else -100.0,
+					"limestone": ARENA_LIMESTONE if rock else ARENA_FOSSIL_LIMESTONE}
+				if not rock:
+					params.albedo_contrast = ARENA_FOSSIL_CONTRAST
+					params.albedo_gain = ARENA_FOSSIL_GAIN
+				part.set_surface_override_material(surface, ForestKit.shaded_copy(material, params))
 
 
-var _arena_looks := {}
 static var _bones_mesh: ArrayMesh
 const BONE_COLOR := Color(0.93, 0.88, 0.75)
 

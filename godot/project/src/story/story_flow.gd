@@ -20,6 +20,7 @@ const KitMore = preload("res://src/kit_more.gd")
 const StoryIntro = preload("res://src/story/story_intro.gd")
 const StoryTalk = preload("res://src/story/story_talk.gd")
 const QuestBoard = preload("res://src/quest_board.gd")
+const YardRule = preload("res://src/trees/yard_rule.gd")
 
 const ROMAN := ["I", "II", "III", "IV", "V"]
 const RESOURCE_EN := {"food": "Food", "wood": "Wood", "stone": "Stone", "iron": "Iron", "coins": "Coins"}
@@ -609,7 +610,9 @@ func go_to(goal: Dictionary) -> void:
 	journal_visible = false
 	if target == "tree":
 		ui.close_modal()
-		ui.message.text = Lang.en("Tap a tree at the edge of the town and fell it.")
+		# felling-1035: from Town Hall III no tree is felled: no pointer to a tree
+		ui.message.text = Lang.en("Tap a tree at the edge of the town and fell it.") if YardRule.felling_open(ui.state.city, ui.data) \
+			else Lang.t("С ратуши III деревья больше не рубят.")
 		return
 	if target == "hunt":
 		ui.show_city_hunt()

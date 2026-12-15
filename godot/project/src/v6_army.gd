@@ -190,14 +190,15 @@ func marches_section() -> void:
 		if first:
 			first = false
 			UiKit.section_header(ui.modal_body, Lang.t("Отряды в походе"))
-		var status: String = {"outbound": Lang.t("В пути к цели"), "fighting": Lang.t("В бою"), "returning": Lang.t("Возвращается")}.get(str(march.status), str(march.status))
+		var status: String = {"outbound": Lang.t("В пути к цели"), "fighting": Lang.t("В бою"), "returning": Lang.t("Возвращается"),
+			"stationed": Lang.t("Стоит в поле")}.get(str(march.status), str(march.status))  # [field-march-1035] an army standing in the open field
 		var row := Queues.SpeedRow.new()
 		row.name = "March_" + str(march.id)
 		row.custom_minimum_size.y = 92
 		row.icon = UiKit.tex("kit_emb_march")
 		row.round_icon = true
 		row.title = str(march.get("name", Lang.t("Отряд")))
-		var finish: Variant = ui.march_finish(march)
+		var finish: Variant = ui.march_finish(march) if march.status != "stationed" else null
 		row.text = status + (" · %s" % Queues.Clock.text(float(finish) - ui.timer_now()) if finish != null else "")
 		if march.has("cargo") and not march.cargo.get("issued", false):
 			var parts: Array[String] = []
@@ -206,9 +207,11 @@ func marches_section() -> void:
 					parts.append("%s %s" % [ui.RESOURCE_NAMES.get(resource, resource), UiKit.compact(int(march.cargo.resources[resource]))])
 			row.count_text = Lang.t("Груз: ") + ", ".join(parts) if not parts.is_empty() else ""
 		ui.modal_body.add_child(row)
-		if march.status in ["outbound", "fighting"]:
-			var action := {"kind": "recall" if march.status == "outbound" else "retreat", "armyId": march.id}
-			row.add_action(Lang.t("Отозвать") if march.status == "outbound" else Lang.t("Отступить"), "danger", Vector2(170, 48)).pressed.connect(func():
+		if march.status in ["outbound", "fighting", "stationed"]:
+			var action := {"kind": "recall" if march.status != "fighting" else "retreat", "armyId": march.id}
+			if march.get("field", false) and not ui.march_wall().is_empty():
+				action.wall = ui.march_wall()  # [field-march-1035] the way home through a gate
+			row.add_action(Lang.t("Отозвать") if march.status != "fighting" else Lang.t("Отступить"), "danger", Vector2(170, 48)).pressed.connect(func():
 				await ui.command(action)
 				panels.army())
 		else:

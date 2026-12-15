@@ -11,6 +11,7 @@ const Lang = preload("res://src/i18n/loc.gd")
 signal state_changed(adv: Dictionary, previous: Dictionary)
 signal events_arrived(events: Array)
 signal network_status(status: String, detail: String)
+signal profile_reset
 
 const CAMPAIGN_ID := "forest_rescue_v1"
 const SCHEMA_VERSION := 1
@@ -53,13 +54,17 @@ var seen_queue: Array[String] = []
 var primed := false
 var in_flight := false
 var pending: Dictionary = {}
+var profile_serial := 0
 var last_result: Dictionary = {}
-## QA/diagnostics: every request actually handed to the transport: {key, body, attempt}.
+## The forest QA scripts and desktop autoplay inspect the full transport sequence.
+## Ordinary exported sessions only retain the pending order for safe retries.
+var trace_attempts := false
 var sent_log: Array[Dictionary] = []
 
 func _init(main_node: Node, authored) -> void:
 	host = main_node
 	content = authored
+	trace_attempts = OS.has_feature("editor") or host.get("loopback") == true or host.get("probing") == true
 
 ## Called for every accepted public state (polling and command responses).
 func ingest(state: Dictionary) -> void:
@@ -205,16 +210,35 @@ func retry_pending() -> Dictionary:
 func has_pending_retry() -> bool:
 	return not pending.is_empty() and not in_flight
 
+## The previous command may still be awaiting a response or a retry timer.
+## Replace the dictionary to invalidate only that coroutine, not the next player's order.
+func reset_profile() -> void:
+	profile_serial += 1
+	pending = {}
+	in_flight = false
+	adv = {}
+	primed = false
+	last_result = {}
+	seen.clear()
+	seen_queue.clear()
+	profile_reset.emit()
+
 func _deliver() -> Dictionary:
+	var delivery := pending
 	in_flight = true
 	network_status.emit("pending", content.text("network.pending"))
 	if not pending.has("first_sent"):
 		pending.first_sent = Time.get_ticks_msec()
 	while true:
+		if not is_same(pending, delivery):
+			return {"ok": false, "cancelled": true, "error": "STALE_PROFILE"}
 		# 1022: requests no longer wait for one another (main.send_request never refuses).
 		pending.attempts = int(pending.attempts) + 1
-		sent_log.append({"key":pending.key, "body":pending.body.duplicate(true), "attempt":pending.attempts})
+		if trace_attempts:
+			sent_log.append({"key":pending.key, "body":pending.body.duplicate(true), "attempt":pending.attempts})
 		var response: Dictionary = await host.request("command", pending.body, pending.key)
+		if not is_same(pending, delivery):
+			return {"ok": false, "cancelled": true, "error": "STALE_PROFILE"}
 		var verdict := classify(response)
 		if verdict == "ok":
 			var body: Dictionary = pending.body
@@ -230,17 +254,28 @@ func _deliver() -> Dictionary:
 			return last_result
 		if verdict == "busy":
 			pending.attempts = int(pending.attempts) - 1
-			sent_log.pop_back()
+			if trace_attempts:
+				sent_log.pop_back()
+			if Time.get_ticks_msec() - int(pending.first_sent) >= RETRY_WINDOW_MS:
+				in_flight = false
+				last_result = {"ok":false, "error":"LOCAL_BUSY", "retry":true, "message":content.text("network.pending")}
+				return last_result
 			await host.get_tree().create_timer(0.25).timeout
 			continue
 		if verdict == "uncertain":
 			var pause := 0.0
 			if int(pending.attempts) <= RETRY_DELAYS.size():
 				pause = float(RETRY_DELAYS[int(pending.attempts) - 1]) * (1.0 + randf_range(-RETRY_JITTER, RETRY_JITTER))
+				pause = maxf(pause, float(response.get("retryAfter", 0.0)))
 			if int(pending.attempts) > RETRY_DELAYS.size() or Time.get_ticks_msec() - int(pending.first_sent) + int(pause * 1000.0) > RETRY_WINDOW_MS:
 				in_flight = false
-				network_status.emit("offline", content.text("network.offline"))
-				last_result = {"ok":false, "error":"OFFLINE", "retry":true, "message":content.text("network.offline")}
+				# A busy Worker or a conflicting write is a reply, not a lost connection.
+				var status := int(response.get("httpStatus", 0))
+				var detail: String = content.text("network.offline")
+				if status > 0:
+					detail = Lang.t("Сервер временно перегружен. Повторите попытку.") if status >= 400 else Lang.t("Ответ сервера не удалось прочитать.")
+				network_status.emit("error" if status > 0 else "offline", detail)
+				last_result = {"ok":false, "error":"SERVER_BUSY" if status > 0 else "OFFLINE", "httpStatus":status, "retry":true, "message":detail}
 				return last_result
 			network_status.emit("retrying", content.text("network.pending"))
 			await host.get_tree().create_timer(pause).timeout
@@ -258,6 +293,8 @@ func _deliver() -> Dictionary:
 func classify(response: Dictionary) -> String:
 	if response.has("city") and response.has("world"):
 		return "ok"
+	if response.get("transportFailure", false):
+		return "uncertain"  # independent of the language of the diagnostic
 	var status := int(response.get("httpStatus", 0))
 	var code := String(response.get("error", ""))
 	if status > 0:

@@ -900,12 +900,12 @@ func on_transfer(resources: Dictionary) -> void:
 	if remaining > 0 or bool(resources.get("storageFull", false)):
 		game.hud.toast(t("reward.capacity") if moved > 0 else t("reward.noRoom"), "info", 6.0)
 
-func offer_retry() -> void:
-	game.hud.toast(t("network.offline"), "network", 6.0)
+func offer_retry(detail: String) -> void:
 	if main.modal.visible:
+		game.hud.toast(detail, "network", 6.0)
 		return
 	main.open_modal(t("network.pending"), "center", t("title").to_upper())
-	body_label(t("network.offline"))
+	body_label(detail)
 	action(t("button.retry"), close_then(func(): game.retry_last()), true, true)
 	action(t("button.close"), main.close_modal)
 
@@ -935,7 +935,13 @@ func open_site(site_id: String) -> void:
 	add_site_summary(site_id, true)
 	var step_guide: Dictionary = game.guide()
 	if next is Dictionary and String(next.get("siteId", "")) == site_id and bool(step_guide.get("enabled", false)):
-		action(String(step_guide.get("label", t("hud.continue"))), close_then(func(): game.on_continue_pressed()), true, true)
+		if next.get("taskId") == "recover_artifact" and step_guide.action in ["move", "attempt_task"] and client.poi(site_id).get("mechanism", {}).get("solved", false):
+			# This card promises the same pickup as the solved mechanism, including the walk.
+			action(t("button.recover"), close_then(func():
+				game.mech.open(site_id)
+				game.mech.recover()), true, true)
+		else:
+			action(String(step_guide.get("label", t("hud.continue"))), close_then(func(): game.on_continue_pressed()), true, true)
 	elif String(client.squad().get("node", "")) != site_id and step < 5:
 		var enabled: bool = not (client.squad().get("move") is Dictionary) and game.total_units(client.squad().get("units", {})) > 0
 		action("%s → %s" % [t("hud.route"), String(site.get("name", ""))], close_then(func(): game.request_action("move", {"targetId":site_id})), enabled)

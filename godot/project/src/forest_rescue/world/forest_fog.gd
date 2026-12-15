@@ -1,18 +1,24 @@
 extends Node3D
-## Fog layer manager (v2): ONE terrain-following shell whose shader raymarches a height-limited
-## fog volume (forest_fog.gdshader), a 70×70 state texture (the 56×56 server grid + an always
-## fogged 7-cell ring, updated only when the projection changes), a ground heightmap and a
-## tiling noise texture. All animation is uniforms only (drift, reveal progress): no per-frame
-## texture uploads, no particles, alpha overdraw = 1 layer.
+## Fog layer manager (v2): ONE terrain-following shell whose shader draws the cloud deck over unexplored
+## forest (forest_fog.gdshader, build 1035 «туман как в Viking Rise»), a 70×70 state texture (the 56×56
+## server grid + an always fogged 7-cell ring, updated only when the projection changes), a ground
+## heightmap and tiling noise textures. All animation is uniforms only (drift, churn, reveal progress): no
+## per-frame texture uploads, no particles, alpha overdraw = 1 layer.
 ##
-## Per cell the CPU bakes the fog-top height: it rises from the floor at the explored edge to
-## canopy height FOG_TOP over TOP_RAMP metres, and on the camera-near side of explored ground it
-## is capped so a bank never hides ground behind it (the city camera is fixed: a bank H metres
-## high hides H·cot(38°) of ground in the view direction, which is the (-1,-1) cell diagonal).
+## The deck's height follows the coverage (a mist layer at the edge, DECK_MAX where the cloud is thick, so
+## trees in it are under the deck and veiled like the ground). Per cell the CPU bakes its limit (state B/A,
+## fog_tops): capped on the camera-near side of explored ground (the city camera is fixed: a bank H metres
+## high hides H·cot(38°) of ground in the view direction, the (-1,-1) cell diagonal) and never falling away
+## from the camera faster than the view (the shell never folds over itself: one fog fragment per pixel).
+## The tree cull (tree_kept) also reads it: where it is low in dense cloud a crown would stand out.
+## The coverage ramp (EDGE_OUT / EDGE_SCALE / WISP_REACH) is shared by the shell, the receivers and
+## coverage_range() (the CPU mirror QA reads): explored cell centres stay clear, unexplored ones covered.
 
 signal reveal_finished
 
 const SHADER := preload("res://src/forest_rescue/world/forest_fog.gdshader")
+const MapProfile = preload("res://src/map_profile.gd")
+const PcGraphics = preload("res://src/pc/pc_graphics.gd")
 const COLUMNS := 56
 const ROWS := 56
 const CELL := 4.0
@@ -22,14 +28,34 @@ const REVEAL_SECONDS := 2.0
 const GRID := 70                  # state grid incl. the ring outside the atlas
 const GRID_OFFSET := 7
 const GRID_ORIGIN := -140.0
-const FOG_TOP := 14.0             # deep fog top (m); domes 0.8–1.2× (trees inside deep fog are culled)
-const TOP_RAMP := 10.0            # top rises over this distance from the explored edge (opaque soft bank)
+const HEIGHT_SIZE := 141          # 2 m samples, including both endpoints
+const YARD_MESH_LIMIT := 80.0     # central 4 m squares split through their centre (receiver mirrors this)
+const TOWN_HALF := 56.0           # createFogState, in metres. The first unknown centre is a half-cell further.
+const LOW_DECK := 0.3             # m over the fog floor (shader's minimum)
+const DECK_MAX := 13.5            # m: the deck over thick cloud, above the forest's trees (≤ ~12 m; forest_fog.gdshader)
+const TREE_TALL := 12.0           # m: a deck capped lower than this leaves typical crowns standing out of it
+const VIEW_DROP := 0.6            # m per m: the steepest the deck may fall away from the camera (the view: 0.78)
 const SDF_RANGE := 64.0           # R/G channel: 0.5 + signed distance (m) / SDF_RANGE
 const HEIGHT_RANGE := 30.0        # B/A channel scale (m)
 const VIEW_SLOPE := 1.28          # cot(38°)
 const HEIGHT_LO := -4.0
 const HEIGHT_SPAN := 40.0
-const LAYERS := [{"name": "FogVolume", "drift": 0.45}]
+const LAYERS := [{"name": "FogVolume", "drift": 0.6}]
+## Coverage ramp over the signed distance to the explored edge (sdf, + explored): clear at sdf ≥ EDGE_OUT,
+## then 1 − exp(−(x / EDGE_SCALE)^1.6) with x the metres past EDGE_OUT into the fog; wind-streaked wisps
+## push it up to WISP_REACH further out over explored ground only. Chosen so an explored cell centre next to
+## fog (sdf +2) shows at most faint wisps (≤ 0.25), an unexplored one (sdf −2) is ≥ 0.37 covered, 12 m into
+## the fog ≥ 0.93 and the 0.1 → 0.9 ramp spans ~11.5 m (qa_fog_1035).
+const EDGE_OUT := 3.0
+const EDGE_SCALE := 8.0
+const WISP_REACH := 2.5
+const WISP_FLOOR := 2.2           # m: the mist layer's thickness where the fog spills over the edge (deck_height)
+const CHURN := 0.02               # 3D puff field evolution (3D-noise depths per second; ~the reference's churn)
+## The deck's palette (sRGB inputs through the city FILMIC tonemap, see forest_fog.gdshader): warm white
+## sunlit tops, cool blue-grey shade.
+const BODY_COLOR := Color(0.633, 0.642, 0.665)
+## What tree parts above the deck fade into (between the body and the thin silver mist).
+const MIST_COLOR := Color(0.655, 0.662, 0.678)
 
 signal target_applied
 var _target_serial := 0
@@ -42,11 +68,12 @@ static var _noise_image: Image
 static var _noise3d_images: Array[Image] = []
 static var _noise_task := -1
 ## Checkpoint reveals computing on the pool (1032): waited for when the fog leaves the tree.
-var _jobs: Array[int] = []
+var _jobs := {}
 
 
 static func prepare_noise_async() -> void:
-	if _noise_task >= 0 or _noise_texture != null:
+	# -2 means the worker has already been joined, even on early scene exit.
+	if _noise_task != -1 or _noise_texture != null:
 		return
 	_noise_task = WorkerThreadPool.add_task(_make_noise_job, true, "forest fog noise")
 
@@ -65,9 +92,9 @@ static func _finish_noise_task() -> void:
 		WorkerThreadPool.wait_for_task_completion(_noise_task)
 		_noise_task = -2
 static var _dome_texture: ImageTexture
-const PAINT_TEX := "res://assets/forest_rescue/world/lf_fog_painted.png"
 static var _shell_mesh: ArrayMesh
 static var _shell_key := ""
+const SHELL_KEY := "shell_v9"     # town grade and profile-specific river
 static var _height_texture: ImageTexture
 ## 1022 (iPhone entry): the CPU part of build() — shell grid, height map, dome billows (~0.5 s in one
 ## frame on desktop) — is prepared on a worker thread (prepare_build); build() creates the resources.
@@ -87,14 +114,28 @@ var dim_strength := 0.0
 var soft_depth := true
 var receivers: Array = []         # painted kit/landmark/impostor materials (forest_fog_receiver)
 var sdf_grid := PackedFloat32Array()   # target signed distance (m) per state cell (+ explored)
+var cap_grid := PackedFloat32Array()   # target deck limit (m) per state cell (fog_tops)
+var _uncapped_tops := PackedFloat32Array()
+var _yard_caps := PackedFloat32Array()
+var _yard_radii := PackedFloat32Array()
+var _yard_center := Vector2.INF
+var _yard_shape: ImageTexture
+var _yard_info := Vector4.ZERO
+var _yard_active := false
+var _town_half := -CELL           # no cutout until the server square is known
+static var _town_bits := default_town_bits()
+var _light_dir := Vector3(-0.355, 0.743, 0.567)
+var height_texture: ImageTexture   # this fog's height map (the shared one, or a private one: build(…, own))
 
 
 func _ready() -> void:
 	set_process(false)
 
 
-func build(height_fn: Callable, light_dir: Vector3) -> void:
-	state_image.fill(Color(0, 0, FOG_TOP / HEIGHT_RANGE, FOG_TOP / HEIGHT_RANGE))
+## own: a private shell and height map (make_prepared(), the edge clouds of a city without the forest layer):
+## never the shared cache that the forest layer's fog and its receivers use.
+func build(height_fn: Callable, light_dir: Vector3, own := {}) -> void:
+	state_image.fill(Color(0, 0, DECK_MAX / HEIGHT_RANGE, DECK_MAX / HEIGHT_RANGE))
 	state_texture = ImageTexture.create_from_image(state_image)
 	_finish_noise_task()
 	if _noise_texture == null:
@@ -105,35 +146,52 @@ func build(height_fn: Callable, light_dir: Vector3) -> void:
 			_noise3d.create(Image.FORMAT_L8, 48, 48, 24, false, _noise3d_images)
 		else:
 			_noise3d = make_noise_3d(48, 48, 24)
+	# A Worker may negotiate a different river and reload Main in this
+	# process. Never install a height field prepared for the previous map.
+	var key := _surface_key()
+	if own.is_empty() and _prepared.get("key", "") != key:
+		_prepared = {}
+	var source: Dictionary = own if not own.is_empty() else _prepared
 	if _dome_texture == null:
-		_dome_texture = ImageTexture.create_from_image(_prepared.dome) if _prepared.has("dome") else make_dome_texture(256)
-	var key := "shell_v5"
-	if _shell_mesh == null or _shell_key != key:
-		_shell_mesh = shell_mesh_from(_prepared.shell) if _prepared.has("shell") else make_shell_mesh(height_fn)
-		_height_texture = ImageTexture.create_from_image(_prepared.height) if _prepared.has("height") else make_height_texture(height_fn)
-		_shell_key = key
-	_prepared = {}
+		_dome_texture = ImageTexture.create_from_image(source.dome) if source.has("dome") else make_dome_texture(256)
+	var shell_mesh: ArrayMesh
+	if not own.is_empty():
+		shell_mesh = shell_mesh_from(own.shell)
+		height_texture = ImageTexture.create_from_image(own.height)
+	else:
+		if _shell_mesh == null or _shell_key != key:
+			_shell_mesh = shell_mesh_from(_prepared.shell) if _prepared.has("shell") else make_shell_mesh(height_fn)
+			_height_texture = ImageTexture.create_from_image(_prepared.height) if _prepared.has("height") else make_height_texture(height_fn)
+			_shell_key = key
+		_prepared = {}
+		shell_mesh = _shell_mesh
+		height_texture = _height_texture
 	var material := ShaderMaterial.new()
 	material.shader = SHADER
 	material.render_priority = 10
 	material.set_shader_parameter("state_tex", state_texture)
-	material.set_shader_parameter("height_tex", _height_texture)
+	material.set_shader_parameter("height_tex", height_texture)
 	material.set_shader_parameter("noise_tex", _noise_texture)
 	material.set_shader_parameter("noise3d", _noise3d)
 	material.set_shader_parameter("dome_tex", _dome_texture)
-	if ResourceLoader.exists(PAINT_TEX):
-		material.set_shader_parameter("paint_tex", load(PAINT_TEX))
 	material.set_shader_parameter("domain", Vector4(GRID_ORIGIN, GRID_ORIGIN, GRID * CELL, GRID * CELL))
 	material.set_shader_parameter("height_range", HEIGHT_RANGE)
 	material.set_shader_parameter("height_lo", HEIGHT_LO)
 	material.set_shader_parameter("height_span", HEIGHT_SPAN)
-	material.set_shader_parameter("drift_speed", LAYERS[0].drift)
+	material.set_shader_parameter("drift_speed", 0.0 if reduced_motion else LAYERS[0].drift)
+	material.set_shader_parameter("churn_speed", 0.0 if reduced_motion else CHURN)
 	material.set_shader_parameter("light_dir", light_dir.normalized())
 	material.set_shader_parameter("sdf_range", SDF_RANGE)
-	material.set_shader_parameter("fog_top_abs", FOG_TOP)
+	material.set_shader_parameter("edge_out", EDGE_OUT)
+	material.set_shader_parameter("edge_scale", EDGE_SCALE)
+	material.set_shader_parameter("wisp_reach", WISP_REACH)
+	material.set_shader_parameter("town_half", _town_half)
+	_bind_yard(material)
+	material.set_shader_parameter("quality", quality_level())
+	_light_dir = light_dir.normalized()
 	var shell := MeshInstance3D.new()
 	shell.name = LAYERS[0].name
-	shell.mesh = _shell_mesh
+	shell.mesh = shell_mesh
 	shell.material_override = material
 	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shell.extra_cull_margin = 40.0
@@ -148,16 +206,21 @@ func set_receivers(list: Array) -> void:
 	for material: ShaderMaterial in receivers:
 		material.set_shader_parameter("fog_enabled", true)
 		material.set_shader_parameter("fog_state_tex", state_texture)
-		material.set_shader_parameter("fog_height_tex", _height_texture)
+		material.set_shader_parameter("fog_height_tex", height_texture)
 		material.set_shader_parameter("fog_noise_tex", _noise_texture)
-		material.set_shader_parameter("fog_dome_tex", _dome_texture)
 		material.set_shader_parameter("fog_domain", Vector4(GRID_ORIGIN, GRID_ORIGIN, GRID * CELL, GRID * CELL))
 		material.set_shader_parameter("fog_height_range", HEIGHT_RANGE)
 		material.set_shader_parameter("fog_height_lo", HEIGHT_LO)
 		material.set_shader_parameter("fog_height_span", HEIGHT_SPAN)
 		material.set_shader_parameter("fog_sdf_range", SDF_RANGE)
 		material.set_shader_parameter("fog_drift_speed", 0.0 if reduced_motion else LAYERS[0].drift)
-		material.set_shader_parameter("fog_deep_top", FOG_TOP)
+		material.set_shader_parameter("fog_edge_out", EDGE_OUT)
+		material.set_shader_parameter("fog_edge_scale", EDGE_SCALE)
+		material.set_shader_parameter("fog_wisp_reach", WISP_REACH)
+		material.set_shader_parameter("fog_town_half", _town_half)
+		_bind_yard(material)
+		material.set_shader_parameter("fog_light_dir", _light_dir)
+		material.set_shader_parameter("fog_silhouette", MIST_COLOR)
 	RenderingServer.global_shader_parameter_set("fog_reveal_t", reveal_t)
 	RenderingServer.global_shader_parameter_set("fog_dim_strength", dim_strength)
 	_push_sight_globals()
@@ -173,32 +236,89 @@ static func smoothed_ground(height_fn: Callable, x: float, z: float) -> float:
 	return h
 
 
+static func _surface_key() -> String:
+	return SHELL_KEY + ("_1035" if MapProfile.legacy else "_1036")
+
+
 ## Worker-thread part of build() (pure array / image work; height_fn must be read-only).
 static func prepare_build(height_fn: Callable) -> void:
+	var key := _surface_key()
 	var ready := {}
+	if _shell_mesh == null or _shell_key != key:
+		ready = _prepare_surface(height_fn)
 	if _dome_texture == null:
 		ready.dome = make_dome_image(256)
-	if _shell_mesh == null or _shell_key != "shell_v5":
-		ready.shell = make_shell_arrays(height_fn)
-		ready.height = make_height_image(height_fn)
+	ready.key = key
 	_prepared = ready
+
+
+## The same work for a private shell (build(…, own)): returned, the shared cache untouched (worker-safe).
+static func make_prepared(height_fn: Callable) -> Dictionary:
+	var ready := _prepare_surface(height_fn)
+	if _dome_texture == null:
+		ready.dome = make_dome_image(256)
+	return ready
+
+
+## Shell vertices inside the height map all fall on its 2 m grid. Reuse the
+## unquantized floor, avoiding another 13 terrain reads per such vertex.
+static func _prepare_surface(height_fn: Callable) -> Dictionary:
+	var floor_grid := PackedFloat32Array()
+	floor_grid.resize(HEIGHT_SIZE * HEIGHT_SIZE)
+	var image := make_height_image(height_fn, floor_grid)
+	return {"shell": make_shell_arrays(height_fn, floor_grid), "height": image}
 
 
 static func make_height_texture(height_fn: Callable) -> ImageTexture:
 	return ImageTexture.create_from_image(make_height_image(height_fn))
 
 
-static func make_height_image(height_fn: Callable) -> Image:
-	var n := 141
-	var image := Image.create(n, n, false, Image.FORMAT_L8)
+## R: the smoothed fog floor (the shell, the receivers); G (build 1035): the ground itself, where the view
+## ray of a fog pixel lands (its coverage is the coverage of the cell the player sees there); B: the ground
+## blurred over ~8 m, where a ray lands instead on a cliff or a gorge wall (the cloud spills softly over the
+## edge there: no vertical sheet, no saw-tooth of the 2 m grid along the cliff's silhouette).
+static func make_height_image(height_fn: Callable, floor_grid := PackedFloat32Array()) -> Image:
+	var n := HEIGHT_SIZE
+	var image := Image.create(n, n, false, Image.FORMAT_RGB8)
+	var ground := PackedFloat32Array()
+	ground.resize(n * n)
+	for j in n:
+		for i in n:
+			ground[j * n + i] = float(height_fn.call(GRID_ORIGIN + i * 2.0, GRID_ORIGIN + j * 2.0))
+	var blurred := blur_grid(blur_grid(ground, n, 2), n, 2)
 	for j in n:
 		for i in n:
 			var x := GRID_ORIGIN + i * 2.0
 			var z := GRID_ORIGIN + j * 2.0
-			var h := smoothed_ground(height_fn, x, z)
-			var v := clampf((h - HEIGHT_LO) / HEIGHT_SPAN, 0.0, 1.0)
-			image.set_pixel(i, j, Color(v, v, v, 1.0))
+			var floor_y := smoothed_ground(height_fn, x, z)
+			if not floor_grid.is_empty():
+				floor_grid[j * n + i] = floor_y
+			var v := clampf((floor_y - HEIGHT_LO) / HEIGHT_SPAN, 0.0, 1.0)
+			var g := clampf((ground[j * n + i] - HEIGHT_LO) / HEIGHT_SPAN, 0.0, 1.0)
+			var b := clampf((blurred[j * n + i] - HEIGHT_LO) / HEIGHT_SPAN, 0.0, 1.0)
+			image.set_pixel(i, j, Color(v, g, b, 1.0))
 	return image
+
+
+## Separable box blur of an n×n grid (radius r texels, edges clamped).
+static func blur_grid(values: PackedFloat32Array, n: int, r: int) -> PackedFloat32Array:
+	var tmp := PackedFloat32Array()
+	tmp.resize(n * n)
+	var out := PackedFloat32Array()
+	out.resize(n * n)
+	for j in n:
+		for i in n:
+			var acc := 0.0
+			for k in range(-r, r + 1):
+				acc += values[j * n + clampi(i + k, 0, n - 1)]
+			tmp[j * n + i] = acc / float(2 * r + 1)
+	for j in n:
+		for i in n:
+			var acc := 0.0
+			for k in range(-r, r + 1):
+				acc += tmp[clampi(j + k, 0, n - 1) * n + i]
+			out[j * n + i] = acc / float(2 * r + 1)
+	return out
 
 
 ## Terrain-following grid: 4 m inside ±144, 8 m out to ±224, hole over the always-clear town.
@@ -212,7 +332,13 @@ static func shell_mesh_from(arrays: Array) -> ArrayMesh:
 	return mesh
 
 
-static func make_shell_arrays(height_fn: Callable) -> Array:
+static func _floor_at(height_fn: Callable, floor_grid: PackedFloat32Array, x: float, z: float) -> float:
+	if floor_grid.is_empty() or maxf(absf(x), absf(z)) > -GRID_ORIGIN:
+		return smoothed_ground(height_fn, x, z)
+	return floor_grid[int((z - GRID_ORIGIN) * 0.5) * HEIGHT_SIZE + int((x - GRID_ORIGIN) * 0.5)]
+
+
+static func make_shell_arrays(height_fn: Callable, floor_grid := PackedFloat32Array()) -> Array:
 	var coords := PackedFloat32Array()
 	# pass 3: the shell reaches ±480 m so no camera pose (targets clamp to ±147 / ±118, zoom ≤ 120) ever
 	# shows the bare ground beyond the forest
@@ -229,7 +355,7 @@ static func make_shell_arrays(height_fn: Callable) -> Array:
 		for i in n:
 			var x := coords[i]
 			var z := coords[j]
-			vertices[j * n + i] = Vector3(x, smoothed_ground(height_fn, x, z), z)
+			vertices[j * n + i] = Vector3(x, _floor_at(height_fn, floor_grid, x, z), z)
 			normals[j * n + i] = Vector3.UP
 	var indices := PackedInt32Array()
 	for j in n - 1:
@@ -241,6 +367,17 @@ static func make_shell_arrays(height_fn: Callable) -> Array:
 			if maxf(absf(x0), absf(x1)) < 50.0 and maxf(absf(z0), absf(z1)) < 50.0:
 				continue
 			var a := j * n + i
+			# A single 4 m diagonal can bridge a steep verge at the palisade.
+			# Add its 2 m centre, keeping all shared edges intact (no T-junctions).
+			var x := (x0 + x1) * 0.5
+			var z := (z0 + z1) * 0.5
+			if maxf(absf(x), absf(z)) < YARD_MESH_LIMIT:
+				var m := vertices.size()
+				vertices.append(Vector3(x, _floor_at(height_fn, floor_grid, x, z), z))
+				normals.append(Vector3.UP)
+				indices.append_array(PackedInt32Array([a, a + 1, m, a + 1, a + n + 1, m,
+					a + n + 1, a + n, m, a + n, a, m]))
+				continue
 			indices.append_array(PackedInt32Array([a, a + 1, a + n, a + 1, a + n + 1, a + n]))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -351,8 +488,13 @@ static func make_noise_image(size: int) -> Image:
 	return image
 
 
+# A 392-byte grid has 523 base64 symbols and one padding character. Reject malformed input
+# before passing it to Marshalls, which reports a decoder error to the engine on invalid data.
+static var _fog_encoding := RegEx.create_from_string("\\A[A-Za-z0-9+/]{523}=\\z")
+
+
 static func decode_base64(text: String) -> PackedByteArray:
-	if text.is_empty():
+	if _fog_encoding.search(text) == null:
 		return PackedByteArray()
 	var bytes := Marshalls.base64_to_raw(text)
 	if bytes.size() != BYTES or Marshalls.raw_to_base64(bytes) != text:
@@ -386,14 +528,14 @@ static func cell_of(x: float, z: float) -> Vector2i:
 static func default_town_bits() -> PackedByteArray:
 	var bytes := PackedByteArray()
 	bytes.resize(BYTES)
-	var z := -54.0
-	while z <= 54.0:
-		var x := -54.0
-		while x <= 54.0:
+	var z := -TOWN_HALF + CELL * 0.5
+	while z < TOWN_HALF:
+		var x := -TOWN_HALF + CELL * 0.5
+		while x < TOWN_HALF:
 			var cell := cell_of(x, z)
 			set_bit(bytes, cell.x, cell.y)
-			x += 4.0
-		z += 4.0
+			x += CELL
+		z += CELL
 	return bytes
 
 
@@ -471,9 +613,12 @@ static func signed_distance(bits: PackedByteArray) -> PackedFloat32Array:
 	return sdf
 
 
-## Fog-top heights (m) for the 70×70 state grid from a 56×56 clear mask: ramp from the explored
-## edge (chamfer distance) and the camera-near cap (distance to clear ground along the view).
-static func fog_tops(bits: PackedByteArray) -> PackedFloat32Array:
+## Deck limits (m) for the 70×70 state grid (state B/A): the deck the coverage asks for (deck_height of the
+## coverage without wisps), capped on the camera-near side of explored ground (the view crosses the ground
+## toward (-X, -Z) = cell diagonal (-1, -1): a bank there never hides the explored ground behind it), then
+## limited so that, going away from the camera, it never drops faster than VIEW_DROP m per m (less than the
+## view's own 0.78): the shell never folds over itself on screen (one fog fragment per pixel).
+static func fog_tops(bits: PackedByteArray, sdf: PackedFloat32Array) -> PackedFloat32Array:
 	var n := GRID
 	var clear := PackedByteArray()
 	clear.resize(n * n)
@@ -481,46 +626,144 @@ static func fog_tops(bits: PackedByteArray) -> PackedFloat32Array:
 		for column in COLUMNS:
 			if bit(bits, column, row):
 				clear[(row + GRID_OFFSET) * n + column + GRID_OFFSET] = 1
-	var d := PackedFloat32Array()
-	d.resize(n * n)
-	for k in n * n:
-		d[k] = 0.0 if clear[k] == 1 else 999.0
-	for pass_index in 2:
-		var rows := range(n) if pass_index == 0 else range(n - 1, -1, -1)
-		var columns := range(n) if pass_index == 0 else range(n - 1, -1, -1)
-		var step := -1 if pass_index == 0 else 1
-		for row in rows:
-			for column in columns:
-				var k: int = row * n + column
-				var best := d[k]
-				for o in [Vector2i(step, 0), Vector2i(0, step), Vector2i(step, step), Vector2i(-step, step)]:
-					var c: int = column + o.x
-					var r: int = row + o.y
-					if c >= 0 and r >= 0 and c < n and r < n:
-						best = minf(best, d[r * n + c] + (1.4142 if o.x != 0 and o.y != 0 else 1.0))
-				d[k] = best
+	return deck_limits(sdf, clear)
+
+
+static func deck_limits(sdf: PackedFloat32Array, clear: PackedByteArray) -> PackedFloat32Array:
+	var n := GRID
 	var tops := PackedFloat32Array()
 	tops.resize(n * n)
 	for row in n:
 		for column in n:
 			var k := row * n + column
-			if clear[k] == 1:
-				tops[k] = 0.0
-				continue
-			var edge := maxf(0.0, d[k] * CELL - CELL * 0.5)
-			var top := FOG_TOP * smoothstep(0.0, TOP_RAMP, edge + 2.0)
-			# Camera-near cap: the view crosses the ground toward (-X, -Z) = cell diagonal (-1, -1).
-			for s in range(1, 14):
-				var c := column - s
-				var r := row - s
-				if c < 0 or r < 0:
-					break
-				if clear[r * n + c] == 1:
-					var behind := s * CELL * 1.41421 - CELL * 0.7
-					top = minf(top, maxf(0.0, (behind + 2.5) / (VIEW_SLOPE * 1.45)))
-					break
+			var top := deck_height(edge_cover(sdf[k], 0.5))
+			if clear.size() == n * n and clear[k] == 0:
+				for s in range(1, 14):
+					var c := column - s
+					var r := row - s
+					if c < 0 or r < 0:
+						break
+					if clear[r * n + c] == 1:
+						var behind := s * CELL * 1.41421 - CELL * 0.7
+						top = minf(top, maxf(0.0, (behind + 2.5) / (VIEW_SLOPE * 1.45)))
+						break
 			tops[k] = top
+	_limit_drop(tops)
 	return tops
+
+
+static func _limit_drop(tops: PackedFloat32Array) -> void:
+	var n := GRID
+	# far (−X, −Z: lower indices) to near: a cell may stand at most VIEW_DROP × its distance along the view
+	# above each farther neighbour
+	var drop_diag := CELL * 1.41421 * VIEW_DROP
+	var drop_axis := CELL * 0.70711 * VIEW_DROP
+	for row in n:
+		for column in n:
+			var k := row * n + column
+			var h := tops[k]
+			if column > 0:
+				h = minf(h, tops[k - 1] + drop_axis)
+			if row > 0:
+				h = minf(h, tops[k - n] + drop_axis)
+				if column > 0:
+					h = minf(h, tops[k - n - 1] + drop_diag)
+			tops[k] = h
+
+
+## A high deck can cover a tower even if its foot is clear: the ray lands several metres
+## behind its roof. Lower just the shell at the actual wall (including bulges around a
+## garrison). Depth testing then puts the wall in front. No map cells are revealed.
+func _bind_yard(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("fog_yard_info", _yard_info)
+	material.set_shader_parameter("fog_yard_tex", _yard_shape)
+
+
+static func _encode_yard(radii: PackedFloat32Array) -> Image:
+	var data := PackedByteArray()
+	var n := radii.size()
+	data.resize(2 * (n + 1))
+	for i in range(n + 1):
+		var r := radii[i % n]
+		data[i * 2] = floori(r)
+		data[i * 2 + 1] = roundi((r - floorf(r)) * 255.0)
+	return Image.create_from_data(n + 1, 1, false, Image.FORMAT_RG8, data)
+
+
+## The wall can change without a fog revision, or while the new target is still on a worker.
+func set_yard(walls) -> void:
+	var active: bool = walls.visible and not walls.radii.is_empty()
+	if _yard_active == active and _yard_center == walls.center and _yard_radii == walls.radii:
+		return
+	_yard_center = walls.center
+	_yard_radii = walls.radii.duplicate()
+	_yard_active = active
+	_yard_info = Vector4.ZERO
+	if active:
+		var shape := _encode_yard(_yard_radii)
+		if _yard_shape == null or _yard_shape.get_width() != shape.get_width():
+			_yard_shape = ImageTexture.create_from_image(shape)
+		else:
+			_yard_shape.update(shape)
+		var bound := 0.0
+		for r in _yard_radii:
+			bound = maxf(bound, r)
+		_yard_info = Vector4(_yard_center.x, _yard_center.y, bound + 2.0, _yard_radii.size())
+	for material in materials:
+		_bind_yard(material)
+	for material: ShaderMaterial in receivers:
+		_bind_yard(material)
+	_yard_caps.resize(GRID * GRID)
+	_yard_caps.fill(DECK_MAX)
+	for i in _yard_radii.size():
+		var p: Vector2 = walls.wall_point(i)
+		# Two cells each side cover towers, the 4 m shell triangles and their bilinear
+		# samples. The inner shell is already absent in the middle of the town.
+		var c := floori((p.x - GRID_ORIGIN) / CELL)
+		var r := floori((p.y - GRID_ORIGIN) / CELL)
+		for row in range(maxi(0, r - 2), mini(GRID, r + 3)):
+			for col in range(maxi(0, c - 2), mini(GRID, c + 3)):
+				_yard_caps[row * GRID + col] = LOW_DECK
+	_limit_drop(_yard_caps)
+	if _uncapped_tops.is_empty():
+		return
+	# Apply a replan immediately, preserving both distance fields and the reveal clock.
+	var data := state_image.get_data()
+	var changed := false
+	for k in GRID * GRID:
+		var h := minf(_uncapped_tops[k], _yard_caps[k])
+		if h == cap_grid[k]:
+			continue
+		changed = true
+		cap_grid[k] = h
+		var o := k * 4
+		data[o + 2] = int(h / HEIGHT_RANGE * 255.0)
+		data[o + 3] = mini(data[o + 3], data[o + 2]) if revealing else data[o + 2]
+	if changed:
+		state_image.set_data(GRID, GRID, false, Image.FORMAT_RGBA8, data)
+		state_texture.update(state_image)
+
+
+## Only the permanently explored town can reject wind and cliff spill. A partial or
+## legacy projection with missing cells must still show fog over unknown ground.
+func _sync_town(bits: PackedByteArray) -> void:
+	var half := TOWN_HALF
+	for i in BYTES:
+		if (bits[i] & _town_bits[i]) != _town_bits[i]:
+			half = -CELL
+			break
+	if half == _town_half:
+		return
+	_town_half = half
+	for material in materials:
+		material.set_shader_parameter("town_half", half)
+	for material: ShaderMaterial in receivers:
+		material.set_shader_parameter("fog_town_half", half)
+
+
+## GDScript mirror of forest_fog.gdshader deck_height().
+static func deck_height(c: float) -> float:
+	return lerpf(0.3, WISP_FLOOR, smoothstep(0.0, 0.06, c)) + (DECK_MAX - WISP_FLOOR) * smoothstep(0.08, 0.7, c)
 
 
 ## Sets the displayed target. animate=false snaps (reduced motion / first frame).
@@ -536,33 +779,51 @@ func target_pending() -> bool:
 func set_target(bits: PackedByteArray, anchors: PackedByteArray, animate: bool, seconds := REVEAL_SECONDS) -> void:
 	if bits.size() != BYTES:
 		return
+	refresh_quality()
 	_target_serial += 1
 	var serial := _target_serial
-	var tops: PackedFloat32Array
-	var sdf: PackedFloat32Array
 	if ((animate and target_bits.size() == BYTES) or threaded_snap) and is_inside_tree():
-		# iPhone hot path: a checkpoint reveal during play computes the distance fields on a worker thread
-		# (the main thread keeps drawing); the newest target wins
-		var job := {}
+		# Keep the main thread drawing, but never suspend a coroutine that
+		# owns the fog script across scene replacement. Only the worker
+		# writes the result until _collect_targets has joined its task.
+		var result := {}
 		var task := WorkerThreadPool.add_task(func() -> void:
-			job.tops = fog_tops(bits)
-			job.sdf = signed_distance(bits))
-		_jobs.append(task)
-		while not WorkerThreadPool.is_task_completed(task):
-			await get_tree().process_frame
+			result.sdf = signed_distance(bits)
+			result.tops = fog_tops(bits, result.sdf))
+		_jobs[task] = { "serial": serial, "bits": bits, "anchors": anchors,
+			"animate": animate, "seconds": seconds, "result": result }
+		if not get_tree().process_frame.is_connected(_collect_targets):
+			get_tree().process_frame.connect(_collect_targets)
+		return
+	var sdf := signed_distance(bits)
+	_apply_target(serial, bits, anchors, animate, seconds, fog_tops(bits, sdf), sdf)
+
+
+func _collect_targets() -> void:
+	for task: int in _jobs.keys():
+		if not WorkerThreadPool.is_task_completed(task):
+			continue
 		WorkerThreadPool.wait_for_task_completion(task)
+		var work: Dictionary = _jobs[task]
 		_jobs.erase(task)
-		if serial != _target_serial:
-			return
-		tops = job.tops
-		sdf = job.sdf
-	else:
-		tops = fog_tops(bits)
-		sdf = signed_distance(bits)
+		if work.serial == _target_serial:
+			_apply_target(work.serial, work.bits, work.anchors, work.animate, work.seconds,
+				work.result.tops, work.result.sdf)
+			if not is_inside_tree():
+				return
+	if _jobs.is_empty():
+		get_tree().process_frame.disconnect(_collect_targets)
+
+
+func _apply_target(serial: int, bits: PackedByteArray, anchors: PackedByteArray, animate: bool,
+		seconds: float, tops: PackedFloat32Array, sdf: PackedFloat32Array) -> void:
 	var previous := target_bits
 	target_bits = bits
 	anchor_bits = anchors if anchors.size() == BYTES else PackedByteArray()
+	_sync_town(bits)
 	sdf_grid = sdf
+	_uncapped_tops = tops
+	cap_grid = tops.duplicate()
 	var grows := false
 	var first := previous.size() != BYTES
 	var shown_t := smoothstep(0.0, 1.0, reveal_t)
@@ -586,7 +847,9 @@ func set_target(bits: PackedByteArray, anchors: PackedByteArray, animate: bool, 
 			var cell := row * GRID + column
 			var o := cell * 4
 			var target := clampi(int((0.5 + sdf[cell] / SDF_RANGE) * 255.0), 0, 255)
-			var target_top := clampi(int(tops[cell] / HEIGHT_RANGE * 255.0), 0, 255)
+			if not _yard_caps.is_empty():
+				cap_grid[cell] = minf(tops[cell], _yard_caps[cell])
+			var target_top := clampi(int(cap_grid[cell] / HEIGHT_RANGE * 255.0), 0, 255)
 			var start := target
 			var start_top := target_top
 			if not first and animate:
@@ -610,6 +873,43 @@ func set_target(bits: PackedByteArray, anchors: PackedByteArray, animate: bool, 
 		_settle()
 	_push_reveal()
 	_applied_serial = serial
+	target_applied.emit()
+
+
+## Build 1035 (src/fog/edge_clouds.gd): a fixed target from a signed distance function (m, + clear) over
+## the state grid instead of the server's cells — the clouds at the edge of a city drawn without the forest
+## layer. No reveal, no anchors; deck limits as fog_tops() (no explored cells to cap for).
+func set_target_sdf(sdf_fn: Callable) -> void:
+	_target_serial += 1
+	var sdf := PackedFloat32Array()
+	sdf.resize(GRID * GRID)
+	var data := state_image.get_data()
+	for row in GRID:
+		for column in GRID:
+			var cell := row * GRID + column
+			var d: float = sdf_fn.call(GRID_ORIGIN + (column + 0.5) * CELL, GRID_ORIGIN + (row + 0.5) * CELL)
+			# the outermost ring stands for everything beyond the texture (clamped): deep cloud
+			if row == 0 or column == 0 or row == GRID - 1 or column == GRID - 1:
+				d = minf(d, -SDF_RANGE * 0.5)
+			sdf[cell] = d
+	var tops := deck_limits(sdf, PackedByteArray())
+	for cell in GRID * GRID:
+		var o := cell * 4
+		data[o] = clampi(int((0.5 + sdf[cell] / SDF_RANGE) * 255.0), 0, 255)
+		data[o + 1] = data[o]
+		data[o + 2] = clampi(int(tops[cell] / HEIGHT_RANGE * 255.0), 0, 255)
+		data[o + 3] = data[o + 2]
+	state_image.set_data(GRID, GRID, false, Image.FORMAT_RGBA8, data)
+	state_texture.update(state_image)
+	sdf_grid = sdf
+	cap_grid = tops
+	target_bits = PackedByteArray()
+	target_bits.resize(BYTES)
+	target_bits.fill(255)
+	reveal_t = 1.0
+	revealing = false
+	_push_reveal()
+	_applied_serial = _target_serial
 	target_applied.emit()
 
 
@@ -656,6 +956,7 @@ func set_reduced_motion(on: bool) -> void:
 		finish_now()
 	for material in materials:
 		material.set_shader_parameter("drift_speed", 0.0 if on else LAYERS[0].drift)
+		material.set_shader_parameter("churn_speed", 0.0 if on else CHURN)
 	for material: ShaderMaterial in receivers:
 		material.set_shader_parameter("fog_drift_speed", 0.0 if on else LAYERS[0].drift)
 
@@ -719,6 +1020,65 @@ func sdf_at(x: float, z: float) -> float:
 	return lerpf(a, b, v)
 
 
+## CPU mirror of the shader's coverage ramp at (x, z) for the target state: Vector3(least, middle, most)
+## coverage the wisps allow (0 clear … 1 opaque). A fog pixel shows the coverage of the ground point it
+## looks at (plus any bank in front of it); qa_fog_1035 reads the real thing through the shader's debug view.
+func coverage_range(x: float, z: float) -> Vector3:
+	var d := sdf_at(x, z)
+	var outside := smoothstep(_town_half, _town_half + CELL * 0.5, maxf(absf(x), absf(z)))
+	if outside > 0.0 and _town_half > 0.0 and _yard_active:
+		var delta := Vector2(x, z) - _yard_center
+		var n := _yard_radii.size()
+		var f := fposmod(delta.angle(), TAU) / TAU * n
+		var i := floori(f) % n
+		var radius := lerpf(_yard_radii[i], _yard_radii[(i + 1) % n], f - floorf(f))
+		outside *= smoothstep(0.35, 1.75, delta.length() - radius)
+	return Vector3(edge_cover(d, 0.0), edge_cover(d, 0.5), edge_cover(d, 1.0)) * outside
+
+
+static func edge_cover(sdf: float, wisp: float) -> float:
+	var x := maxf(EDGE_OUT - sdf + wisp * WISP_REACH, 0.0) / EDGE_SCALE
+	return 1.0 - exp(-pow(x, 1.6))
+
+
+## Shader quality: 0 (one bank sample, no churn tap) where the processor draws the frames (a PC on «light»:
+## a software rasterizer or a weak card the Auto governor stepped down); 1 everywhere else.
+static func quality_level() -> int:
+	return 0 if PcGraphics.active and PcGraphics.level == "light" else 1
+
+
+## Re-reads the quality (the PC «Auto» governor can step down to «light» during play).
+func refresh_quality() -> void:
+	var q := quality_level()
+	for material in materials:
+		material.set_shader_parameter("quality", q)
+
+
+## Target deck limit (m) at (x, z), bilinear over the state grid (fog_tops).
+func cap_at(x: float, z: float) -> float:
+	if cap_grid.size() != GRID * GRID:
+		return DECK_MAX
+	var fx := clampf((x - GRID_ORIGIN) / CELL - 0.5, 0.0, GRID - 1.001)
+	var fz := clampf((z - GRID_ORIGIN) / CELL - 0.5, 0.0, GRID - 1.001)
+	var i := int(fx)
+	var j := int(fz)
+	var a := lerpf(cap_grid[j * GRID + i], cap_grid[j * GRID + i + 1], fx - i)
+	var b := lerpf(cap_grid[(j + 1) * GRID + i], cap_grid[(j + 1) * GRID + i + 1], fx - i)
+	return lerpf(a, b, fz - j)
+
+
+## The canopy fog cull (ForestWorld): a tree is drawn on explored ground and in the cloud's translucent
+## band (`band` m deep), except where the cloud is already dense (coverage ≥ 0.6 without wisps) just in
+## front of explored ground (the camera-near cap is below a crown there): its crown is seen against that
+## explored ground and would be veiled like it, a lone tree on the cloud. Elsewhere a tree under the deck
+## is veiled by the shell like the ground around it on screen.
+func tree_kept(x: float, z: float, band: float) -> bool:
+	var d := sdf_at(x, z)
+	if d < -band:
+		return false
+	return d >= 0.0 or edge_cover(d, 0.0) < 0.6 or cap_at(x, z) >= TREE_TALL
+
+
 ## Displayed clear amount (0..1) at a point, CPU mirror of the shader's state blend.
 func displayed_clear(x: float, z: float) -> float:
 	var cell := cell_of(x, z)
@@ -729,6 +1089,8 @@ func displayed_clear(x: float, z: float) -> float:
 
 ## A scene reload while a reveal's distance fields are computing: the job finishes first.
 func _exit_tree() -> void:
-	for task in _jobs:
+	if get_tree().process_frame.is_connected(_collect_targets):
+		get_tree().process_frame.disconnect(_collect_targets)
+	for task: int in _jobs:
 		WorkerThreadPool.wait_for_task_completion(task)
 	_jobs.clear()

@@ -15,6 +15,7 @@ const Actors = preload("res://src/forest_rescue/game/actor_director.gd")
 const RewardFx = preload("res://src/forest_rescue/game/reward_fx.gd")
 const Audio = preload("res://src/forest_rescue/game/adventure_audio.gd")
 const PathMotion = preload("res://src/forest_rescue/game/path_motion.gd")
+const YardRule = preload("res://src/trees/yard_rule.gd")  # felling-1035: trees are scenery from Town Hall III
 const SETTINGS_PATH := "user://forest_rescue_v1.cfg"
 const BASE_HALF := 56.0
 const BOSS_TARGET := "lf_boss_ancient_maw"
@@ -333,6 +334,9 @@ func server_xz(target_id: String) -> Vector3:
 func target_position(target_id: String) -> Vector3:
 	if target_id.is_empty():
 		return Vector3.INF
+	if (target_id == HOME_TARGET or target_id == HORSE_TARGET) and actors != null:
+		# 1035: off the city wall once it has grown over the spot (WallGuard.anchor; label, beacon, poses, taps).
+		return actors.wall_guard.anchor(target_id, server_anchor_point(target_id))
 	var xz := server_xz(target_id)
 	if xz != Vector3.INF:
 		return ground(xz.x, xz.z)
@@ -362,6 +366,17 @@ func target_position(target_id: String) -> Vector3:
 		var center: Array = site.get("layoutCenterXZReference", [0, 0])
 		return ground(float(center[0]), float(center[1]))
 	return Vector3.INF
+
+## Build 1035: the server's own spot of the home reception / horse origin (before WallGuard moves it).
+func server_anchor_point(target_id: String) -> Vector3:
+	var xz := server_xz(target_id)
+	if xz != Vector3.INF:
+		return ground(xz.x, xz.z)
+	var value: Variant = world_call("poi_position", [target_id])
+	if value is Vector3 and value != Vector3.ZERO and value != Vector3.INF:
+		return value
+	var flat: Vector2 = Vector2(-8, -55) if target_id == HORSE_TARGET else Vector2(-8, -52)
+	return ground(flat.x, flat.y)
 
 ## Site anchors from the world layer; authored atlas offsets as a fallback.
 ## Yaw (deg) that shows the city camera the painted side of a prop: 45° (camera azimuth) minus the
@@ -427,7 +442,8 @@ func existing_marker_near(screen_position: Vector2) -> bool:
 			continue
 		if stage.camera.unproject_position(marker.position).distance_to(screen_position) < 38.0:
 			return true
-	for tree in stage.selectable_trees:
+	# felling-1035: from Town Hall III a tree is scenery and does not take the tap (main.gd pick_tree)
+	for tree in stage.selectable_trees if YardRule.felling_open(main.state.city, main.data) else []:
 		var p: Vector3 = stage.array_point(tree.p) + Vector3.UP
 		if p.distance_squared_to(stage.camera_target) > 68.0 * 68.0 or stage.camera.is_position_behind(p):
 			continue
@@ -461,8 +477,9 @@ func _process(delta: float) -> void:
 	hud.tick(delta)
 	intro.tick(delta)
 	mech.tick(delta)
-	schedule_settle_poll()
-	schedule_move_poll()
+	if not artifact_arrival_pending():
+		schedule_settle_poll()
+		schedule_move_poll()
 	# The next-step guide is cheap but string-heavy: refresh at 5 Hz or right after a new state.
 	guide_timer -= delta
 	if guide_timer <= 0.0 or guide_signature.is_empty():
@@ -522,6 +539,18 @@ func update_locked_dwell() -> void:
 		hud.locked_dismissed = false
 		if hud.locked_card.visible:
 			hud.hide_locked()
+
+## The pickup command settles arrival itself. A simultaneous horse or fog
+## poll can race that write. Let the ordinary polls resume on failure, a
+## different route, or a stalled action. The server still checks arrival.
+func artifact_arrival_pending() -> bool:
+	if not mech.is_open() or mech.recovery.is_empty():
+		return false
+	var move: Variant = client.squad().get("move")
+	if not move is Dictionary or move.get("targetId") != mech.recovery.key or move.get("arriveAt") == null:
+		return false
+	var remaining := float(move.arriveAt) - client.server_now()
+	return remaining <= 500.0 and remaining >= -250.0
 
 func schedule_settle_poll() -> void:
 	if not client.available():
@@ -817,7 +846,7 @@ func refresh_hud() -> void:
 # ------------------------------------------------------------------ actions
 func on_continue_pressed() -> void:
 	hud.press_feedback()
-	if acting or client.in_flight:
+	if acting or client.in_flight or not mech.recovery.is_empty():
 		return   # 1024: the press already running keeps its animation; a second tap never doubles it
 	var step := guide()
 	if not bool(step.get("enabled", false)):
@@ -872,6 +901,7 @@ func wait_idle() -> void:
 ## roll-back on a refusal). The button stays lit (a second tap is ignored while one runs); only a
 ## command slower than SENDING_HINT_MS shows the small «sending» dots. Outcomes stay the server's.
 func request_action(action: String, fields: Dictionary = {}, kind := "adventure") -> Dictionary:
+	var profile := client.profile_serial
 	button_pressed.emit(action)
 	var animate := kind == "adventure" and client.unlocked() and world_ready()
 	if animate:
@@ -883,6 +913,8 @@ func request_action(action: String, fields: Dictionary = {}, kind := "adventure"
 	while (acting or client.in_flight) and waited < 900:
 		await get_tree().process_frame
 		waited += 1
+	if profile != client.profile_serial:
+		return {"ok":false, "cancelled":true, "error":"STALE_PROFILE"}
 	if acting or client.in_flight:
 		if animate:
 			actors.settle_prediction(false)
@@ -904,10 +936,10 @@ func request_action(action: String, fields: Dictionary = {}, kind := "adventure"
 	guide_signature = ""
 	if not bool(result.get("ok", false)):
 		var message := String(result.get("message", ""))
-		if not message.is_empty():
-			hud.toast(message, "network" if result.get("retry", false) else "error", 5.0)
 		if result.get("retry", false):
-			panels.offer_retry()
+			panels.offer_retry(message)
+		elif not message.is_empty():
+			hud.toast(message, "error", 5.0)
 	return result
 
 var sending_serial := 0
@@ -936,6 +968,7 @@ func retry_last() -> void:
 	acting = true
 	var result: Dictionary = await client.retry_pending()
 	acting = false
+	hud.set_sending(false)
 	guide_signature = ""
 	if not bool(result.get("ok", false)) and not String(result.get("message", "")).is_empty():
 		hud.toast(String(result.message), "network" if result.get("retry", false) else "error", 5.0)
@@ -1062,14 +1095,11 @@ func announce_restored_boss_phase() -> void:
 	# The server's projected phase (the presentation clock is still catching up right after a reload).
 	announce_boss_phase(String(client.adv.boss.get("phase", "")), fight)
 
-func on_network(status: String, detail: String) -> void:
-	# 1024: a silent repeat with the same key is the network layer's business: the small «sending» dots,
-	# not the «Проверяем результат на сервере…» banner over the game. A real loss still says so.
+func on_network(status: String, _detail: String) -> void:
+	# Silent repeats use the same key. Only the finished request reports a failure,
+	# once, in the retry dialog or a single toast if another window is open.
 	if status == "retrying":
 		hud.set_sending(true)
-	elif status == "offline":
-		hud.set_sending(false)
-		hud.toast(detail, "network", 4.0)
 
 func on_fog_revealed(_revision: int) -> void:
 	pass

@@ -88,7 +88,11 @@ static func save_session(token: String) -> Error:
 # key. It lets the app open the player's own city immediately at launch while the
 # server is contacted in the background. It is bound to the session that wrote it:
 # a different login never sees another account's city.
-const STATE_PATH := "user://drenovar-v6-test-state.bin"
+# Keep credentials across map upgrades but never apply snapshots to the other terrain.
+const MapProfile = preload("res://src/map_profile.gd")
+static var STATE_PATH: String:
+	get:
+		return "user://drenovar-v6-test-state-map1035.bin" if MapProfile.legacy else "user://drenovar-v6-test-state-map1036.bin"
 const STATE_LIMIT := 16 * 1024 * 1024
 
 static func save_state(token: String, game_state: Dictionary, clock_offset: float, server_id := "") -> Error:
@@ -137,9 +141,11 @@ static func read_state(token: String, server_id := "") -> Dictionary:
 	return {"state": game_state, "offset": float(record.get("offset", 0.0)), "savedAt": float(record.get("savedAt", 0.0))}
 
 static func forget_state() -> void:
-	for path in [STATE_PATH, STATE_PATH + ".tmp"]:
-		if FileAccess.file_exists(path):
-			DirAccess.remove_absolute(path)
+	# Explicit sign-out also drops snapshots made before map negotiation.
+	for cache in ["user://drenovar-v6-test-state.bin", "user://drenovar-v6-test-state-map1035.bin", "user://drenovar-v6-test-state-map1036.bin"]:
+		for path in [cache, cache + ".tmp"]:
+			if FileAccess.file_exists(path):
+				DirAccess.remove_absolute(path)
 
 static func forget() -> void:
 	forget_pending_login()

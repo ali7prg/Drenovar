@@ -47,6 +47,13 @@ func build_city(data: Dictionary, flag_on: bool) -> Node3D:
 ## 1022: every resource the two layers preload (transitively) is in ForestFlags.GAME_LAYER / WORLD_LAYER,
 ## leaves before the scripts that preload them, so load_staged() never compiles a whole layer in one frame.
 func check_layer_lists() -> void:
+	# This QA constructs Landscape directly. In the actual game main.gd owns
+	# the map handshake before either forest layer can start. Check the
+	# dependency in that entry point, then reproduce its cache state here.
+	var profile_path := "res://src/map_profile.gd"
+	check(_preloads("res://src/main.gd").has(profile_path), "main must preload map selection before the forest")
+	var profile := ResourceLoader.load(profile_path) as Script
+	check(profile != null and profile.can_instantiate() and ResourceLoader.has_cached(profile_path), "map selection compiled and cached")
 	for entry in [[ForestFlags.GAME_LAYER, ForestFlags.GAME_LAYER_SCRIPT], [ForestFlags.WORLD_LAYER, ForestFlags.WORLD_LAYER_SCRIPT]]:
 		var listed: Array = entry[0]
 		var wanted: Array = []
@@ -118,6 +125,9 @@ func run() -> void:
 	var ids := {}
 	for tree in stage.selectable_trees:
 		ids[tree.id] = tree
+	var woods := {}
+	for tree in data.woods:
+		woods[tree.id] = tree
 	check(ids.size() == legacy_ids.size(), "pickable resource ids changed: %d vs legacy %d" % [ids.size(), legacy_ids.size()])
 	var missing := 0
 	var changed_fields := 0
@@ -134,8 +144,11 @@ func run() -> void:
 		for field in ["name", "wood", "xp", "durationMs", "level", "variant", "village"]:
 			if a.get(field) != b.get(field):
 				changed_fields += 1
-		var old := Vector2(float(a.p[0]), float(a.p[2]))
+		# Both layers pick at the drawn position. Measure the plan against the original resource data.
+		var original: Array = woods[id].p
+		var old := Vector2(float(original[0]), float(original[2]))
 		var now := Vector2(float(b.p[0]), float(b.p[2]))
+		check(Vector2(float(a.p[0]), float(a.p[2])).distance_to(now) < 0.01, "pick position changed on layer swap for " + id)
 		if maxf(absf(old.x), absf(old.y)) <= 56.0:
 			# layout v2: inner (±56) trees are jittered off the spiral rows by ≤ 3.5 m, same id
 			inner_jitter.append(old.distance_to(now))
@@ -268,15 +281,13 @@ func run() -> void:
 	check(hiding_ambient == 0, "ambient trees whose crown hides a glade / arena / horse-spot unit: %d" % hiding_ambient)
 	notes.ambient_crowns_over_trails = over_trail
 	var listed: Array = layout.get("cameraOccluders", [])
-	var woods := {}
-	for tree in data.woods:
-		woods[tree.id] = tree
 	var hiding_resource := 0
 	var unlisted := 0
 	for section in ["resourceRemap", "innerRemap"]:
 		for id in layout[section]:
 			var e: Array = layout[section][id]
-			var species: int = Rules.RESOURCE_SPECIES.get(String(woods[id].name), Rules.PINE)
+			# build 1035: the owner tree plan carries each tree's species (Rules 6..8) and height
+			var species: int = int(e[5]) if e.size() > 5 else Rules.RESOURCE_SPECIES.get(String(woods[id].name), Rules.PINE)
 			var cap := Rules.crown_capsule(float(e[0]), float(e[1]), species, int(e[3]) % Rules.GREEN_VARIANT_BASE, float(e[4]), float(woods[id].angle))
 			if hides.call(cap, false):
 				hiding_resource += 1
@@ -288,7 +299,7 @@ func run() -> void:
 	for section in ["resourceRemap"]:
 		for id in layout[section]:
 			var e: Array = layout[section][id]
-			var species: int = Rules.RESOURCE_SPECIES.get(String(woods[id].name), Rules.PINE)
+			var species: int = int(e[5]) if e.size() > 5 else Rules.RESOURCE_SPECIES.get(String(woods[id].name), Rules.PINE)
 			caps.append(Rules.crown_capsule(float(e[0]), float(e[1]), species, int(e[3]) % Rules.GREEN_VARIANT_BASE, float(e[4]), float(woods[id].angle)))
 	var cap_grid := {}
 	for i in caps.size():
@@ -353,6 +364,7 @@ func run() -> void:
 	check(cell == Vector2i(3, 2), "cellAt(x,z) = floor((x+112)/4)")
 	check(ForestFog.decode_base64(Marshalls.raw_to_base64(probe)) == probe, "decode round trip")
 	check(ForestFog.decode_base64("AAAA").is_empty() and ForestFog.decode_base64("not base64!").is_empty(), "invalid fog encodings rejected")
+	check(ForestFog.decode_base64("A".repeat(522) + "!=").is_empty(), "invalid symbol in a full-length fog grid rejected")
 	var corridor := ForestFog.corridor_bits(Vector2(-8, -55), Vector2(-12, -60), 3.0)
 	var outside := 0
 	for row in 56:
@@ -361,15 +373,32 @@ func run() -> void:
 				outside += 1
 	check(outside >= 1 and outside <= 4, "entrance corridor opens only a few cells beyond the town (%d)" % outside)
 	# ---- Locked projection hides POIs; unlocking never clears the forest by itself ------------
+	# The demo's Tenerys II patrol reveals terrain at site 12. A clear field gives no access
+	# to adventure actors, cages or mechanisms, including those exempt from fog culling.
 	world.apply_adventure({})
 	check(world.is_locked(), "no adventure → locked")
+	var overlap: Vector3 = world.atlas.site_by_id["lf_site_12"].center
+	for site in world.atlas.sites:
+		check(world.fog_cleared_at(site.center.x, site.center.z) == (site.id == "lf_site_12"),
+			"only the patrol's ground is clear while locked: " + site.id)
+	check(not world.actors_root().visible and not world.props_root().visible, "adventure hidden on clear ground")
+	# Removing the patrol restores the plain locked projection.
+	world.apply_state_hint({})
+	while world.fog.target_pending():
+		await process_frame
+	check(world.fog.target_bits == town, "no patrol: visible terrain returns to town cells")
 	for site in world.atlas.sites:
 		check(not world.fog_cleared_at(site.center.x, site.center.z), "locked: site visible " + site.id)
 	check(world.fog_cleared_at(0, 0) and world.fog_cleared_at(-50, 50), "town must stay clear while locked")
 	var locked_adv := {"access": {"unlocked": false, "hallLevel": 2}, "fog": {"visibleBase64": Marshalls.raw_to_base64(town), "revision": 3},
 		"intro": {"status": "pending"}, "pois": []}
-	world.apply_adventure(locked_adv)
+	world.apply_state_hint({"adventure": locked_adv, "encounters": data.demo.encounters})
+	while world.fog.target_pending():
+		await process_frame
+	check(world.fog.target_bits == world.displayed_bits, "rendered fog follows the restored patrol")
 	check(world.is_locked() and not world.fog_cleared_at(-20, -65), "hall 2 → locked")
+	check(world.fog_cleared_at(overlap.x, overlap.z), "hall 2 still sees the patrol")
+	check(not world.actors_root().visible and not world.props_root().visible, "hall 2 hides adventure at the patrol")
 	var unlocked_bits := town.duplicate()
 	for i in 392:
 		unlocked_bits[i] = unlocked_bits[i] | corridor[i]
@@ -378,6 +407,7 @@ func run() -> void:
 	world.set_reduced_motion(true)
 	world.apply_adventure(unlocked)
 	check(not world.is_locked(), "hall 3 → unlocked")
+	check(world.actors_root().visible and world.props_root().visible, "unlock restores adventure visibility")
 	check(not world.fog_cleared_at(-12, -60), "entrance corridor held until play_entrance_reveal")
 	world.play_entrance_reveal(1200)
 	check(world.fog_cleared_at(-12, -60), "entrance reveal opens the corridor")
@@ -431,7 +461,29 @@ func run() -> void:
 	notes.perf = world.perf_snapshot()
 	notes.legacy_batches = legacy_batches
 	notes.kit = world.kit_status()
+	var kit = load("res://src/forest_rescue/world/forest_kit.gd")
+	var creatures = load("res://src/creature_visuals.gd")
+	var retained := [kit._cache.size(), kit._painted.size(), kit.materials.size(), kit.fog_receivers.size(),
+		creatures._materials.size()]
 	stage.free()
+	await process_frame
+	# A GLB loaded on a later city visit may have different material IDs, even with unchanged inputs.
+	var revisit := await build_city(data, true)
+	var after := [kit._cache.size(), kit._painted.size(), kit.materials.size(), kit.fog_receivers.size(),
+		creatures._materials.size()]
+	check(after == retained, "city rebuild must reuse cached assets/materials: %s -> %s" % [retained, after])
+	revisit.free()
+	await process_frame
+	var base := StandardMaterial3D.new()
+	base.resource_name = "lf_rock_test"
+	var painted = kit.painted_material(base, true, 0.5)
+	check(kit.painted_material(base.duplicate(), true, 0.5) == painted, "equivalent material is shared")
+	base.albedo_color = Color.RED
+	check(kit.painted_material(base, true, 0.5) != painted, "different albedo keeps its own material")
+	var first = kit.shaded_copy(painted, {"limestone_base_y": 1.0})
+	var second = kit.shaded_copy(painted, {"limestone_base_y": 2.0})
+	check(first != second and first.get_shader_parameter("limestone_base_y") == 1.0,
+		"quarry overrides must not modify another elevation")
 	finish()
 
 

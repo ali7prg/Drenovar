@@ -7,8 +7,10 @@ extends Node3D
 signal world_ready
 signal fog_reveal_finished(revision: int)
 
+const TownGrade = preload("res://src/town_grade.gd")
 const ForestFlags = preload("res://src/forest_rescue/world/forest_flags.gd")
 const ForestAtlas = preload("res://src/forest_rescue/world/forest_atlas.gd")
+const WallGuard = preload("res://src/forest_rescue/game/wall_guard.gd")
 const ForestTerrain = preload("res://src/forest_rescue/world/forest_terrain.gd")
 const ForestMasks = preload("res://src/forest_rescue/world/forest_masks.gd")
 const ForestKit = preload("res://src/forest_rescue/world/forest_kit.gd")
@@ -19,12 +21,19 @@ const ForestImpostors = preload("res://src/forest_rescue/world/forest_impostors.
 const ForestOccluders = preload("res://src/forest_rescue/world/forest_occluders.gd")
 const ForestWater = preload("res://src/forest_rescue/world/forest_water.gd")
 const ForestQuarry = preload("res://src/forest_rescue/world/forest_quarry.gd")
+const OwnerTrees = preload("res://src/trees/owner_trees.gd")
+const YardRule = preload("res://src/trees/yard_rule.gd")
+const BeastGlades = preload("res://src/beasts/beast_glades.gd")  # [beasts-visible-1035 hook] the glades round the beasts' lairs
+const BeastFightFade = preload("res://src/beasts/beast_fight_fade.gd")  # [beasts-visible-1035 hook] trees in front of a fight fade
+## Build 1035: the tree plan over the base layout (groves like Viking Rise, the owner's three trees):
+## src/trees/tools/build_owner_groves.gd.
+const OWNER_PLAN := "res://data/trees/owner_forest_plan.json"
 const GROUND_SHADER = preload("res://src/forest_rescue/world/forest_ground.gdshader")
 const PAINTED_INCLUDE := "res://src/forest_rescue/world/forest_painted.gdshaderinc"   # impostor bake signature
 const SUN_ROTATION := Vector3(-0.837758, -0.558505, 0.0)   # landscape.gd city sun (-48°, -32°, 0)
 const PAINT_LIGHT_DIR := Vector3(-0.6, 0.68, 0.42)            # direction TO the crown light (kit vegetation / rocks)
 const QUARRY_KIND := 6                                         # Rules.UNDERSTORY "quarry_rock"
-const DEAD_TREE_SCALE := 0.72                                  # oak v1 skeleton ×0.72 ≈ 9.5 m (art/01 S-G)
+const DEAD_TREE_HEIGHT := 7.4                                  # build 1035: the owner's oak at the dead-tree mark (m)
 const DEAD_TREE_STONES := [[-3.4, 1.1, 20.0, 0.34], [3.2, -1.5, 75.0, 0.3], [1.3, 3.1, 140.0, 0.24], [-1.8, -2.9, 250.0, 0.2]]
 const QUARRY_LEDGE_SHAPE := Vector3(1.7, 0.8, 1.3)             # ledge slab: wide, low, deep
 const Rules = preload("res://src/forest_rescue/world/forest_layout_rules.gd")
@@ -42,6 +51,8 @@ const SIGHT_RADIUS := 10.0
 ## carries absolute instance scales. TREE_CROWN = nominal crown radius (m) for clearance QA.
 const TREE_CROWN := Rules.CROWN_RADIUS
 
+const MapProfile = preload("res://src/map_profile.gd")
+static var _legacy_cache := false
 static var _cache: Dictionary = {}        # shared across city-scene rebuilds (versioned keys)
 
 var stage: Node3D
@@ -60,6 +71,9 @@ var _tasks: Array[int] = []
 var water: Node3D                         # ForestWater (lake, waterfall + pond, marsh pools)
 var quarry: Node3D                        # ForestQuarry (pass 4: limestone terraces + timber crane)
 var paths: MeshInstance3D
+## 1035: the dirt ribbon bends round the city wall like the actors' routes (game/wall_guard.gd).
+var wall_guard := WallGuard.new()
+var _paths_wall_key := ""
 var _actors := Node3D.new()
 var _props := Node3D.new()
 var ready_for_frame := false
@@ -84,12 +98,15 @@ var setup_ms := {}
 ## before the kit forest replaces the 1021 trees.
 var deferred_commit := false
 var initial_adventure: Dictionary = {}   # deferred setup: state.adventure as the city was presented
+## [beasts-visible-1035 hook] round 10: the fog cells clear round the city beasts' lairs (BeastGlades.fog_bits_of
+## of the state's encounters; empty: none), ORed into the projection (apply_adventure).
+var lair_fog := PackedByteArray()
 var _pending_tiles: Array = []
 var _pending_river := false
 var setup_stage := ""                    # entry probe: the setup step running in the current frame
 var impostor_signature_parts: Array = [] # entry probe: which signature part differs between editor and pack
 var remap: Dictionary = {}               # resource id -> Vector2 (visual position, layout)
-var resource_look: Dictionary = {}       # resource id -> [kit variant, absolute scale]
+var resource_look: Dictionary = {}       # resource id -> [kit variant, height m, owner species index (Rules 6..8)]
 var visual_pos: Dictionary = {}          # resource id -> Vector2 actually rendered (last build)
 var mesh_keys: Dictionary = {}
 var city_state: Dictionary = {}
@@ -124,7 +141,38 @@ var lead_usec := 0
 # ============================================================================================
 # Construction
 
-func setup(owner: Node3D, ground_meshes: Array) -> void:
+# Only the worker touches the results until the main thread joins it.
+var _pending_data: Dictionary = {}
+
+func _load_forest_data() -> void:
+	var loaded := _pending_data
+	var loaded_atlas: Variant = atlas if atlas != null else ForestAtlas.load_default()
+	loaded.atlas = loaded_atlas
+	loaded.layout = layout if not layout.is_empty() else _load_layout()
+	if masks == null:
+		var set := ForestMasks.MaskSet.new(8.0)
+		for mask in loaded_atlas.static_masks():
+			set.add(mask)
+		loaded.masks = set
+
+# A cold launch can be interrupted by a language reload or a window close.
+# Resume the suspended setup with false on exit, when no next frame is guaranteed.
+# Worker results are collected in _exit_tree before the coroutine releases its locals.
+signal _setup_tick(active: bool)
+var _setup_waiting := false
+
+func _next_setup_tick() -> void:
+	_setup_waiting = false
+	_setup_tick.emit(true)
+
+func _setup_frame() -> bool:
+	if not is_inside_tree():
+		return false
+	_setup_waiting = true
+	get_tree().process_frame.connect(_next_setup_tick, CONNECT_ONE_SHOT)
+	return await _setup_tick
+
+func setup(owner: Node3D, ground_meshes: Array) -> bool:
 	var started := Time.get_ticks_usec()
 	ForestFog.prepare_noise_async()
 	setup_stage = "data"
@@ -135,28 +183,24 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	_props.name = "SiteProps"
 	add_child(_actors)
 	add_child(_props)
+	if _legacy_cache != MapProfile.legacy:
+		_cache.clear()
+		_woods_by_id.clear()
+		_legacy_cache = MapProfile.legacy
 	atlas = _cache.get("atlas")
 	layout = _cache.get("layout", {})
 	masks = _cache.get("masks")
 	if atlas == null or layout.is_empty() or masks == null:
 		# 1022 (iPhone entry): atlas, layout and static masks (~0.3 s of parsing in one frame on desktop)
 		# load on a worker thread; nothing reads them before this await returns.
-		var loaded := {}
-		var load_data := func() -> void:
-			var loaded_atlas: Variant = atlas if atlas != null else ForestAtlas.load_default()
-			loaded.atlas = loaded_atlas
-			loaded.layout = layout if not layout.is_empty() else _load_layout()
-			if masks == null:
-				var set := ForestMasks.MaskSet.new(8.0)
-				for mask in loaded_atlas.static_masks():
-					set.add(mask)
-				loaded.masks = set
-		var data_task := WorkerThreadPool.add_task(load_data, true, "forest data")
+		var data_task := WorkerThreadPool.add_task(_load_forest_data, true, "forest data")
 		_tasks.append(data_task)
 		while not WorkerThreadPool.is_task_completed(data_task):
-			await get_tree().process_frame
+			if not await _setup_frame():
+				return false
 		WorkerThreadPool.wait_for_task_completion(data_task)
 		_tasks.erase(data_task)
+		var loaded := _pending_data
 		atlas = loaded.atlas
 		layout = loaded.layout
 		_cache.atlas = atlas
@@ -164,14 +208,20 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 		if loaded.has("masks"):
 			masks = loaded.masks
 			_cache.masks = masks
+		_pending_data.clear()
 	for section in ["resourceRemap", "innerRemap"]:
 		for id in layout.get(section, {}):
 			var entry: Array = layout[section][id]
 			remap[id] = Vector2(float(entry[0]), float(entry[1]))
-			if entry.size() >= 5:
+			if section == "innerRemap" and entry.size() >= 7:
+				resource_look[id] = [int(entry[3]), float(entry[4]), int(entry[5]), int(entry[6])]
+			elif entry.size() >= 6:
+				resource_look[id] = [int(entry[3]), float(entry[4]), int(entry[5])]
+			elif entry.size() >= 5:
 				resource_look[id] = [int(entry[3]), float(entry[4])]
 	setup_ms.data = (Time.get_ticks_usec() - started) / 1000.0
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "landmarks.plan"
 	# Landmarks first: their pads take part in the terrain bake.
 	landmarks = ForestLandmarks.new()
@@ -181,47 +231,55 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	var plan_task := WorkerThreadPool.add_task(landmarks.plan.bind(atlas, masks, func(x: float, z: float) -> float: return ForestTerrain.base_height(x, z)), true, "forest landmarks plan")
 	_tasks.append(plan_task)
 	while not WorkerThreadPool.is_task_completed(plan_task):
-		await get_tree().process_frame
+		if not await _setup_frame():
+			return false
 	WorkerThreadPool.wait_for_task_completion(plan_task)
 	_tasks.erase(plan_task)
 	var t := Time.get_ticks_usec()
 	var key := "terrain_v%d_%s" % [ForestTerrain.TERRAIN_VERSION, atlas.atlas_id]
 	terrain = _cache.get(key)
 	if terrain == null:
-		await get_tree().process_frame
+		if not await _setup_frame():
+			return false
 		setup_stage = "terrain.new"
 		terrain = ForestTerrain.new(atlas)
 		terrain.extra_pads = landmarks.pads()
 		terrain.quarry_center = landmarks.quarry_center()
 		terrain.water_bodies = ForestWater.bodies(atlas)
-		await get_tree().process_frame
+		if not await _setup_frame():
+			return false
 		setup_stage = "terrain.shadows+tiles"
 		var shadows := []
 		var shadow_task := WorkerThreadPool.add_task(func() -> void: shadows.append(_crown_shadows()), true, "forest crown shadows")
 		_tasks.append(shadow_task)
 		while not WorkerThreadPool.is_task_completed(shadow_task):
-			await get_tree().process_frame
+			if not await _setup_frame():
+				return false
 		WorkerThreadPool.wait_for_task_completion(shadow_task)
 		_tasks.erase(shadow_task)
 		terrain.crown_shadows = shadows[0]
 		var source_arrays: Array = []
 		for part: MeshInstance3D in ground_meshes:
-			source_arrays.append(part.mesh.surface_get_arrays(0))
+			# Never cache a previous city's foundations in the shared forest grid.
+			source_arrays.append(TownGrade.source_of(part.mesh).surface_get_arrays(0))
 		# 1022 (iPhone entry): the tile scan is pure array work, on a worker thread.
 		var tiles_task := WorkerThreadPool.add_task(terrain.read_tiles.bind(source_arrays), true, "forest terrain tiles")
 		_tasks.append(tiles_task)
 		while not WorkerThreadPool.is_task_completed(tiles_task):
-			await get_tree().process_frame
+			if not await _setup_frame():
+				return false
 		WorkerThreadPool.wait_for_task_completion(tiles_task)
 		_tasks.erase(tiles_task)
-		await get_tree().process_frame
+		if not await _setup_frame():
+			return false
 		# iPhone entry: the bake (pure array work, ~1-4 s) runs on a worker thread while the city keeps
 		# animating; nothing reads `terrain` before it is cached below
 		setup_stage = "terrain.bake (thread)"
 		var bake_task := WorkerThreadPool.add_task(terrain.bake, true, "forest terrain bake")
 		_tasks.append(bake_task)
 		while not WorkerThreadPool.is_task_completed(bake_task):
-			await get_tree().process_frame
+			if not await _setup_frame():
+				return false
 		WorkerThreadPool.wait_for_task_completion(bake_task)
 		_tasks.erase(bake_task)
 		_cache[key] = terrain
@@ -234,7 +292,7 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 		var tile_key := (part.owner.scene_file_path if part.owner != null else String(part.get_path())) + "/" + String(part.name)
 		var rebuilt: Variant = tiles.get(tile_key)
 		if rebuilt == null:
-			rebuilt = terrain.rebuild_tile(part.mesh)
+			rebuilt = terrain.rebuild_tile(TownGrade.source_of(part.mesh))
 			tiles[tile_key] = rebuilt if rebuilt != null else false
 		if rebuilt is ArrayMesh:
 			if deferred_commit:
@@ -243,7 +301,8 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 				part.mesh = rebuilt
 				_apply_forest_ground(part)
 		if Time.get_ticks_usec() - slice > 4000:
-			await get_tree().process_frame
+			if not await _setup_frame():
+				return false
 			slice = Time.get_ticks_usec()
 	_cache.tiles = tiles
 	setup_ms.tiles = (Time.get_ticks_usec() - t) / 1000.0
@@ -253,10 +312,12 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	# light (their textures carry the painting's own light); the city keeps its sun.
 	ForestKit.light_dir = Basis.from_euler(SUN_ROTATION).z.normalized()
 	ForestKit.crown_light_dir = PAINT_LIGHT_DIR
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "kit"
 	kit = ForestKit.new(data, stage.scenery_material)
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "canopy+paths"
 	canopy = ForestCanopy.new()
 	canopy.name = "Canopy"
@@ -264,7 +325,8 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	occluders = ForestOccluders.new(self, canopy)
 	add_child(occluders)
 	_build_paths()
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "river+water"
 	if deferred_commit:
 		_pending_river = true
@@ -274,79 +336,89 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	water.name = "Water"
 	add_child(water)
 	water.build(atlas, func(x: float, z: float) -> float: return terrain.ground_height(x, z), _noise_texture())
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "quarry"
 	_build_quarry()
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "impostor meshes"
 	impostors = ForestImpostors.new()
 	impostors.name = "Impostors"
 	add_child(impostors)
 	var bake_list: Array = []
-	for species in Rules.SPECIES.size():
-		for variant in Rules.SPECIES_VARIANTS[species]:
-			var mesh := _tree_mesh(species, variant)
-			bake_list.append([mesh[2], canopy.meshes[mesh[0]].lods[0]])
-		await get_tree().process_frame       # iPhone entry: one species' meshes per frame
-	# pass 4: the bare white dead tree is a tree like the others (3D near, impostor far): a KIND_TREE mesh
-	# without an impostor is skipped where its cell draws impostors, so it was never seen
-	var dead_mesh := _dead_tree_mesh()
-	if not dead_mesh.is_empty():
-		bake_list.append([dead_mesh[2], canopy.meshes[dead_mesh[0]].lods[0]])
+	# build 1035: the owner's three trees are the only tree meshes (every species index maps to them;
+	# the dead-tree mark and the hero oak use the oak)
+	for species in [Rules.OWNER_EVERGREEN, Rules.OWNER_OAK, Rules.OWNER_LEAFY]:
+		var mesh := _tree_mesh(species, 1)
+		bake_list.append([mesh[2], canopy.meshes[mesh[0]].lods[0]])
+		if not await _setup_frame():
+			return false
 	# export-safe signature (no file listings / mtimes: an exported pack has neither the raw .glb nor
-	# modification times): bake keys, the looks, the kit json and painted shader digests; the kit GLB md5s
-	# are checked in the editor only (ForestImpostors stores them with the shipped bake)
-	var signature := "%s;%s;%s;%s;" % [str(FOLIAGE_LOOK), str(PAINT_LIGHT_DIR), FileAccess.get_md5(ForestKit.KIT_JSON),
+	# modification times): bake keys, the looks, the tree meta and painted shader digests; the owner GLB /
+	# atlas md5s are checked in the editor only (ForestImpostors stores them with the shipped bake)
+	var signature := "%s;%s;%s;%s;" % [str(OWNER_LOOK), str(PAINT_LIGHT_DIR), FileAccess.get_md5(OwnerTrees.META),
 		(load(PAINTED_INCLUDE) as ShaderInclude).code.md5_text()]
-	impostor_signature_parts = [str(FOLIAGE_LOOK).md5_text(), str(PAINT_LIGHT_DIR), FileAccess.get_md5(ForestKit.KIT_JSON),
+	impostor_signature_parts = [str(OWNER_LOOK).md5_text(), str(PAINT_LIGHT_DIR), FileAccess.get_md5(OwnerTrees.META),
 		(load(PAINTED_INCLUDE) as ShaderInclude).code.md5_text()]
 	for entry in bake_list:
 		signature += String(entry[0]) + ";"
 	var kit_md5 := {}
 	if OS.has_feature("editor"):
-		# only where the raw GLBs exist (an editor binary running an exported pack has none)
-		for file in ResourceLoader.list_directory(ForestKit.KIT_DIR):
-			if file.ends_with(".glb") and FileAccess.file_exists(ForestKit.KIT_DIR + file):
-				kit_md5[file] = FileAccess.get_md5(ForestKit.KIT_DIR + file)
+		# only where the raw files exist (an editor binary running an exported pack has none)
+		for file in ResourceLoader.list_directory(OwnerTrees.DIR):
+			if (file.ends_with(".glb") or file.ends_with("_albedo.jpg")) and FileAccess.file_exists(OwnerTrees.DIR + file):
+				kit_md5[file] = FileAccess.get_md5(OwnerTrees.DIR + file)
 	setup_stage = "impostors"
-	await impostors.bake(bake_list, SUN_ROTATION, stage.camera.environment, signature, kit_md5)
+	if not await impostors.bake(bake_list, SUN_ROTATION, stage.camera.environment, signature, kit_md5, _setup_frame):
+		return false
 	setup_stage = "fog"
 	canopy.impostors = impostors
 	setup_ms.impostors = (Time.get_ticks_usec() - t) / 1000.0
 	fog = ForestFog.new()
+	if stage != null and stage.get("walls") != null:
+		fog.set_yard(stage.walls)
 	fog.name = "Fog"
 	add_child(fog)
 	var light: Vector3 = -stage.shadow_direction if stage.shadow_direction != Vector3.ZERO else Vector3(0.45, 0.74, 0.5)
 	while not ForestFog.noise_ready():
-		await get_tree().process_frame
-	await get_tree().process_frame
+		if not await _setup_frame():
+			return false
+	if not await _setup_frame():
+		return false
 	var fog_ground := func(x: float, z: float) -> float: return terrain.ground_height(x, z)
 	# 1022 (iPhone entry): the fog's grid, height map and billows are computed off the main thread.
 	var fog_task := WorkerThreadPool.add_task(ForestFog.prepare_build.bind(fog_ground), true, "forest fog prepare")
 	_tasks.append(fog_task)
 	while not WorkerThreadPool.is_task_completed(fog_task):
-		await get_tree().process_frame
+		if not await _setup_frame():
+			return false
 	WorkerThreadPool.wait_for_task_completion(fog_task)
 	_tasks.erase(fog_task)
 	fog.build(fog_ground, light)
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	fog.reveal_finished.connect(func() -> void: fog_reveal_finished.emit(fog_revision))
 	fog.target_applied.connect(_on_fog_target_applied)
 	landmarks.arena_clear_discs = [[ForestWater.POND_CENTER, ForestWater.POND_RADIUS + 4.5], [ForestWater.FALLS_LIP + ForestWater.FALLS_FACING * 2.0, 4.0]]
 	setup_stage = "landmarks.populate"
-	await landmarks.populate()
-	await get_tree().process_frame
+	if not await landmarks.populate(_setup_frame):
+		return false
+	if not await _setup_frame():
+		return false
 	setup_stage = "fog receivers"
 	_register_fog_receivers()
 	setup_ms.visuals = (Time.get_ticks_usec() - t) / 1000.0
-	await get_tree().process_frame
+	if not await _setup_frame():
+		return false
 	setup_stage = "adventure state"
 	if deferred_commit:
 		# the layer is still hidden: the first fog target (distance fields) is computed off the main thread
 		fog.threaded_snap = true
 		apply_adventure(initial_adventure)
 		while fog.target_pending():
-			await get_tree().process_frame
+			if not await _setup_frame():
+				return false
 		fog.threaded_snap = false
 	else:
 		apply_adventure({})
@@ -355,6 +427,7 @@ func setup(owner: Node3D, ground_meshes: Array) -> void:
 	set_process(true)
 	ready_for_frame = true
 	print("ForestWorld: ready ", setup_ms, " kit=", kit.kit_status().missing.size(), " missing kit assets")
+	return true
 
 
 ## Applies what a deferred setup kept aside (see deferred_commit).
@@ -423,18 +496,36 @@ func _crown_shadows() -> Array:
 	var out: Array = []
 	if layout.is_empty():
 		return out
-	var heights := [13.6, 15.0, 12.0, 10.0, 14.0, 13.6]
+	# build 1035: owner trees, unit-height meshes scaled by their height (m)
 	for item in layout.get("trees", []):
-		var sp := int(item[2])
-		out.append([float(item[0]), float(item[1]), Rules.CROWN_RADIUS[sp] * float(item[5]), heights[sp] * float(item[5])])
-	var names := {}
+		var look := layout_look(int(item[2]), float(item[5]))
+		out.append([float(item[0]), float(item[1]), Rules.CROWN_RADIUS[look[0]] * float(look[1]), float(look[1])])
+	var woods := {}
 	for tree in data.woods:
-		names[tree.id] = tree.name
+		woods[tree.id] = tree
 	for id in layout.get("resourceRemap", {}):
 		var e: Array = layout.resourceRemap[id]
-		var sp: int = Rules.RESOURCE_SPECIES.get(String(names.get(id, "")), Rules.PINE)
-		out.append([float(e[0]), float(e[1]), Rules.CROWN_RADIUS[sp] * float(e[4]), heights[sp] * float(e[4])])
+		var look := _remap_look(id, e, woods.get(id, {}))
+		out.append([float(e[0]), float(e[1]), Rules.CROWN_RADIUS[look[0]] * float(look[1]), float(look[1])])
 	return out
+
+
+## [owner species index (Rules 6..8), height m] of a layout tree entry: owner entries carry their height,
+## kit entries (the hero hollow oak) keep their crown radius on the owner species.
+static func layout_look(species: int, scale: float) -> Array:
+	var kind := Rules.owner_species(species)
+	if species >= Rules.OWNER_FIRST:
+		return [kind, scale]
+	var height: float = float(Rules.CROWN_RADIUS[species]) * scale / float(Rules.CROWN_RADIUS[kind])
+	var span: Array = OwnerTrees.HEIGHT[kind - Rules.OWNER_FIRST]
+	return [kind, clampf(height, float(span[0]) * 0.8, 12.5)]
+
+
+func _remap_look(id: String, entry: Array, tree: Dictionary) -> Array:
+	if entry.size() >= 6:
+		return [int(entry[5]), float(entry[4])]
+	var look := OwnerTrees.resource_look(tree if not tree.is_empty() else {"id": id})
+	return [Rules.OWNER_FIRST + int(look[0]), float(look[1])]
 
 
 func _load_layout() -> Dictionary:
@@ -446,10 +537,24 @@ func _load_layout() -> Dictionary:
 	if not parsed is Dictionary or String(parsed.get("layoutId", "")) != Rules.LAYOUT_ID:
 		push_error("ForestWorld: missing or unsupported forest layout " + Rules.LAYOUT_PATH)
 		return {"trees": [], "understory": [], "innerUnderstory": [], "resourceRemap": {}}
+	# build 1035: the owner tree plan replaces the base layout's trees (groves, the owner species and heights
+	# of every resource tree; the understory, trail dressing and inner positions stay the base layout's)
+	var plan_text := FileAccess.get_file_as_string(OWNER_PLAN)
+	var plan: Variant = JSON.parse_string(plan_text) if not plan_text.is_empty() else null
+	if plan is Dictionary and String(plan.get("baseLayoutId", "")) == Rules.LAYOUT_ID:
+		for section in ["trees", "resourceRemap", "innerRemap", "cameraOccluders", "groves"]:
+			if plan.has(section):
+				parsed[section] = plan[section]
+		parsed["ownerPlanId"] = String(plan.get("planId", ""))
+	else:
+		push_error("ForestWorld: missing owner tree plan " + OWNER_PLAN + " (the base layout's trees drawn as owner species)")
 	return parsed
 
 
 func _build_paths() -> void:
+	var bent := wall_guard.refresh(stage)
+	_paths_wall_key = _paths_wall_signature()
+	_bent_grid.clear()
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var normals := PackedVector3Array()
@@ -474,12 +579,30 @@ func _build_paths() -> void:
 				continue
 			var a := points[maxi(i - 1, 0)]
 			var b := points[mini(i + 1, points.size() - 1)]
+			var on_trail := profile[i]
+			if bent:
+				# 1035: clear of the city wall (the same bend the walking squad follows).
+				a = wall_guard.bend(a)
+				b = wall_guard.bend(b)
+				var c := wall_guard.bend(p)
+				if not is_equal_approx(c.x, p.x) or not is_equal_approx(c.z, p.z):
+					on_trail = -INF
+					var key := Vector2i(floori(c.x / 4.0), floori(c.z / 4.0))
+					if not _bent_grid.has(key):
+						_bent_grid[key] = PackedVector2Array()
+					_bent_grid[key].append(Vector2(c.x, c.z))
+				p = c
 			var tangent := Vector2(b.x - a.x, b.z - a.z).normalized()
 			var side := Vector2(-tangent.y, tangent.x)
 			var base := vertices.size()
 			for offset in [-(half + fringe), -half, half, half + fringe]:
 				var q: Variant = Vector2(p.x, p.z) + side * offset
-				var y: float = maxf(profile[i], terrain.ground_height(q.x, q.y)) + 0.06
+				# In the settlement the authored trail predates grading.
+				# Use the baked triangle under each edge, including bent paths.
+				var floor_y: float = terrain.ground_height(q.x, q.y)
+				var y: float = floor_y + 0.06
+				if TownGrade.weight(q.x, q.y) == 0.0:
+					y = maxf(on_trail, floor_y) + 0.06
 				vertices.append(Vector3(q.x, y, q.y))
 				normals.append(Vector3.UP)
 				colors.append(Color(1, 1, 1, 0.0 if absf(offset) > half else 1.0))
@@ -498,6 +621,9 @@ func _build_paths() -> void:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if is_instance_valid(paths):
+		paths.mesh = mesh   # 1035: re-bent for a new wall plan, same material
+		return
 	var material := ShaderMaterial.new()
 	material.shader = PATH_SHADER
 	material.render_priority = -4
@@ -511,6 +637,31 @@ func _build_paths() -> void:
 	paths.material_override = material
 	paths.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(paths)
+
+
+## 1035: the drawn trail points the wall bend moved (4 m cells): no tree stands on them (_on_bent_trail).
+var _bent_grid: Dictionary = {}
+
+
+func _on_bent_trail(q: Vector2, reach := 1.9) -> bool:
+	var cell := Vector2i(floori(q.x / 4.0), floori(q.y / 4.0))
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			for b: Vector2 in _bent_grid.get(cell + Vector2i(dx, dz), PackedVector2Array()):
+				if b.distance_squared_to(q) < reach * reach:
+					return true
+	return false
+
+
+## 1035: a new city wall plan (a hall upgrade, a new building) bends the ribbon anew.
+func _rebend_paths() -> void:
+	wall_guard.refresh(stage)
+	if is_instance_valid(paths) and _paths_wall_signature() != _paths_wall_key:
+		_build_paths()
+
+
+func _paths_wall_signature() -> String:
+	return "%s|%d" % [wall_guard.active, wall_guard.builds]
 
 
 var _ground_material: ShaderMaterial
@@ -563,6 +714,11 @@ func _restyle_river() -> void:
 			if shader != null and shader.resource_path == "res://src/water.gdshader":
 				child.material_override = material
 				child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# build 1035: the wide river keeps its own water (src/river/); it gets the deck shade and the lake
+	var river: Variant = stage.get_node_or_null("River1035")
+	if river is MeshInstance3D:
+		load("res://src/river/river_water.gd").set_forest(river, material.get_shader_parameter("bridge_rect"),
+			material.get_shader_parameter("lake_circle"), material.get_shader_parameter("lake_shape"))
 
 
 # ============================================================================================
@@ -591,6 +747,9 @@ func apply_state_hint(state: Dictionary) -> void:
 		return
 	var adv: Variant = state.get("adventure", {})
 	var key := JSON.stringify(adv) if adv is Dictionary else "{}"
+	lair_fog = BeastGlades.fog_bits_of(state.get("encounters", []))  # [beasts-visible-1035 hook] (round 10)
+	if not lair_fog.is_empty():
+		key += Marshalls.raw_to_base64(lair_fog)  # [beasts-visible-1035 hook] the lairs moved: the fog follows them
 	if key == _last_hint:
 		return
 	_last_hint = key
@@ -619,52 +778,103 @@ func _mesh_for(asset: Dictionary, key: String, kind: int, variant: int, variant_
 	return mesh_keys[key]
 
 
-## Bare white dead tree (art/01 S-G, "built from kit pieces"): the golden oak v1 branch skeleton
-## (its bark surface only, every LOD) wearing the birch's white bark material.
-func _dead_tree_mesh() -> Array:
-	if mesh_keys.has("deadtree"):
-		return mesh_keys["deadtree"]
-	var oak: Dictionary = kit.tree_asset("lf_env_golden_oak")
-	var birch: Dictionary = kit.tree_asset("lf_env_birch")
-	if not oak.get("kit", false) or not birch.get("kit", false) or oak.variants.is_empty() or birch.variants.is_empty():
-		return []
-	var skeleton: Dictionary = oak.variants[0]
-	var bark: Material = (birch.variants[0].lods[0] as Mesh).surface_get_material(0)
-	var lods: Array = []
-	var tris: Array = []
-	for lod in 3:
-		var source: Mesh = skeleton.lods[lod]
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, source.surface_get_arrays(0))
-		mesh.surface_set_material(0, bark)
-		lods.append(mesh)
-		tris.append(ForestKit.mesh_triangles(mesh))
-	var index: int = canopy.register_mesh("deadtree", lods, tris, ForestCanopy.KIND_TREE, 4.5, 9.0)
-	mesh_keys["deadtree"] = [index, 1.0, "deadtree"]
-	return mesh_keys["deadtree"]
-
-
-## Layout pass 4 (art/01 crown colour, measured with crown_hsv.py): per-species foliage colour (hue
-## rotation, saturation) and a lifted AO floor (shaded inner crown never near black). Pines blue-green teal,
-## oaks golden olive, the hollow oak golden like the grove instead of orange-red.
-const FOLIAGE_LOOK := {
-	"lf_env_dark_pine": {"hue_shift": 32.0, "albedo_sat": 2.4, "ao_floor": 0.72, "albedo_gain": 0.44, "albedo_contrast": 0.9},
-	"lf_env_golden_oak": {"hue_shift": -8.0, "albedo_sat": 1.0, "ao_floor": 0.6},
-	"lf_env_golden_oak_green": {"hue_shift": -10.0, "albedo_sat": 1.05, "ao_floor": 0.6},
-	"lf_env_birch": {"hue_shift": -6.0, "albedo_sat": 1.0, "ao_floor": 0.6},
-	"lf_env_willow": {"hue_shift": -6.0, "albedo_sat": 1.0, "ao_floor": 0.6},
-	"lf_env_hollow_oak": {"hue_shift": 17.0, "albedo_sat": 0.92, "ao_floor": 0.6},
+## Build 1035: the owner's trees in the forest layer — the painted material of the kit (forest_painted:
+## unshaded painted light, fog receiver, whole-tree occluder fade, fixed-camera impostors) on the Tripo
+## atlas, no wind. Per species: painted_light_mix (the Tripo atlas carries little light of its own, so
+## more of the crown light shapes the volume), a lifted floor of the soft height occlusion, colour.
+const OWNER_LOOK := {
+	"owner_evergreen": {"painted_light_mix": 0.68, "height_ao": 0.4, "albedo_sat": 0.95, "albedo_gain": 0.9, "hue_shift": 0.0},
+	"owner_oak": {"painted_light_mix": 0.66, "height_ao": 0.36, "albedo_sat": 0.8, "albedo_gain": 0.8, "hue_shift": 7.0},
+	"owner_leafy": {"painted_light_mix": 0.66, "height_ao": 0.36, "albedo_sat": 0.78, "albedo_gain": 0.8, "hue_shift": 8.0},
 }
+static var _owner_materials: Dictionary = {}
 
 
-func _tree_mesh(species: int, variant: int) -> Array:
-	var id: String = Rules.SPECIES[species]
-	var variants: Array = Rules.SPECIES_VARIANTS[species]
-	var v: int = variant if variants.has(variant) else int(variants[(maxi(variant, 1) - 1) % variants.size()])
-	var asset: Dictionary = kit.tree_asset(id)
-	if FOLIAGE_LOOK.has(id) and asset.get("kit", false):
-		asset = _shaded_asset(asset, "look:" + id, FOLIAGE_LOOK[id], "lf_foliage")
-	return _mesh_for(asset, "tree:%s:v%d" % [id, v], ForestCanopy.KIND_TREE, v, "v%d" % v)
+## The painted material of an owner species (cached across city rebuilds).
+func owner_material(kind: int) -> Material:
+	var id: String = Rules.SPECIES[kind]
+	if _owner_materials.has(id) and is_instance_valid(_owner_materials[id]):
+		return _owner_materials[id]
+	var base := StandardMaterial3D.new()
+	base.resource_name = "owner_tree_" + OwnerTrees.NAMES[kind - Rules.OWNER_FIRST]
+	base.albedo_texture = OwnerTrees.albedo(kind - Rules.OWNER_FIRST)
+	var look: Dictionary = OWNER_LOOK[id]
+	var material := ForestKit.painted_material(base, false, float(look.painted_light_mix))
+	if material is ShaderMaterial:
+		for param in look:
+			material.set_shader_parameter(param, look[param])
+		material.set_shader_parameter("light_dir_world", (ForestKit.crown_light_dir if ForestKit.crown_light_dir != Vector3.ZERO else ForestKit.light_dir).normalized())
+		material.set_shader_parameter("wrap_light", true)
+	_owner_materials[id] = material
+	return material
+
+
+## Every tree species index (owner 6..8, or a kit index from older data) draws the owner mesh: conifers the
+## evergreen, the round oaks the oak, birch / willow / green broadleaf the green leafy tree.
+func _tree_mesh(species: int, _variant := 1) -> Array:
+	var kind := Rules.owner_species(species)
+	var key := "tree:%s:v1" % Rules.SPECIES[kind]
+	if mesh_keys.has(key):
+		return mesh_keys[key]
+	var o := kind - Rules.OWNER_FIRST
+	var material := owner_material(kind)
+	var lods: Array = []
+	for mesh: Mesh in OwnerTrees.lods(o).slice(0, 3):     # LOD3 is the world map's
+		var copy: ArrayMesh = mesh.duplicate()
+		for s in copy.get_surface_count():
+			copy.surface_set_material(s, material)
+		lods.append(copy)
+	var index: int = canopy.register_mesh(key, lods, OwnerTrees.triangles(o).slice(0, 3), ForestCanopy.KIND_TREE, OwnerTrees.reach(o), 1.0)
+	mesh_keys[key] = [index, 1.0, key]
+	return mesh_keys[key]
+
+
+## [owner species 0..2, height m, painted material] of a resource tree as this layer draws it (the felling
+## copy in city_works.topple_tree matches the standing tree with it).
+func owner_tree_look(id: String) -> Array:
+	for tree in data.woods:
+		if tree.id == id:
+			var look := _resource_owner_look(tree)
+			return [int(look[0]) - Rules.OWNER_FIRST, float(look[1]), owner_material(int(look[0]))]
+	return []
+
+
+## [owner species index (Rules 6..8), height m] of a resource tree: the plan's (forest_layout + owner plan),
+## else the 1021 forest's choice by id (OwnerTrees.resource_look).
+func _resource_owner_look(tree: Dictionary) -> Array:
+	var look: Array = resource_look.get(tree.id, [])
+	if look.size() >= 3:
+		return [int(look[2]), float(look[1])]
+	var own := OwnerTrees.resource_look(tree)
+	return [Rules.OWNER_FIRST + int(own[0]), float(own[1])]
+
+
+static var _woods_by_id: Dictionary = {}
+
+
+## Field march round 5 (R5.2): the meadow band round the town (from Town Hall III the server's yard line plus
+## YardRule.YARD_MARGIN) has no tree of any layer: the plan's own trees and the fallen trunks are not drawn there
+## (the server's solids.mjs leaves them out of the field's solids the same way).
+func _in_meadow(xz: Vector2, ctx: Dictionary) -> bool:
+	return OwnerTrees.hide_resource_inside_wall and YardRule.in_yard(ctx.city, ctx.plan, int(ctx.level), xz)
+
+
+func _yard_context(city: Dictionary) -> Dictionary:
+	if _woods_by_id.is_empty():
+		for tree in data.woods:
+			_woods_by_id[tree.id] = tree
+	var ctx := YardRule.context(city, data, _woods_by_id)
+	# the server applies the yard part only to a city with buildings
+	if (city.get("buildings", []) as Array).is_empty():
+		ctx.level = 1
+	ctx.glades = BeastGlades.lines  # [beasts-visible-1035 hook] the glades round the beasts' lairs
+	return ctx
+
+
+## From Town Hall III, scenery stays clear of the drawn wall and a metre beyond it.
+func _decor_blocked_by_wall(p: Vector2) -> bool:
+	var walls: Variant = stage.get("walls")
+	return walls != null and walls.visible and int(walls.hall_level) >= 3 and walls.inside(p.x, p.y, -1.0)
 
 
 func _under_mesh(kind_index: int, variant: int) -> Array:
@@ -720,11 +930,7 @@ func _shaded_asset(asset: Dictionary, tag: String, params: Dictionary, prefix :=
 				var material: Material = lod.surface_get_material(s)
 				if material is ShaderMaterial and (prefix.is_empty() or String(material.resource_name).to_lower().begins_with(prefix)):
 					if not materials.has(material):
-						var pale := (material as ShaderMaterial).duplicate() as ShaderMaterial
-						for name in params:
-							pale.set_shader_parameter(name, params[name])
-						ForestKit.register_copy(material, pale)
-						materials[material] = pale
+						materials[material] = ForestKit.shaded_copy(material, params)
 					material = materials[material]
 				mesh.surface_set_material(s, material)
 			lods.append(mesh)
@@ -735,21 +941,16 @@ func _shaded_asset(asset: Dictionary, tag: String, params: Dictionary, prefix :=
 	return copy
 
 
-## Visual position of a resource tree (natural slot from the layout; the original spot when the
-## slot is blocked by the player's property). Same point the pick list uses.
+## The pick list, felling animation and server collision table share this resource position.
 func resource_tree_position(id: String) -> Vector3:
 	if visual_pos.has(id):
 		var v: Vector2 = visual_pos[id]
 		return Vector3(v.x, height_at(v.x, v.y), v.y)
 	for tree in data.woods:
 		if tree.id == id:
-			var p := _tree_xz(tree)
+			var p := YardRule.drawn_spot(tree)
 			return Vector3(p.x, height_at(p.x, p.y), p.y)
 	return Vector3.INF
-
-
-func _tree_xz(tree: Dictionary) -> Vector2:
-	return remap.get(tree.id, Vector2(float(tree.p[0]), float(tree.p[2])))
 
 
 static func _excluded(p: Vector2, exclusions: Array) -> bool:
@@ -784,6 +985,7 @@ func _city_blocked(p: Vector2, exclusions: Array, street_margin: float) -> bool:
 var _holding_view := false
 
 func build_city_forest(city: Dictionary, exclusions: Array, staged := false, keep_shown := false) -> void:
+	_rebend_paths()
 	_forest_build_serial += 1
 	var serial := _forest_build_serial
 	_holding_view = staged and keep_shown
@@ -808,22 +1010,22 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false, kee
 	var stump: Dictionary = kit.stump_asset()
 	var stump_mesh: Array = _mesh_for(stump, "stump:resource", ForestCanopy.KIND_STUMP, 1)
 	var town_check: bool = stage.has_method("in_town")
+	var yard_ctx := _yard_context(city)
 	var count := 0
 	for tree in data.woods:
 		if tree.village and not kingdom:
 			continue
-		# Pickable set exactly as the legacy forest (decided on the original spot); the visual
-		# slot falls back to the original spot when the player's property covers it.
-		var original := Vector2(float(tree.p[0]), float(tree.p[2]))
-		if _city_blocked(original, exclusions, 1.5):
+		var xz := YardRule.drawn_spot(tree)
+		if not OwnerTrees.resource_clear(stage, tree, xz, exclusions, yard_ctx):
 			continue
-		var xz := _tree_xz(tree)
-		if xz != original and _city_blocked(xz, exclusions, 1.5):
-			xz = original
+		if _on_bent_trail(xz) or _decor_blocked_by_wall(xz):
+			continue
 		visual_pos[tree.id] = xz
 		var y := height_at(xz.x, xz.y)
 		var entry: Dictionary = tree.duplicate()
 		entry.p = [xz.x, y, xz.y]
+		var owner_look := _resource_owner_look(tree)
+		entry.owner_look = [int(owner_look[0]) - Rules.OWNER_FIRST, float(owner_look[1])]   # build 1035: species, height m
 		stage.selectable_trees.append(entry)
 		if felled.has(tree.id):
 			# 1021: a felled tree is cleared away completely inside the town; the wild forest keeps a stump.
@@ -834,14 +1036,9 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false, kee
 		if not stage.standing_tree_cells.has(cell):
 			stage.standing_tree_cells[cell] = []
 		stage.standing_tree_cells[cell].append(xz)
-		var species: int = Rules.RESOURCE_SPECIES.get(String(tree.name), Rules.PINE)
-		var look: Array = resource_look.get(tree.id, [])
-		var variant: int = int(look[0]) if look.size() == 2 else Rules.kit_variant_for_legacy(int(tree.variant), Rules.id_hash(tree.id), species)
-		var scale: float = float(look[1]) if look.size() == 2 else Rules.resource_scale(species, float(tree.scale))
-		if variant >= Rules.GREEN_VARIANT_BASE:
-			species = Rules.OAK_GREEN
-			variant -= Rules.GREEN_VARIANT_BASE
-		var mesh := _tree_mesh(species, variant)
+		# build 1035: the owner species and height of this id (plan), unit-height mesh scaled to it
+		var mesh := _tree_mesh(int(owner_look[0]))
+		var scale := float(owner_look[1])
 		var transform := Transform3D(Basis(Vector3.UP, float(tree.angle)).scaled(Vector3.ONE * scale), Vector3(xz.x, y - 0.05, xz.y))
 		canopy.add_instance(mesh[0], transform)
 		_add_impostor(mesh, transform.origin, float(tree.angle), scale)
@@ -857,10 +1054,12 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false, kee
 	part = Time.get_ticks_usec()
 	for item in layout.get("trees", []):
 		var xz := Vector2(float(item[0]), float(item[1]))
-		if _city_blocked(xz, exclusions, 0.0):
+		if _city_blocked(xz, exclusions, 0.0) or _decor_blocked_by_wall(xz) or _on_bent_trail(xz) or _in_meadow(xz, yard_ctx) \
+				or BeastGlades.covers(xz, 0.0, yard_ctx.glades):  # [beasts-visible-1035 hook] none in a beast's glade
 			continue
-		var mesh := _tree_mesh(int(item[2]), int(item[3]))
-		var scale := float(item[5])
+		var look := layout_look(int(item[2]), float(item[5]))
+		var mesh := _tree_mesh(int(look[0]))
+		var scale := float(look[1])
 		var transform := Transform3D(Basis(Vector3.UP, deg_to_rad(float(item[4]))).scaled(Vector3.ONE * scale),
 			Vector3(xz.x, height_at(xz.x, xz.y) - 0.05, xz.y))
 		canopy.add_instance(mesh[0], transform)
@@ -882,6 +1081,11 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false, kee
 			if _city_blocked(xz, exclusions, 1.7 if inner else 0.0):
 				continue
 			if inner and town_check and stage.in_town(xz.x, xz.y):
+				continue
+			if BeastGlades.covers(xz, 0.0, yard_ctx.glades):
+				continue  # [beasts-visible-1035 hook] open ground round a beast's lair: no understory, rock or log
+			# field march round 5 (R5.2): no fallen trunk in the meadow band round the town (a log whole, by its spot)
+			if Rules.UNDERSTORY[clampi(int(item[2]), 0, Rules.UNDERSTORY.size() - 1)] == "trunk" and _in_meadow(xz, yard_ctx):
 				continue
 			var mesh := _under_mesh(int(item[2]), int(item[3]))
 			var y := height_at(xz.x, xz.y) + (float(item[6]) if item.size() > 6 else 0.0)
@@ -906,15 +1110,15 @@ func build_city_forest(city: Dictionary, exclusions: Array, staged := false, kee
 				slice = next
 	build_parts.understory_ms = (Time.get_ticks_usec() - part) / 1000.0
 	part = Time.get_ticks_usec()
-	# art/01 S-G: the bare pale dead tree (~9.5 m) at its mark (kit oak skeleton with birch bark) with pale
-	# limestone stones round it (the bones module stands beside it, ForestLandmarks DEAD_TREE_SET).
-	if landmarks != null and landmarks.dead_tree_spot != Vector2.INF:
-		var dead := _dead_tree_mesh()
+	# art/01 S-G: the old tree at its mark (build 1035: the owner's oak, every tree is one of the three)
+	# with pale limestone stones round it (the bones module stands beside it, ForestLandmarks DEAD_TREE_SET).
+	if landmarks != null and landmarks.dead_tree_spot != Vector2.INF and not BeastGlades.covers(landmarks.dead_tree_spot, 3.0, yard_ctx.glades):  # [beasts-visible-1035 hook]
+		var dead := _tree_mesh(Rules.OWNER_OAK)
 		if not dead.is_empty():
 			var spot: Vector2 = landmarks.dead_tree_spot
 			var origin := Vector3(spot.x, height_at(spot.x, spot.y) - 0.1, spot.y)
-			canopy.add_instance(dead[0], Transform3D(Basis(Vector3.UP, 2.3).scaled(Vector3.ONE * DEAD_TREE_SCALE), origin))
-			_add_impostor(dead, origin, 2.3, DEAD_TREE_SCALE)
+			canopy.add_instance(dead[0], Transform3D(Basis(Vector3.UP, 2.3).scaled(Vector3.ONE * DEAD_TREE_HEIGHT), origin))
+			_add_impostor(dead, origin, 2.3, DEAD_TREE_HEIGHT)
 			var stone := _under_mesh(Rules.UNDERSTORY.find("quarry_rock"), 1)
 			for st in DEAD_TREE_STONES:
 				var q: Vector2 = spot + Vector2(float(st[0]), float(st[1]))
@@ -1105,13 +1309,16 @@ func area_displayed(x: float, z: float, radius: float) -> bool:
 	return false
 
 
-## Fog cull: keep an instance only if it stands on explored ground or inside the 3 m blend band.
-const FOG_BAND := 3.0
+## Fog cull: keep an instance only if it stands on explored ground or inside the fog's translucent band
+## (build 1035: the cloud deck thins over ~12 m at the edge and trees show through it, veiled by the deck
+## like the ground; 11 m into the fog its coverage is ≥ 0.9, deeper nothing is drawn; ForestFog.tree_kept
+## also drops trees in dense cloud under a low camera-near capped deck).
+const FOG_BAND := 11.0
 var fog_cull_stats := {"ms": 0.0, "culled": 0}
 
 
 func _instance_kept(x: float, z: float) -> bool:
-	return fog == null or fog.sdf_at(x, z) >= -FOG_BAND
+	return fog == null or fog.tree_kept(x, z, FOG_BAND)
 
 
 ## Spatial bucketing for the fog cull: a canopy cell whose fog distance samples (3×3, 0.5 m steps) are
@@ -1125,6 +1332,7 @@ func _cell_cull_key(cell: int) -> int:
 	for dz in [-h, 0.0, h]:
 		for dx in [-h, 0.0, h]:
 			key = key * 31 + int(round(clampf(fog.sdf_at(c.x + dx, c.y + dz), -40.0, 40.0) * 2.0))
+			key = key * 31 + int(round(clampf(fog.cap_at(c.x + dx, c.y + dz), 0.0, 20.0)))
 	return key
 
 
@@ -1207,11 +1415,12 @@ func _update_occluders(delta: float) -> void:
 		return
 	_occluder_targets.clear()
 	var zoom: float = stage.camera_zoom
-	if zoom <= OCCLUDER_MAX_ZOOM:
+	if not locked and zoom <= OCCLUDER_MAX_ZOOM:
 		var focus := Vector2(stage.camera_target.x, stage.camera_target.z)
 		var reach := zoom * 1.1
 		_gather_targets(_actors, 2.0, focus, reach)
 		_gather_targets(_props, 2.6, focus, reach)
+	BeastFightFade.gather(stage, _occluder_targets)  # [beasts-visible-1035 hook] a fight's beast and soldiers, at any zoom
 	occluders.update_targets(_occluder_targets, delta)
 
 
@@ -1242,6 +1451,10 @@ func apply_adventure(adv: Dictionary) -> void:
 	server_time_ms = float(adventure.get("serverTime", 0.0))
 	var access: Dictionary = adventure.get("access", {}) if adventure.get("access") is Dictionary else {}
 	locked = adventure.is_empty() or access.get("unlocked", false) != true
+	# A patrol can clear the ground under a site before the adventure unlocks.
+	# Gate the adventure roots independently of fog, including effects that bypass fog culling.
+	_actors.visible = not locked
+	_props.visible = not locked
 	var fog_state: Dictionary = adventure.get("fog", {}) if adventure.get("fog") is Dictionary else {}
 	var text: String = String(fog_state.get("visibleBase64", ""))
 	var bits := ForestFog.decode_base64(text)
@@ -1253,6 +1466,7 @@ func apply_adventure(adv: Dictionary) -> void:
 	if adventure.is_empty() or (locked and text.is_empty()):
 		for i in ForestFog.BYTES:
 			bits[i] = bits[i] | anchor_bits[i]
+	BeastGlades.add_fog(bits, lair_fog)  # [beasts-visible-1035 hook] the ground round a beast's lair is known land
 	projection_bits = bits
 	fog_revision = int(fog_state.get("revision", fog_revision))
 	# Hold the entrance corridor closed until the hall-III intro plays it (or the intro is done).
@@ -1509,7 +1723,7 @@ func is_locked() -> bool:
 
 
 func height_at(x: float, z: float) -> float:
-	return terrain.height_at(x, z) if terrain != null else ForestTerrain.base_height(x, z)
+	return terrain.height_at(x, z) if terrain != null else TownGrade.surface(x, z)
 
 
 func ground_point(x: float, z: float) -> Vector3:
@@ -1749,3 +1963,11 @@ func _exit_tree() -> void:
 	for task in _tasks:
 		WorkerThreadPool.wait_for_task_completion(task)
 	_tasks.clear()
+	_pending_data.clear()
+	# A cold shutdown can happen before fog.build() joins the noise task.
+	ForestFog._finish_noise_task()
+	if _setup_waiting:
+		_setup_waiting = false
+		if get_tree().process_frame.is_connected(_next_setup_tick):
+			get_tree().process_frame.disconnect(_next_setup_tick)
+		_setup_tick.emit(false)

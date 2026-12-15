@@ -141,6 +141,7 @@ func load_from(path: String) -> bool:
 			"density": int(zone.get("ambientTreeCountPerChunk", 64)), "mix": zone.get("treeMix", [])})
 	reserve_masks = raw.get("reserveMasks", [])
 	var river: Dictionary = raw.get("river", {})
+	preload("res://src/river/river_shape.gd").align_atlas(river)
 	var features: Dictionary = river.get("features", {})
 	for key in ["lake", "pond"]:
 		var f: Variant = features.get(key)

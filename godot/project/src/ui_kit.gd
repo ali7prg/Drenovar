@@ -60,13 +60,30 @@ static var themes := {}
 
 # ------------------------------------------------------------------ textures
 
-## Starts decoding every kit texture on worker threads (non-blocking).
+## Decode on workers with a graphics driver. Godot 4.6.3's headless dummy
+## storage can lose a texture RID when workers and the font atlas allocate
+## concurrently. Load the same complete kit serially on that backend.
 static func preload_async() -> void:
+	var serial := DisplayServer.get_name() == "headless"
 	for name: String in TEXTURES:
 		var path: String = DIR + name + ".res"
 		if not textures.has(name) and not requested.has(name) and ResourceLoader.exists(path):
-			if ResourceLoader.load_threaded_request(path, "Texture2D") == OK:
+			if serial:
+				tex(name)
+			elif ResourceLoader.load_threaded_request(path, "Texture2D") == OK:
 				requested[name] = path
+
+## Collect the kit textures that were decoded but never shown. Complete each worker
+## request on shutdown or a language reload, preserving the cache for the next scene.
+static func finish_preload() -> void:
+	for name: String in requested.keys():
+		var path: String = requested[name]
+		requested.erase(name)
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			continue
+		var texture := ResourceLoader.load_threaded_get(path) as Texture2D
+		if texture != null and not textures.has(name):
+			textures[name] = texture
 
 static func tex(name: String) -> Texture2D:
 	if textures.has(name):

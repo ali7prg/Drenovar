@@ -331,6 +331,11 @@ func scenario_muster() -> void:
 		var wait_feet := 0.0
 		var wait_turn := 0.0
 		var closest := INF
+		# The five in these fixtures fill a front rank of five on foot or four on horseback.
+		var left := "%s_0" % unit_id
+		var right := "%s_%d" % [unit_id, 3 if mounted else 4]
+		var open_width := 0.0
+		var widest := 0.0
 		var walk_step := 0.0
 		var walk_jerk := 0.0
 		var slid := 0
@@ -340,6 +345,14 @@ func scenario_muster() -> void:
 			var names: Array = (row.units as Dictionary).keys()
 			if names.size() == 5 and all_from == INF:
 				all_from = float(row.t)
+			if row.units.has(left) and row.units.has(right):
+				var a: Array = row.units[left].p
+				var b: Array = row.units[right].p
+				var width := Vector2(a[0], a[1]).distance_to(Vector2(b[0], b[1]))
+				if float(row.t) < 0.0:
+					open_width = width
+				else:
+					widest = maxf(widest, width)
 			for name in names:
 				var entry: Dictionary = row.units[name]
 				var p := Vector2(float(entry.p[0]), float(entry.p[1]))
@@ -375,6 +388,7 @@ func scenario_muster() -> void:
 		check(wait_move < 0.02 and wait_turn < 0.02, "%s: while waiting nobody is moved (%.3f m) or turned (%.3f rad)" % [unit_id, wait_move, wait_turn])
 		check(wait_feet < 0.08, "%s: while waiting the %s stay on their marks (largest travel %.3f m)" % [unit_id, "hooves" if mounted else "feet", wait_feet])
 		check(closest > body * 1.6, "%s: nobody stands in a neighbour while waiting (closest %.2f m)" % [unit_id, closest])
+		check(widest > 0.0 and widest <= open_width + 0.02, "%s: front rank stays within its open width (%.2f m, widest %.2f m)" % [unit_id, open_width, widest])
 		check(walk_step < column_speed * 1.9 and walk_jerk < column_speed * 0.45, "%s: after the start the closing-up is walked — column %.1f m/s, fastest soldier %.2f m/s, largest speed step %.2f m/s" % [unit_id, column_speed, walk_step, walk_jerk])
 		check(slid == 0 and stood == 0, "%s: frames moving in the Idle stance: %d, striding on the spot: %d" % [unit_id, slid, stood])
 	report.muster = runs

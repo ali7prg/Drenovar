@@ -301,10 +301,15 @@ static func _mask(path: String) -> Texture2D:
 static func _material(species: String, level: int, source: Material, group: String, lod: int) -> Material:
 	if not (source is BaseMaterial3D):
 		return source
-	var key := "%s:%d:%s:%d" % [species, level, group, source.get_instance_id()]
+	var src := source as BaseMaterial3D
+	var orm: Texture2D = src.roughness_texture if src.roughness_texture != null else src.ao_texture
+	if src is ORMMaterial3D:
+		orm = (src as ORMMaterial3D).orm_texture
+	# Reinstantiating a GLB changes the source material ID, even with identical shader inputs.
+	var key := [species, level, group, lod, src.albedo_texture, src.normal_texture, orm,
+		src.emission_texture if src.emission_enabled else null, src.normal_scale if src.normal_enabled else 1.0]
 	if _materials.has(key):
 		return _materials[key]
-	var src := source as BaseMaterial3D
 	var e := entry(species)
 	var lv: Dictionary = e.get("levels", {}).get(str(level), {}).duplicate()
 	# "groups": per material group overrides of the level (e.g. one material group glowing less than another)
@@ -315,9 +320,6 @@ static func _material(species: String, level: int, source: Material, group: Stri
 	m.shader = SHADER
 	m.set_shader_parameter("albedo_tex", src.albedo_texture)
 	m.set_shader_parameter("normal_tex", src.normal_texture)
-	var orm: Texture2D = src.roughness_texture if src.roughness_texture != null else src.ao_texture
-	if src is ORMMaterial3D:
-		orm = (src as ORMMaterial3D).orm_texture
 	m.set_shader_parameter("orm_tex", orm)
 	m.set_shader_parameter("emission_tex", src.emission_texture if src.emission_enabled else null)
 	m.set_shader_parameter("variant_tex", _mask(str(e.get("variant_masks", {}).get(group, {}).get(str(lod), ""))))

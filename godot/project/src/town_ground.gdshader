@@ -65,11 +65,15 @@ void fragment() {
 	vec2 cell = floor(s);
 	vec2 f = fract(s);
 	vec2 gap = min(f, 1.0 - f) * size;
-	float joint = smoothstep(0.012, 0.045, min(gap.x, gap.y));
-	float shade = hash2(cell + vec2(row * 0.37, 1.7));
+	// Blend subpixel joints towards the mean stone coverage at distance.
+	// Derivatives must use continuous world coordinates, not fract(s).
+	vec2 footprint = fwidth(world.xz) / size;
+	float resolved = 1.0 - smoothstep(0.12, 0.55, max(footprint.x, footprint.y));
+	float joint = mix(0.776, smoothstep(0.012, 0.045, min(gap.x, gap.y)), resolved);
+	float shade = mix(0.5, hash2(cell + vec2(row * 0.37, 1.7)), resolved);
 	vec3 stone = texture(stone_tex, world.xz * 0.45).rgb * mix(0.8, 1.1, shade) * vec3(1.02, 0.98, 0.9);
 	// Gently domed stones: lighter centres.
-	float dome = smoothstep(0.0, 0.16, min(gap.x, gap.y));
+	float dome = mix(0.47, smoothstep(0.0, 0.16, min(gap.x, gap.y)), resolved);
 	vec3 setts = mix(stone * 0.42, stone * mix(0.92, 1.04, dome), joint);
 
 	vec3 color = mix(earth, setts, paved);

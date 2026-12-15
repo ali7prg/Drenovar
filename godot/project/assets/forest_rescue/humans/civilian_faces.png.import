@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://b64ww14kr333l"
 path.bptc="res://.godot/imported/civilian_faces.png-257e3cf8ef5a2908aa4b6b8b611f9f15.bptc.ctex"
+path.astc="res://.godot/imported/civilian_faces.png-257e3cf8ef5a2908aa4b6b8b611f9f15.astc.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/forest_rescue/humans/civilian_faces.png"
-dest_files=["res://.godot/imported/civilian_faces.png-257e3cf8ef5a2908aa4b6b8b611f9f15.bptc.ctex"]
+dest_files=["res://.godot/imported/civilian_faces.png-257e3cf8ef5a2908aa4b6b8b611f9f15.bptc.ctex", "res://.godot/imported/civilian_faces.png-257e3cf8ef5a2908aa4b6b8b611f9f15.astc.ctex"]
 
 [params]
 

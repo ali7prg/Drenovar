@@ -4,6 +4,7 @@ extends SceneTree
 ## command bodies, Idempotency-Key reuse on uncertain retries and event dedup are checked
 ## without a server. Run: godot --headless --path godot/project -s qa_forest_flow.gd
 
+const Lang = preload("res://src/i18n/loc.gd")
 const FIXTURES := "res://data/forest_rescue/game/fixtures/"
 const ALLOWED := {
 	"adventure_intro":["kind", "campaignId", "action", "requestId", "attempt", "reducedMotion"],
@@ -25,7 +26,7 @@ class StubHost extends Node:
 	func request(path: String, payload: Variant = null, key := "") -> Dictionary:
 		requests.append({"path":path, "body":payload.duplicate(true) if payload is Dictionary else payload, "key":key})
 		if replies.is_empty():
-			return {"error":"Сервер недоступен"}
+			return {"error":Lang.t("Сервер недоступен")}
 		var reply: Variant = replies.pop_front()
 		return reply
 	func accept(response: Dictionary) -> void:
@@ -45,8 +46,13 @@ func check(value: bool, detail: String) -> void:
 		failures.append(detail)
 		push_error("QA_FOREST_FLOW: " + detail)
 
+# Check the exact captions independently of the runtime translation table in both languages.
+func caption(ru: String, en: String) -> String:
+	return en if Lang.english() else ru
+
 func fixture(name: String) -> Dictionary:
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(FIXTURES + name + ".json"))
+	# API responses pass through the same localization step before main.accept().
+	var parsed: Variant = JSON.parse_string(Lang.localize_json(FileAccess.get_file_as_string(FIXTURES + name + ".json")))
 	check(parsed is Dictionary, "fixture " + name)
 	return parsed if parsed is Dictionary else {}
 
@@ -111,7 +117,7 @@ func run() -> void:
 	check(not forest.hud.bar.visible, "bar hidden without adventure")
 	var outside: Vector2 = game.stage.camera.unproject_position(Vector3(-40, 6, -95))
 	check(forest.pick(outside), "tap outside the wall consumed")
-	check(forest.hud.locked_card.visible and forest.hud.locked_body.text == "Приключение недоступно на этом сервере", "unavailable card text")
+	check(forest.hud.locked_card.visible and forest.hud.locked_body.text == caption("Приключение недоступно на этом сервере", "The adventure isn't available on this server"), "unavailable card text")
 	var sent: Dictionary = await forest.request_action("move", {"targetId":"lf_site_01"})
 	check(not bool(sent.get("ok", true)) and stub.requests.is_empty(), "no adventure commands without server support")
 	forest.hud.hide_locked()
@@ -133,8 +139,8 @@ func run() -> void:
 	check(forest.hud.locked_card.visible, "dwell over forest shows locked card")
 	check(forest.hud.locked_title.text == content.text("forest.locked.title"), "locked title from ui.ru.json")
 	check(forest.hud.locked_body.text == content.text("forest.locked.body"), "locked body from ui.ru.json")
-	check(forest.hud.locked_progress.text == "Условие: «Town Hall III» · Ратуша: уровень 2 из 3", "locked progress n/3: " + forest.hud.locked_progress.text)
-	check(forest.hud.locked_cta.text == "К ратуше", "locked CTA")
+	check(forest.hud.locked_progress.text == caption("Условие: «Town Hall III» · Ратуша: уровень 2 из 3", "Condition: “Town Hall III” · Town Hall: level 2 of 3"), "locked progress n/3: " + forest.hud.locked_progress.text)
+	check(forest.hud.locked_cta.text == caption("К ратуше", "To the Town Hall"), "locked CTA")
 	check(forest.actors.markers.is_empty() and not forest.hud.bar.visible, "no POI markers/horse/HUD while locked")
 	var food_before: int = game.balance("food")
 	forest.hud.locked_cta.pressed.emit()
@@ -162,14 +168,14 @@ func run() -> void:
 		check(not String(stub.requests[0].key).is_empty(), "Idempotency-Key present")
 	await frames(2)
 	check(forest.intro.presenting() and forest.intro.mode == "animated", "presentation started")
-	check(forest.hud.banner.visible and forest.hud.banner_title.text == "Лес потерянных открыт", "banner text")
+	check(forest.hud.banner.visible and forest.hud.banner_title.text == caption("Лес потерянных открыт", "The Forest of the Lost is open"), "banner text")
 	check(forest.intro.skip_button.is_visible_in_tree(), "skip available immediately")
 	var home_target: Vector3 = game.stage.target
 	for i in 260:
 		forest.intro.tick(0.05)
 	check(forest.intro.card_text.text == content.text("intro.line3"), "final explanation line")
-	check(forest.intro.follow_button.is_visible_in_tree() and forest.intro.follow_button.text == "Следовать за лошадью", "follow button")
-	check(forest.intro.later_button.is_visible_in_tree() and forest.intro.later_button.text == "Позже", "later button")
+	check(forest.intro.follow_button.is_visible_in_tree() and forest.intro.follow_button.text == caption("Следовать за лошадью", "Follow the horse"), "follow button")
+	check(forest.intro.later_button.is_visible_in_tree() and forest.intro.later_button.text == caption("Позже", "Later"), "later button")
 	check(game.stage.target.distance_to(home_target) < 0.5, "camera returned after 12 s")
 	stub.replies = [fixture("prologue")]
 	forest.intro.skip_button.pressed.emit()
@@ -197,13 +203,13 @@ func run() -> void:
 	var task_title: String = content.task("lf_site_01", "recover_artifact").title
 	check(forest.hud.task_title.text == task_title, "task card title from campaign.json: " + forest.hud.task_title.text)
 	check(forest.hud.task_count.text == "1 / 3", "progress n/3: " + forest.hud.task_count.text)
-	check(forest.hud.reward_amounts.wood.text == "+20 000" and forest.hud.reward_amounts.coins.text == "+1 400", "reward strip amounts (escort_home of site 1)")
-	check(forest.hud.route_button.find_child("Caption", true, false).text == "Маршрут", "route caption")
-	check(forest.hud.squad_button.find_child("Caption", true, false).text == "Отряд", "squad caption")
-	check(forest.hud.continue_caption.text == "Продолжить", "continue caption")
+	check(forest.hud.reward_amounts.wood.text == caption("+20 000", "+20,000") and forest.hud.reward_amounts.coins.text == caption("+1 400", "+1,400"), "reward strip amounts (escort_home of site 1)")
+	check(forest.hud.route_button.find_child("Caption", true, false).text == caption("Маршрут", "Route"), "route caption")
+	check(forest.hud.squad_button.find_child("Caption", true, false).text == caption("Отряд", "Squad"), "squad caption")
+	check(forest.hud.continue_caption.text == caption("Продолжить", "Continue"), "continue caption")
 	check(forest.hud.hint_label.text.contains(content.site("lf_site_01").artifact.puzzle.clue), "hint shows the authored clue")
 	check(not forest.hud.bar.get_global_rect().intersects(game.nav_buttons.world.get_parent().get_global_rect()), "bar does not overlap navigation")
-	check(forest.hud.reward_caption.is_visible_in_tree() and forest.hud.reward_caption.text == "За спасение:", "reward strip caption visible")
+	check(forest.hud.reward_caption.is_visible_in_tree() and forest.hud.reward_caption.text == caption("За спасение:", "For the rescue:"), "reward strip caption visible")
 	var view_rect := Rect2(Vector2.ZERO, root.get_visible_rect().size)
 	for control in [forest.hud.task_card, forest.hud.reward_strip, forest.hud.route_button, forest.hud.squad_button, forest.hud.continue_button]:
 		check(view_rect.encloses(control.get_global_rect()), "HUD element inside the screen: " + control.name)
@@ -224,7 +230,7 @@ func run() -> void:
 
 	# 6. Idempotency: uncertain transport failure → retry with SAME key and SAME body.
 	stub.requests.clear()
-	stub.replies = [{"error":"Сервер недоступен"}, {"error":"CAS_CONFLICT_RETRY", "message":"", "httpStatus":409}, fixture("site01_trail_1of3")]
+	stub.replies = [{"error":Lang.t("Сервер недоступен")}, {"error":"CAS_CONFLICT_RETRY", "message":"", "httpStatus":409}, fixture("site01_trail_1of3")]
 	var retried: Dictionary = await forest.request_action("mechanism_input", {"siteId":"lf_site_01", "symbol":"white_moss"})
 	check(bool(retried.get("ok", false)), "retried command succeeds")
 	check(stub.requests.size() == 3, "three transport attempts")
@@ -289,7 +295,7 @@ func run() -> void:
 	await frames(1)
 	forest.panels.open_rewards()
 	var rewards_text := labels_text(game.modal_body)
-	check(rewards_text.contains("Начислено всего") and rewards_text.contains("Получено на склад") and rewards_text.contains("Осталось забрать"), "escrow columns")
+	check(rewards_text.contains(caption("Начислено всего", "Total credited")) and rewards_text.contains(caption("Получено на склад", "Added to storage")) and rewards_text.contains(caption("Осталось забрать", "Still to claim")), "escrow columns")
 	check(game.modal_body.find_child("ClaimRewards", true, false) != null and game.modal_body.find_child("AutoRefill", true, false) != null, "claim + auto-refill controls")
 	check(rewards_text.contains(content.text("reward.autoRefill.description")), "auto-refill explanation")
 	forest.panels.open_journal()
@@ -341,4 +347,17 @@ func run() -> void:
 	print("QA_FOREST_FLOW checks=", checks, " failures=", failures.size())
 	for failure in failures:
 		print("  FAIL ", failure)
+	# Last fixture changes can queue voice selection and renderer work for the next frame.
+	await frames(3)
+	# A fixture with Hall III or higher can start a background world build.
+	# Let it retire before freeing the city and the game that owns the build.
+	game.release_inactive_scene()
+	if not game.prewarm_name.is_empty():
+		game.prewarm_stage.background_gate = Callable()
+		await game.prewarm_finished
+	game.drain_retired_scenes(true)
+	forest.audio.on_background()
+	game.queue_free()
+	stub.queue_free()
+	await frames(3)
 	quit(0 if failures.is_empty() else 1)

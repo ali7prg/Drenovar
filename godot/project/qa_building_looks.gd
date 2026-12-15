@@ -2,7 +2,7 @@ extends SceneTree
 
 # Reworked looks of build 53 (0.6.0 test 5 QA: VIS-01 warehouse/granary, VIS-02 market,
 # VIS-03 quarry/iron mine) through the game's own state path (main.accept -> present):
-# every upgrade step I->V keeps the level, the plot and the marker position, shows the
+# every upgrade step I->V keeps the level, the plot and the marker above the building, shows the
 # level scene of that step and keeps the name plate; after a client restart (a second
 # process that receives the saved state, as restore_account() does) all of it is the same.
 #   godot --headless --path . -s qa_building_looks.gd                 # upgrade I->V, save
@@ -85,7 +85,14 @@ func verify(snap: Dictionary, level: int, tag: String) -> void:
 		check(s.level == level, "%s %s level %d, expected %d" % [tag, id, s.level, level])
 		check(s.plot == entry[1], "%s %s on plot %s, expected %s" % [tag, id, s.plot, entry[1]])
 		check(absf(float(s.marker[0]) - xz.x) < 0.001 and absf(float(s.marker[2]) - xz.y) < 0.001, "%s %s marker %s off plot %s" % [tag, id, str(s.marker), str(xz)])
+		# A larger footprint can join neighbouring pads and change their shared height.
+		# Check the actual level scene and the marker against the current ground at the plot.
+		var base := Vector3(xz.x, game.stage.sample_city(xz.x, xz.y), xz.y)
+		check(absf(float(s.marker[1]) - base.y - 5.0) < 0.001, "%s %s marker %s must be 5 m above %s" % [tag, id, s.marker, base])
 		check(not str(s.scene).is_empty() and s.scene_shown, "%s %s level scene %s not shown" % [tag, id, s.scene])
+		check(game.stage.buildings.get_children().any(func(node: Node3D):
+			return node.scene_file_path == s.scene and node.position.distance_to(base) < 0.001),
+			"%s %s level scene %s not on pad %s" % [tag, id, s.scene, base])
 		check(not str(s.title).is_empty() and s.title != entry[0], "%s %s has no name" % [tag, id])
 		check(s.plates and s.on_screen, "%s %s name plate hidden (plates=%s on_screen=%s)" % [tag, id, s.plates, s.on_screen])
 
@@ -114,8 +121,9 @@ func run() -> void:
 			if level == 1:
 				first = snap
 			for id in snap:
-				# the marker never moves on an upgrade
-				check(first.has(id) and str(first[id].marker) == str(snap[id].marker), "upgrade L%d %s marker moved" % [level, id])
+				# The marker must keep its exact horizontal position throughout the upgrades.
+				check(first.has(id) and first[id].marker[0] == snap[id].marker[0] and first[id].marker[2] == snap[id].marker[2],
+					"upgrade L%d %s marker moved horizontally" % [level, id])
 			print("STEP L%d %s" % [level, JSON.stringify(snap.keys().map(func(k): return "%s:%s" % [snap[k].type, snap[k].scene.get_file()]))])
 		var file := FileAccess.open(SAVE, FileAccess.WRITE)
 		file.store_string(JSON.stringify({"state": game.state, "snapshot": snapshot()}))

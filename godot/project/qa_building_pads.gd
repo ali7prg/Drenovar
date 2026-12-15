@@ -9,12 +9,14 @@ extends SceneTree
 
 const TownPlan = preload("res://src/town_plan.gd")
 ## Town hall V and buildings on the steepest plots inside the wall (v1-8, v1-9, v1-17, v1-1, v1-6 …).
+# Match qa_city_walls and the 1035 server. v1-16 intersects the river
+# and never has the dry tag. Stress the actual waterside lot v1-24.
 const BASE := [
 	["ECO-05", "v1-0", 5], ["ECO-01", "v1-1", 4], ["ECO-02", "v1-6", 4], ["MIL-02", "v1-3", 4],
 	["ECO-04", "v1-2", 4], ["SUP-05", "v1-5", 4], ["MIL-01", "v1-8", 4], ["MIL-03", "v1-4", 4],
 	["RES-01", "v1-11", 4], ["SUP-04", "v1-12", 4], ["RES-04", "v1-14", 4], ["RES-03", "v1-9", 4],
 	["RES-02", "v1-30", 4], ["ALT-08", "v1-33", 4], ["ECO-03", "v1-7", 4], ["MIL-04", "v1-17", 4],
-	["RES-05", "v1-10", 4], ["ALT-01", "v1-18", 4], ["SUP-01", "v1-16", 4], ["ALT-03", "v1-29", 4],
+	["RES-05", "v1-10", 4], ["ALT-01", "v1-18", 4], ["SUP-01", "v1-24", 4], ["ALT-03", "v1-29", 4],
 ]
 const SHOTS := [
 	["slope_west", Vector3(-24, 0, -8), 34.0],

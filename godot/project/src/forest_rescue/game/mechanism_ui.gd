@@ -35,6 +35,8 @@ var symbols: Array = []
 var solution: Array = []
 var previous_camera := {}
 var pending_landmark := ""
+## One press owns both the walk to the revealed seal and its server-side pickup.
+var recovery := {}
 ## Build 1024: the option the player just pressed while the server decides (the card pulses briefly —
 ## a short neutral "checking" beat instead of a blocking banner); cleared by the answer.
 var checking_symbol := ""
@@ -69,6 +71,7 @@ static func symbol_icon(symbol: String) -> Texture2D:
 
 func setup(owner_game: Node) -> void:
 	game = owner_game
+	game.client.profile_reset.connect(close)
 	name = "ForestMechanism"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -159,6 +162,7 @@ func setup(owner_game: Node) -> void:
 	recover_button.text = game.content.text("button.recover")
 	recover_button.custom_minimum_size = Vector2(0, 48)
 	Style.apply_button(recover_button, "gold")
+	recover_button.button_down.connect(press_feedback.bind(recover_button))
 	recover_button.pressed.connect(recover)
 	footer.add_child(recover_button)
 	hide()
@@ -179,6 +183,10 @@ func observed(symbol: String) -> bool:
 func open(target_site: String) -> void:
 	if target_site.is_empty():
 		return
+	if open_flag:
+		if site_id == target_site:
+			return
+		close()
 	site_id = target_site
 	var site: Dictionary = game.content.site(site_id)
 	var poi: Dictionary = game.client.poi(site_id)
@@ -216,6 +224,8 @@ func open(target_site: String) -> void:
 	refresh()
 
 func close() -> void:
+	recovery = {}
+	pending_landmark = ""
 	open_flag = false
 	hide()
 	restore_camera()
@@ -277,13 +287,17 @@ func refresh() -> void:
 	widget.queue_redraw()
 	occupy_button.visible = kind == "paired_latch" and not solved and plates_state() == "free"
 	recover_button.visible = solved and not found
+	recover_button.disabled = not recovery.is_empty()
 	inputs.visible = not solved
 	for child in inputs.get_children():
 		# 1024: not greyed while a press is checked (the pressed card pulses instead); the paired latch
 		# stays shut until both plates are held.
 		(child as Button).disabled = kind == "paired_latch" and not plates_occupied
 	if solved:
-		feedback.text = game.content.text("artifact.bound")
+		if recovery.is_empty():
+			feedback.text = game.content.text("artifact.bound")
+		elif recovery.seconds < 0:
+			feedback.text = game.content.text("network.pending")
 		feedback.add_theme_color_override("font_color", Color("#c8f0a0"))
 
 func on_state() -> void:
@@ -324,7 +338,7 @@ func on_progress(target_site: String, ok: bool) -> void:
 	refresh()
 
 func send_symbol(symbol: String) -> void:
-	if sending:
+	if sending or bool(mechanism().get("solved", false)):
 		return
 	game.button_pressed.emit("mechanism_input")
 	checking_symbol = symbol
@@ -382,6 +396,8 @@ func landmark_reached(symbol: String) -> bool:
 func send_input_now(symbol: String) -> void:
 	if sending:
 		return
+	var profile: int = game.client.profile_serial
+	var original_site := site_id
 	checking_symbol = symbol
 	checking_since = Time.get_ticks_msec()
 	sending = true
@@ -392,7 +408,8 @@ func send_input_now(symbol: String) -> void:
 	if not bool(result.get("ok", false)) and String(result.get("error", "")) in ["MECHANISM_NOT_READY", "LANDMARK_NOT_REACHED"]:
 		# The walk had not settled yet on the server (clock skew): once more, a moment later.
 		await get_tree().create_timer(0.35).timeout
-		result = await game.request_action("mechanism_input", {"siteId":site_id, "symbol":symbol})
+		if open_flag and original_site == site_id and profile == game.client.profile_serial:
+			result = await game.request_action("mechanism_input", {"siteId":site_id, "symbol":symbol})
 	sending = false
 	end_checking()
 	if bool(result.get("ok", false)):
@@ -422,13 +439,58 @@ func occupy() -> void:
 	refresh()
 
 func recover() -> void:
-	var result: Dictionary = await game.request_action("attempt_task", {"siteId":site_id, "taskId":"recover_artifact"})
-	if bool(result.get("ok", false)):
+	if not open_flag or not recovery.is_empty() or not recover_button.visible:
+		return
+	var target: Variant = game.client.poi(site_id).get("targets", {}).get("key")
+	if not target is Dictionary or String(target.get("id", "")).is_empty():
+		feedback.text = game.content.text("error.invalidAction")
+		return
+	recovery = {"key":String(target.id), "walking":false, "seconds":-1}
+	refresh()
+	advance_recovery()
+
+## The seal has its own node beyond the last landmark or latch. Use its server
+## target and arrival time. A poll can already have settled the walk. A stop,
+## redirection or profile change must never restart it.
+func advance_recovery() -> void:
+	if sending or game.acting or game.client.in_flight:
+		return
+	var order := recovery
+	var squad: Dictionary = game.client.squad()
+	var move: Variant = squad.get("move")
+	var at_key: bool = move == null and squad.get("node") == order.key
+	if move is Dictionary and move.get("targetId") == order.key and move.get("arriveAt") != null:
+		order.walking = true
+		if not game.arrived_locally(move):
+			var seconds := maxi(0, ceili((float(move.arriveAt) - game.client.server_now()) / 1000.0))
+			if seconds != order.seconds:
+				order.seconds = seconds
+				feedback.text = "%s → %s · %d:%02d" % [game.content.text("hud.squad"), game.target_name(order.key), seconds / 60, seconds % 60]
+			return
+		at_key = true
+	var result := {}
+	if not game.client.unlocked() or not bool(mechanism().get("solved", false)):
 		close()
+		return
+	if at_key:
+		feedback.text = game.content.text("network.pending")
+		result = await game.request_action("attempt_task", {"siteId":site_id, "taskId":"recover_artifact"})
+		# The accepted projection closes this panel in on_state(), never a local prediction.
+	elif move == null and not order.walking:
+		order.walking = true
+		result = await game.request_action("move", {"targetId":order.key})
+		if result.get("ok", false):
+			return
+	if is_same(order, recovery):
+		recovery = {}
+		refresh()
+		feedback.text = String(result.get("message", game.content.text("error.invalidAction")))
 
 func tick(delta: float) -> void:
 	if not open_flag:
 		return
+	if not recovery.is_empty():
+		advance_recovery()
 	if not pending_landmark.is_empty() and not sending and not game.acting and landmark_reached(pending_landmark):
 		var symbol := pending_landmark
 		pending_landmark = ""
@@ -445,7 +507,7 @@ func tick(delta: float) -> void:
 		reset_spin = maxf(0.0, reset_spin - delta * 1.2)
 		widget.position.x = sin(Time.get_ticks_msec() / 22.0) * 9.0 * shake
 		widget.queue_redraw()
-	elif kind == "trail_cache" or kind == "rune_lock":
+	elif not recover_button.visible and kind in ["trail_cache", "rune_lock"]:
 		widget.queue_redraw()
 
 func draw_dots() -> void:

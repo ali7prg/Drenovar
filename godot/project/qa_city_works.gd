@@ -234,12 +234,19 @@ func run() -> void:
 	var standing: Array = stage.selectable_trees.filter(func(t): return not t.id in game.state.city.progress.felled)
 	game.state.city.progress.job = {"id": "job-due", "kind": "tree", "target": standing[0].id,
 		"startedAt": game.timer_now() - 5100.0, "endsAt": game.timer_now() - 100.0}
+	# Exercise the collision between a regular refresh and the first due poll.
+	# Neither a throttled connection nor random initial phase should hide it.
+	game.poll = game.poll_interval() - 0.1
+	game.next_due_poll_msec = 0
+	game.due_poll_streak = 0
 	var asked_before: int = game.api.requests_total
 	var until := Time.get_ticks_msec() + 4600
 	while Time.get_ticks_msec() < until:
 		await process_frame
 	var asked: int = game.api.requests_total - asked_before
 	check(asked >= 4 and asked <= 8, "Requests after zero: %d in 4.6 s (expected ~6)" % asked)
+	check(asked == game.due_poll_streak, "Routine state poll duplicated a timer refresh: %d total, %d due" % [asked, game.due_poll_streak])
+	print("QA_CITY_POLLS requests=%d due=%d" % [asked, game.due_poll_streak])
 	game.state.city.progress.job = null
 	print("QA_CITY_WORKS checks=%d failures=%d" % [checks, failures])
 	quit(0 if failures == 0 else 1)

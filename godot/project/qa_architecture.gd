@@ -76,7 +76,10 @@ func check_level(type: String, level: int, entry: Dictionary) -> void:
 	var lanes: Array = inst.get_meta("lanes", [])
 	if not lanes.is_empty():
 		await sweep_lanes(type, level, faces, lanes)
-	await check_worker(type, level, new_faces, inst.get_meta("worker_offset", null))
+	# SUP-03 uses the default worker offset. In Godot 4.6 a null default
+	# passed to get_meta() still emits an error for an absent key.
+	var worker_offset: Variant = inst.get_meta("worker_offset") if inst.has_meta("worker_offset") else null
+	await check_worker(type, level, new_faces, worker_offset)
 	inst.queue_free()
 	await process_frame
 
@@ -161,8 +164,7 @@ func sweep_lanes(type: String, level: int, faces: PackedVector3Array, lanes: Arr
 	await physics_frame
 
 func check_worker(type: String, level: int, faces: PackedVector3Array, override: Variant) -> void:
-	## Mirrors landscape.add_worker()/present_workers(): the worker's spot (or the hall
-	## patrol ellipse) must not run into geometry added by the reworked level.
+	## Preserve clearance at the authored worker spot and on the hall patrol ellipse.
 	var id: String = data.starterHall if type == "ECO-05" and level == 1 else data.types[type]
 	var worker: String = {"hall":"c", "starterHall":"c", "warehouse":"c", "market27":"c", "quarry27":"c",
 		"ironmine27":"c", "farm":"f", "lumber":"l", "smith":"s"}.get(id, "")
@@ -244,6 +246,10 @@ func check_presentation(table: Dictionary) -> void:
 				check(ok, "%s L%d (%s) expected %s got %s" % [type, level, mode, str(expected), str(got)])
 	game.queue_free()
 	await process_frame
+	var sound := root.get_node_or_null("Sound")
+	if sound != null:
+		sound.queue_free()
+	await create_timer(0.25).timeout
 
 func expected_paths(type: String, level: int, base_id: String, table: Dictionary) -> Array:
 	var paths := []

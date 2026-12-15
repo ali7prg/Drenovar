@@ -17,6 +17,8 @@ extends RefCounted
 ##     the perched lily pond under the waterfall and the south marsh pools — carved after the
 ##     river protection, never under a trail's walking band or a glade pad.
 
+const TownGrade = preload("res://src/town_grade.gd")
+const RiverShape = preload("res://src/river/river_shape.gd")
 const GRID_N := 187
 const GRID_MIN := -135.625
 const GRID_STEP := 45.20833206176758 / 31.0
@@ -33,7 +35,7 @@ const PAD_EXTRA_GRADE_DEG := 4.0
 const GLADE_DIRT := 8.5               # m: warm trampled-dirt pad under every glade's camp (pass 2)
 const WARM_DIRT := Color(1.1, 0.98, 0.8)
 const JUNCTION_LANDING := 2.4         # m: trails are level within this radius of a junction node      # grade a trail may gain on top of its atlas profile to meet its ends
-const TERRAIN_VERSION := 26
+const TERRAIN_VERSION := 27
 
 ## Atlas v2 region ground tints (ForestAtlas.REGION_NAMES order, art/01 crops at zoom 68):
 ## sunny warm meadow under the golden grove, olive mixed oaks, dry grey-olive arena rock, fresh
@@ -93,9 +95,7 @@ static func base_height(x: float, z: float) -> float:
 	land += 2.0 * (1.0 - smoothstep(5.5, 15, Vector2(x + 25, z + 7).length()))
 	land += 2.5 * (1.0 - smoothstep(5.5, 15, Vector2(x + 7, z + 27).length()))
 	land += 1.1 * (1.0 - smoothstep(5.5, 15, Vector2(x - 28, z).length()))
-	var center := z + 66 + 8 * sin(z * 0.068) + 3.5 * cos(z * 0.127 + 0.3) + 9 * exp(-pow((z + 25) / 15, 2))
-	var distance := absf(x - center) - 4.3 - 0.65 * sin(z * 0.093 + 1.4)
-	return lerpf(-2.85 + 0.15 * sin(z * 0.15), land, smoothstep(-0.6, 5.2, distance))
+	return RiverShape.surface_with_land(x, z, land)  # build 1035: the wide river (river-1035-v1)
 
 
 static func grid_x(i: int) -> float:
@@ -154,7 +154,7 @@ func read_tiles(tile_meshes: Array) -> void:
 	for j in GRID_N:
 		for i in GRID_N:
 			if is_nan(heights0[j * GRID_N + i]):
-				heights0[j * GRID_N + i] = base_height(grid_x(i), grid_x(j))
+				heights0[j * GRID_N + i] = TownGrade.surface(grid_x(i), grid_x(j))
 				missing += 1
 	stats.grid_missing = missing
 
@@ -166,7 +166,7 @@ func read_analytic() -> void:
 	diag.fill(0)
 	for j in GRID_N:
 		for i in GRID_N:
-			heights0[j * GRID_N + i] = base_height(grid_x(i), grid_x(j))
+			heights0[j * GRID_N + i] = TownGrade.surface(grid_x(i), grid_x(j))
 
 
 # --------------------------------------------------------------------------------------------
@@ -471,7 +471,12 @@ func bake() -> void:
 			var k := j * GRID_N + i
 			if maxf(absf(x), absf(z)) <= CORE:
 				continue
-			var result := evaluate(x, z, heights0[k])
+			# Outside the core the city mesh already contains the apron. Cut the
+			# forest trails into the natural slope first, then grade exactly once.
+			var mix_town := TownGrade.weight(x, z)
+			var natural := base_height(x, z) if mix_town > 0.0 else heights0[k]
+			var result := evaluate(x, z, natural)
+			result.x = lerpf(result.x, TownGrade.LEVEL, mix_town)
 			if absf(result.x - heights0[k]) > 0.0005:
 				changed += 1
 			heights[k] = result.x
@@ -516,6 +521,11 @@ func bake() -> void:
 				rock[k] = maxf(rock[k], 0.6 * (1.0 - smoothstep(9.0, 17.0, qd)))
 			var limestone := weights[6] + 0.5 * weights[2]
 			rock[k] = maxf(rock[k], smoothstep(16.0, 30.0, slope) * (0.45 + 0.5 * limestone) * core)
+			# build 1035: the wide river's far bank rises from its flood plain as an earthy bank
+			var rise := RiverShape.bank_rise(x, z)
+			if rise > 0.0:
+				earth[k] = maxf(earth[k], rock[k] * rise)
+				rock[k] *= 1.0 - 0.8 * rise
 			earth[k] = maxf(earth[k], limestone * 0.18 * core)
 			# Shaded forest floor (darker under the canopy, light on paths/glades), as in art/01:
 			# mossy and dark under the south pines, sunny under the golden grove.

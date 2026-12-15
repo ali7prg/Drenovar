@@ -98,7 +98,7 @@ func game_card() -> Control:
 	card.banner = Color("#2c5a86")
 	card.pill = Lang.t("Общий город") if primary_server() else Lang.t("Тестовый мир")
 	card.lines = [[Lang.t("Версия"), str(ProjectSettings.get_setting("application/config/version")), null],
-		[Lang.t("Сборка"), str(ProjectSettings.get_setting("application/config/build_number", "")), null]]
+		[Lang.t("Сборка"), ui.display_build(), null]]
 	card.note = Lang.t("Город хранится на сервере.")
 	return card
 
@@ -457,8 +457,8 @@ func city_actions() -> void:
 # ------------------------------------------------------------------ account
 
 func account() -> void:
-	if ui.get("account_flow") != null and ui.login_proof.is_empty():
-		pc_account()
+	if ui.get("account_flow") != null:
+		native_account()
 		return
 	var started := Time.get_ticks_usec()
 	var primary := primary_server()
@@ -541,23 +541,27 @@ func account() -> void:
 	version_line()
 	last_open_usec = Time.get_ticks_usec() - started
 
-## PC builds (1033): the active profile of this computer — the address it is saved with (or «Save
-## settlement»), «Switch account», «Sign out», its names, the archive and another device by code. No
-## ChatGPT sign-in is needed (it stays only as the restore of a 1032 base in the email sign-in window).
+## Native accounts use email, local profile selection and a one-time device transfer.
 ## Without an active profile the start window of the first launch opens.
-func pc_account() -> void:
+func native_account() -> void:
 	var started := Time.get_ticks_usec()
 	if not ui.connected():
 		ui.account_flow.show_choice()
 		return
+	var waiting: bool = ui.account_flow.waiting_for_town()
+	if waiting and not ui.client_update_required:
+		ui.account_flow.show_reconnect()
+		return
 	var primary := primary_server()
 	ui.open_modal(Lang.t("Аккаунт"), "full", Lang.t("DRENOVAR · ОБЩИЙ ГОРОД") if primary else Lang.t("DRENOVAR · ТЕСТОВАЯ ВЕРСИЯ"))
 	ui.message.text = ""
-	oak_column(settlement_card() if panels.enabled() else game_card())
+	oak_column(settlement_card() if not waiting and panels.enabled() else game_card())
 	if ui.client_update_required:
 		UiKit.section_header(ui.modal_body, Lang.t("Обновление"))
 		note(Lang.t("Сервер запросил обновление приложения. Здесь указан номер установленной сборки."))
 		styled(ui.button(ui.modal_body, Lang.t("Открыть сборки DRENOVAR"), func(): OS.shell_open("https://github.com/ali7prg/Drenovar/releases")), "secondary")
+	if waiting:
+		return
 	if ui.restoring_session:
 		note(Lang.t("Восстанавливаем подключение к вашему городу…"), UiKit.BRONZE)
 		styled(ui.button(ui.modal_body, Lang.t("Повторить подключение"), ui.restore_account), "secondary")
@@ -579,7 +583,7 @@ func pc_account() -> void:
 	last_open_usec = Time.get_ticks_usec() - started
 
 func version_line() -> void:
-	var line: Label = UiKit.label(ui.modal_body, Lang.t("Версия %s · сборка %s") % [ProjectSettings.get_setting("application/config/version"), ProjectSettings.get_setting("application/config/build_number", "")], 14, UiKit.INK_MUTED)
+	var line: Label = UiKit.label(ui.modal_body, Lang.t("Версия %s · сборка %s") % [ProjectSettings.get_setting("application/config/version"), ui.display_build()], 14, UiKit.INK_MUTED)
 	line.name = "VersionLine"
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 

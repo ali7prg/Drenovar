@@ -181,10 +181,23 @@ static func frame_stats(frames: PackedFloat32Array) -> Dictionary:
 	var pick := func(q: float) -> float: return sorted[clampi(floori((count - 1) * q), 0, count - 1)]
 	var avg := average(frames)
 	var over := func(limit: float) -> int: return sorted.filter(func(v): return v > limit).size()
-	return {"frames": count, "avg_ms": snappedf(avg, 0.01), "fps_avg": snappedf(1000.0 / maxf(avg, 0.001), 0.1),
+	var result := {"frames": count, "avg_ms": snappedf(avg, 0.01), "fps_avg": snappedf(1000.0 / maxf(avg, 0.001), 0.1),
 		"p50_ms": snappedf(pick.call(0.5), 0.01), "p95_ms": snappedf(pick.call(0.95), 0.01), "p99_ms": snappedf(pick.call(0.99), 0.01),
 		"max_ms": snappedf(sorted[-1], 0.01), "over_16_7": over.call(16.7), "over_33": over.call(33.4), "over_50": over.call(50.0),
 		"over_100": over.call(100.0)}
+	# Low FPS is the reciprocal of the mean of the slowest frame times.
+	# Omit a statistic if the recording has less than one full percentile bin.
+	for denominator: int in [100, 1000]:
+		if count < denominator:
+			continue
+		var tail := ceili(float(count) / denominator)
+		var total_ms := 0.0
+		for i in range(count - tail, count):
+			total_ms += float(sorted[i])
+		if total_ms > 0.0:
+			var key := "fps_low_1pct" if denominator == 100 else "fps_low_0_1pct"
+			result[key] = snappedf(1000.0 * tail / total_ms, 0.001)
+	return result
 
 # ------------------------------------------------------------------ log and checks
 

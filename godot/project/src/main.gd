@@ -136,6 +136,7 @@ var modal_flourishes: Array = []
 var modal_titles: VBoxContainer
 var modal_header_balance: Control
 var modal_layout := "center"
+var account_keyboard_height := 0.0
 # Share of the screen width the hero column of a full-screen window takes (the recruitment
 # window sets a wider one for its rail and 3D stage; reset on every open).
 var modal_hero_share := 0.4
@@ -231,7 +232,7 @@ var story_flow: Node = preload("res://src/story/story_flow.gd").new()
 ## PC (1034): minimise and exit in the top right corner (src/pc/window_controls.gd).
 const WindowControls = preload("res://src/pc/window_controls.gd")
 var window_controls: Node
-# PC builds (1033): the accounts of this computer (src/pc/account_flow.gd); null on the phone and offline QA.
+# Shared native profiles. Offline QA and legacy clients keep their own entry points.
 var account_flow: Node = null
 # A window that must be answered (the account choice): Esc and the close button do not dismiss it.
 var modal_required := false
@@ -384,8 +385,10 @@ func _ready() -> void:
 			diagnostics.path = arg.trim_prefix("--diagnostics=")
 	if hosted_override:
 		loopback = false
-	# PC builds (1033): the first launch, the guest, the sign-in methods and the saved profiles.
-	if pc_profile != null and not loopback and not smoke:
+	# Account selection is independent of desktop controls, video settings and window sizing.
+	var mobile_accounts := OS.has_feature("ios") or OS.has_feature("mobile_accounts") or (
+		OS.has_feature("editor") and OS.get_environment("DRENOVAR_MOBILE_ACCOUNTS") == "1")
+	if (pc_profile != null or mobile_accounts) and not loopback and not smoke:
 		account_flow = AccountFlow.new(self)
 		add_child(account_flow)
 	diagnostics.start(str(ProjectSettings.get_setting("application/config/version")), Time.get_unix_time_from_system())
@@ -434,7 +437,7 @@ func _ready() -> void:
 			session = account_flow.vault.active()
 		else:
 			session = SessionStore.read_session()
-		resume_pending_main_login()
+			resume_pending_main_login()
 		if not session.is_empty() and not SessionStore.is_device(session) and LIVE_SERVER != OLD_SERVER_URL and endpoint == LIVE_SERVER:
 			# A login of the old server: never sent to this one; offered for the transfer.
 			pending_old_session = session
@@ -1396,7 +1399,7 @@ func show_city_guide() -> void:
 
 func show_application() -> void:
 	open_modal(Lang.t("Приложение DRENOVAR"))
-	row(modal_body, Lang.t("Версия %s · сборка %s · общий сервер") % [ProjectSettings.get_setting("application/config/version"), ProjectSettings.get_setting("application/config/build_number", "")])
+	row(modal_body, Lang.t("Версия %s · сборка %s · общий сервер") % [ProjectSettings.get_setting("application/config/version"), display_build()])
 	row(modal_body, Lang.t("Игровой прогресс сохраняется в серверном поселении аккаунта.") if not player_id.is_empty() else Lang.t("Войди в аккаунт, чтобы играть со своим поселением."))
 	button(modal_body, Lang.t("Аккаунт"), show_account)
 	button(modal_body, Lang.t("Проверка плавности"), show_performance)
@@ -3106,6 +3109,41 @@ func apply_safe_area() -> void:
 		if strip.has_method("layout"):
 			strip.layout()
 
+## The system keyboard covers the bottom letterbox bar before it reaches the game canvas.
+func account_keyboard_inset() -> float:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		return 0.0
+	var pixels := DisplayServer.virtual_keyboard_get_height()
+	if pixels <= 0:
+		return 0.0
+	var view := get_viewport().get_visible_rect().size
+	if view.x <= 0.0 or view.y <= 0.0:
+		return 0.0
+	var window := Vector2(DisplayServer.window_get_size())
+	var scale := minf(window.x / view.x, window.y / view.y)
+	if scale <= 0.0:
+		return 0.0
+	var bar := (window.y - view.y * scale) * 0.5
+	return ceilf(maxf(0.0, (pixels - bar) / scale))
+
+## AccountFlow adds a single input after open_modal. The keyboard can stay up across
+## forms even before the new field gains focus. Keep its action in view if both fit.
+func reveal_account_input() -> void:
+	if modal_layout != "account" or not modal.visible or account_keyboard_height <= 0.0:
+		return
+	var fields := modal_body.find_children("*", "LineEdit", false, false)
+	if fields.is_empty():
+		return
+	var field := fields[0] as LineEdit
+	var end_y := field.get_rect().end.y
+	var next := field.get_index() + 1
+	if next < modal_body.get_child_count():
+		var action := modal_body.get_child(next) as Control
+		if action != null and action.get_rect().end.y - field.position.y <= modal_scroll.size.y:
+			end_y = action.get_rect().end.y
+	# A single adjustment in body coordinates avoids adding two scroll deltas in one frame.
+	modal_scroll.scroll_vertical = clampi(ceili(end_y - modal_scroll.size.y), 0, floori(field.position.y))
+
 func place_modal(layout: String) -> void:
 	modal_layout = layout
 	var anchors := Rect2(0.5, 0.5, 0, 0)
@@ -3147,8 +3185,14 @@ func place_modal(layout: String) -> void:
 			# Confirmations and the pairing code (stage 4b): a small centred window.
 			offsets = Rect2(-300, -190, 600, 380)
 		"account":
-			# PC accounts (src/pc/account_flow.gd): the email, code and saved windows, everything in view.
-			offsets = Rect2(-360, -292, 720, 584)
+			account_keyboard_height = account_keyboard_inset()
+			var screen_h := get_viewport().get_visible_rect().size.y
+			var top := SafeArea.top(0.0)
+			var bottom := SafeArea.bottom(account_keyboard_height)
+			var height := clampf(screen_h - top - bottom, 1.0, 584.0)
+			offsets = Rect2(-360, (top - bottom - height) * 0.5, 720, height)
+			if account_keyboard_height > 0.0 and not get_tree().process_frame.is_connected(reveal_account_input):
+				get_tree().process_frame.connect(reveal_account_input, CONNECT_ONE_SHOT)
 		"strip":
 			# Construction strip (src/build_strip.gd): the whole screen, no panel; the blurred
 			# city (city_backdrop) is the window's background.
@@ -3252,6 +3296,9 @@ func arrange_modal() -> void:
 	var margins := {"margin_left": 8 if hero_on else side, "margin_right": side + (10 if hero_on else 0), "margin_top": 22 if crumb_on else 12, "margin_bottom": int(SafeArea.bottom(18)) if full else 20}
 	if strip:
 		margins = {"margin_left": 0, "margin_right": 0, "margin_top": 0, "margin_bottom": 0}
+	elif modal_layout == "account" and account_keyboard_height > 0.0 and modal.size.y < 240.0:
+		margins.margin_top = 4
+		margins.margin_bottom = 4
 	modal_content.begin_bulk_theme_override()
 	for key: String in margins:
 		if modal_content.get_theme_constant(key) != margins[key]:
@@ -5427,6 +5474,13 @@ func set_combat_diagnostics(on: bool, remember := true) -> void:
 		combat_diagnostics.queue_free()
 		combat_diagnostics = null
 
+## The IPA revision is user-visible. API compatibility still follows the shared client build.
+func display_build() -> String:
+	var build := str(ProjectSettings.get_setting("application/config/build_number", ""))
+	if OS.has_feature("ios") or OS.has_feature("mobile_accounts"):
+		build = str(ProjectSettings.get_setting("application/config/ios_revision", build))
+	return build
+
 func connected() -> bool:
 	return loopback or not session.is_empty()
 
@@ -5889,6 +5943,7 @@ func sign_out() -> void:
 ## the retry keys, the battle results; an answer still on its way for it is dropped (send_request), and
 ## the map that is not on screen is rebuilt for the new profile when it is next opened.
 func switch_session(next: String) -> void:
+	state_save_pending = false
 	profile_generation += 1
 	request_generation += 1
 	drop_state_tag()
@@ -5900,6 +5955,8 @@ func switch_session(next: String) -> void:
 	pending_works.clear()
 	speed_overrides.clear()
 	retry_keys.clear()
+	stored_retry_keys.clear()
+	retry_keys_loaded = false
 	commands_in_flight.clear()
 	battle_results.reset()
 	result_notice.hide()
@@ -5907,8 +5964,7 @@ func switch_session(next: String) -> void:
 	release_inactive_scene()
 	if forest_game != null:
 		forest_game.entered_session = false
-		forest_game.client.adv = {}
-		forest_game.client.primed = false
+		forest_game.client.reset_profile()
 
 ## The state of the profile just switched to (true once it is on screen). Never creates anything:
 ## a key without a settlement answers needsSettlement and the choice window comes back.
@@ -5930,6 +5986,11 @@ func load_switched_state() -> bool:
 	return false
 
 func reset_session(reason := "auth_401") -> void:
+	state_save_pending = false
+	commands_in_flight.clear()
+	if forest_game != null:
+		forest_game.entered_session = false
+		forest_game.client.reset_profile()
 	drop_state_tag()
 	diagnostics.log_event("session_reset", {"reason": reason}, Time.get_unix_time_from_system())
 	request_generation += 1
@@ -6281,6 +6342,8 @@ func remember_state(force := false) -> void:
 	# Throttled: the copy only has to be recent, and writing it costs a few ms.
 	if loopback or session.is_empty() or showing_cached_state or not state.has("city"):
 		return
+	if player_id.is_empty() or str(state.get("playerId", "")) != player_id:
+		return
 	var now := Time.get_ticks_msec()
 	if not force and now - state_saved_msec < STATE_SAVE_INTERVAL_MSEC:
 		state_save_pending = true
@@ -6367,20 +6430,25 @@ func command(order: Dictionary, after_success := Callable()) -> bool:
 		commands_deduplicated += 1
 		message.text = Lang.t("Команда уже выполняется.")
 		return false
-	commands_in_flight[dedupe] = profile_generation
+	var owner := profile_generation
+	commands_in_flight[dedupe] = owner
 	var done: bool = await _command(order, after_success)
-	commands_in_flight.erase(dedupe)
+	if commands_in_flight.get(dedupe) == owner:
+		commands_in_flight.erase(dedupe)
 	return done
 
 var commands_deduplicated := 0
 
 func _command(order: Dictionary, after_success := Callable()) -> bool:
+	if account_flow != null and account_flow.waiting_for_town():
+		return false
+	var owner := profile_generation
 	if beyond_open_level(order):
 		capped_requests += 1
 		message.text = SOON_LINE
 		return false
 	if is_v6_server() and order.get("kind", "") not in ["v6", "v6quote", "v6catalog", "deploy", "worldMarch", "recall", "retreat", "editNames", "relocateCity", "resource", "speedup", "starter71", "v6collect", "story72"]:
-		if not await ensure_v6_ready():
+		if not await ensure_v6_ready() or owner != profile_generation:
 			return false
 		if order.get("kind", "") == "trade":
 			await v6_panels.trade()
@@ -6405,6 +6473,8 @@ func _command(order: Dictionary, after_success := Callable()) -> bool:
 		while command_in_progress:
 			await command_settled
 		queued_commands -= 1
+	if owner != profile_generation:
+		return false
 	command_in_progress = true
 	diagnostics.log_event("command", {"kind": str(order.get("kind", "")), "action": str(order.get("action", ""))},
 		Time.get_unix_time_from_system())
@@ -6414,7 +6484,7 @@ func _command(order: Dictionary, after_success := Callable()) -> bool:
 	if not instant:
 		var slow_notice := get_tree().create_timer(0.45)
 		slow_notice.timeout.connect(func():
-			if command_in_progress and generation == modal_generation and modal.visible:
+			if owner == profile_generation and command_in_progress and generation == modal_generation and modal.visible:
 				modal_status.text = Lang.t("Отправляем…")
 				modal_status.show())
 	var signature := JSON.stringify(order)
@@ -6432,12 +6502,20 @@ func _command(order: Dictionary, after_success := Callable()) -> bool:
 	# order twice): a dropped mobile connection is usually back within a second (rule 10);
 	# 1024: then every few seconds, jittered, for the rest of the window.
 	for pause in COMMAND_RETRY_DELAYS:
+		if owner != profile_generation:
+			break
 		var wait := retry_pause(pause, response)
 		if not transient_failure(response) or Time.get_ticks_msec() - first_sent + int(wait * 1000.0) > COMMAND_RETRY_WINDOW_MS:
 			break
 		command_retries += 1
 		await get_tree().create_timer(wait).timeout
+		if owner != profile_generation:
+			break
 		response = await request("command", order, key)
+	if owner != profile_generation:
+		command_in_progress = false
+		command_settled.emit()
+		return false
 	if not transient_failure(response):
 		forget_retry_key(signature)
 	if not response.has("city"):
@@ -6494,7 +6572,9 @@ func load_retry_keys() -> void:
 	for signature: String in stored:
 		var entry: Variant = stored[signature]
 		if entry is Dictionary and str(entry.get("key", "")).length() >= 16 and now - float(entry.get("at", 0)) < RETRY_KEY_TTL_SEC:
-			stored_retry_keys[signature] = {"key": str(entry.key), "at": float(entry.at)}
+			# Pre-profile versions used an unscoped key. Upgrade it on first read.
+			var scoped := signature if signature.begins_with("profile/") else profile_signature(signature)
+			stored_retry_keys[scoped] = {"key": str(entry.key), "at": float(entry.at)}
 
 func save_retry_keys() -> void:
 	var now := Time.get_unix_time_from_system()
@@ -6510,7 +6590,13 @@ func save_retry_keys() -> void:
 ## The key an order (or an adventure command: forest_rescue adventure_client.gd) was last sent with,
 ## while its outcome is unknown and younger than RETRY_KEY_TTL_SEC (this session or an earlier one);
 ## "" otherwise.
+func profile_signature(signature: String) -> String:
+	if account_flow == null or player_id.is_empty():
+		return signature
+	return "profile/" + player_id.sha256_text() + "/" + signature
+
 func recall_retry_key(signature: String) -> String:
+	signature = profile_signature(signature)
 	if not retry_keys_loaded:
 		load_retry_keys()
 	var now := Time.get_unix_time_from_system()
@@ -6521,6 +6607,7 @@ func recall_retry_key(signature: String) -> String:
 	return ""
 
 func remember_retry_key(signature: String, key: String) -> void:
+	signature = profile_signature(signature)
 	if not retry_keys_loaded:
 		load_retry_keys()
 	var entry: Variant = retry_keys.get(signature, stored_retry_keys.get(signature))
@@ -6535,6 +6622,7 @@ func remember_retry_key(signature: String, key: String) -> void:
 
 ## The outcome is known (the server answered, yes or no): the key is not needed any more.
 func forget_retry_key(signature: String) -> void:
+	signature = profile_signature(signature)
 	if not retry_keys_loaded:
 		load_retry_keys()
 	var known := retry_keys.erase(signature)
@@ -6924,6 +7012,9 @@ func ensure_v6_ready(force_refresh := false) -> bool:
 	return false
 
 func request(path: String, payload: Variant = null, idempotency_key := "") -> Dictionary:
+	# This also covers the forest client and direct panel orders outside _command().
+	if path == "command" and account_flow != null and account_flow.waiting_for_town():
+		return {"cancelled":true, "error":Lang.t("Восстанавливаем подключение к вашему городу…")}
 	if path == "command" and beyond_open_level(payload):
 		capped_requests += 1
 		return {"ok": false, "capped": true, "reason": {"message": SOON_LINE}}
@@ -6993,7 +7084,7 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 	# (670 KB) no longer costs its JSON parse on the frame it arrives in.
 	var result: Array = await pool.request(HTTPClient.METHOD_GET if payload == null else HTTPClient.METHOD_POST, "/api/" + path,
 		headers, "" if payload == null else JSON.stringify(payload), timeout_seconds, 8 * 1024 * 1024, foreground, is_current, true)
-	if host.is_empty() and session_override.is_empty() and sent_profile != profile_generation:
+	if host.is_empty() and sent_profile != profile_generation:
 		if foreground:
 			foreground_in_flight = maxi(0, foreground_in_flight - 1)
 			busy = foreground_in_flight > 0
@@ -7301,6 +7392,9 @@ func _process(delta: float) -> void:
 	discount_stall()
 	advance_server_clock(delta)
 	update_forest_progress(delta)
+	# iOS can show or resize the keyboard without resizing the game window.
+	if modal_layout == "account" and modal.visible and account_keyboard_height != account_keyboard_inset():
+		place_modal("account")
 	# The safe area can change without a resize (the phone turned from one landscape side to the
 	# other); twice a second is enough and costs two display queries.
 	safe_check_accum += delta

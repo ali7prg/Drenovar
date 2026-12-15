@@ -88,7 +88,8 @@ static func save_session(token: String) -> Error:
 # key. It lets the app open the player's own city immediately at launch while the
 # server is contacted in the background. It is bound to the session that wrote it:
 # a different login never sees another account's city.
-const STATE_PATH := "user://drenovar-v6-test-state.bin"
+# Keep the device vault and the previous cache. Never preview a snapshot from the 1036 map on the 1035 landscape.
+const STATE_PATH := "user://drenovar-v6-test-state-map1035.bin"
 const STATE_LIMIT := 16 * 1024 * 1024
 
 static func save_state(token: String, game_state: Dictionary, clock_offset: float, server_id := "") -> Error:

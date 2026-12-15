@@ -27,26 +27,51 @@ func run() -> void:
 	if Lang.language != "en": failures.append("a fresh install must start in English")
 	if Lang.table.size() < 2000 or Lang.ru_table.is_empty() or Lang.patterns.is_empty(): failures.append("language tables missing from the pack")
 	var accounts = game.get("account_flow")
+	var mobile_accounts := OS.has_feature("mobile_accounts") or OS.get_environment("DRENOVAR_MOBILE_ACCOUNTS") == "1"
+	if "--verify-mobile-accounts" in OS.get_cmdline_user_args() and not OS.has_feature("mobile_accounts"):
+		failures.append("iOS export lost the native account feature")
+	if mobile_accounts and (accounts == null or game.get("pc_profile") != null):
+		failures.append("mobile export must have profiles without desktop controls")
 	if accounts != null:
-		# Build 1033 (PC packs): a fresh install plays the intro first (its loading, then the story) with
+		# Native account builds: a fresh install plays the intro first (its loading, then the story) with
 		# «Skip intro» and «Played before? Sign in»; the save window follows it. No device key exists and
 		# nothing reaches the server before a choice.
 		var first_deadline := Time.get_ticks_msec() + 60000
 		while not game.launch_done and Time.get_ticks_msec() < first_deadline:
 			await process_frame
 		await process_frame
-		if not accounts.first_launch: failures.append("a fresh PC install must start as a first launch")
+		if not accounts.first_launch: failures.append("a fresh native install must start as a first launch")
 		if not str(game.session).is_empty(): failures.append("a device key exists before the account choice")
-		if root.find_child("FirstLaunchIntro", true, false) == null and game.story_flow.intro == null: failures.append("the intro must open a fresh PC install")
+		if root.find_child("FirstLaunchIntro", true, false) == null and game.story_flow.intro == null: failures.append("the intro must open a fresh native install")
 		if game.api.requests_total != 0: failures.append("the first launch must send nothing before the choice")
 		if root.find_child("AlreadyPlayed", true, false) == null: failures.append("«Played before? Sign in» must be on the first screen")
-		if root.find_child("SignInGoogle", true, false) != null or root.find_child("LinkGoogle", true, false) != null: failures.append("no Google sign-in in the PC build")
+		if root.find_child("SignInGoogle", true, false) != null or root.find_child("LinkGoogle", true, false) != null: failures.append("no Google sign-in in the native build")
 	elif not game.modal.visible or game.modal_title.text != Lang.t("Аккаунт"): failures.append("account entry missing")
 	if not is_instance_valid(game.stage.combat_view): failures.append("combat presentation missing from main game")
 	# Build 1021: data read at run time by the march lanes and the town plan.
 	for data_file in ["res://assets/environment/scenery-footprints.json", "res://assets/city/town_lots.json"]:
 		if not FileAccess.file_exists(data_file): failures.append("missing " + data_file)
 	if load("res://src/march_lanes.gd").footprint_table().size() < 70: failures.append("scenery footprints not loaded")
+	# Check the imported files through the release remaps, not the source tree.
+	# The production terrain uses its own water, forest shaders and geometry.
+	if mobile_accounts:
+		if str(ProjectSettings.get_setting("application/config/build_number")) != "1035" or game.display_build() != "1036.3":
+			failures.append("wrong map protocol or SideStore revision")
+		if not game.stage.has_method("raw_city_height") or game.data.water.is_empty():
+			failures.append("production river data missing")
+		else:
+			verify_compatibility_surface(game.stage, failures)
+	for species in ["tenerys", "kamneklyk", "velkor", "kornelom"]:
+		for asset in ["beast", "head", "scene"]:
+			if not load("res://assets/ui/creatures/%s_%s.webp" % [species, asset]) is Texture2D:
+				failures.append("missing creature art %s/%s" % [species, asset])
+		for cue in ["attack", "roar", "death"]:
+			var audio := load("res://assets/audio/sfx/creature/%s/%s_0.ogg" % [species, cue]) as AudioStream
+			if audio == null or audio.get_length() <= 0.0:
+				failures.append("missing voice %s/%s" % [species, cue])
+	for shader in ["forest", "water", "world_road", "biome", "forest_rescue/world/forest_fog", "fx_impact"]:
+		if not load("res://src/%s.gdshader" % shader) is Shader:
+			failures.append("missing shader " + shader)
 	var models := 0
 	var architecture := 0
 	for id in game.data.unitModels:
@@ -68,13 +93,114 @@ func run() -> void:
 			else: architecture += 1
 			model.free()
 	await game.show_scene("world")
+	if not game.stage.has_node("Water"): failures.append("production world water missing")
 	if game.map_name != "world" or not is_instance_valid(game.stage.combat_view): failures.append("world combat presentation missing")
 	await game.show_scene("city")
 	# Build 1022: five-unit roster (ENG-01, 02, 03, 04, 06) x preview+field, plus the siege ram field model.
 	if models != 11 or architecture != 162: failures.append("model coverage changed")
 	for kept in ["ENG-01", "ENG-02", "ENG-03", "ENG-04", "ENG-06"]:
 		if not game.data.unitModels.has(kept): failures.append("missing unit model " + kept)
-	print(JSON.stringify({"entry":entry,"build":ProjectSettings.get_setting("application/config/build_number"),"models_loaded":models,"architecture":architecture,"failures":failures,"scope":"Linux exported game pack; no physical iPhone acceptance"}))
+	# Native account builds run the intro on a local town before signing in.
+	if accounts != null:
+		await verify_forest(game, failures)
+		print("Packed forest state=", game.stage.forest_attach_state, " requests=", game.api.requests_total)
+		await verify_native_entry(game, failures)
+	if game.api.requests_total != 0: failures.append("first launch sent a request before account choice")
 	game.queue_free()
-	await process_frame
+	for i in 35:
+		await process_frame
+	# The autoload outlives the game. Stop it before shutting down
+	# the dummy mixer so that it releases the active Ogg streams.
+	var sound := root.get_node_or_null("Sound")
+	if sound != null:
+		sound.queue_free()
+	await create_timer(0.25).timeout
+	if is_instance_valid(game): failures.append("game scene was not freed")
+	print(JSON.stringify({"entry":entry,"build":ProjectSettings.get_setting("application/config/build_number"),"models_loaded":models,"architecture":architecture,"failures":failures,"scope":"Linux host, exported pack, no device acceptance"}))
 	quit(0 if failures.is_empty() else 1)
+
+
+func verify_forest(game, failures: Array[String]) -> void:
+	# The forest scripts compile off-thread. At a fresh account prompt we
+	# can reach this point before even the HUD has finished compiling.
+	# Exercise the packed fonts and controls before tearing the game down.
+	var forest_deadline := Time.get_ticks_msec() + 90000
+	while not is_instance_valid(game.forest_game) and Time.get_ticks_msec() < forest_deadline:
+		await process_frame
+	if not is_instance_valid(game.forest_game):
+		failures.append("forest startup timed out")
+	else:
+		var hud: Node = game.forest_game.hud
+		if not is_instance_valid(hud) or not hud.is_inside_tree() or not hud.has_method("build_toasts") \
+				or not hud.find_child("LockedCta", true, false) is Button \
+				or not hud.find_child("TargetArrow", true, false) is Control:
+			failures.append("forest HUD absent from exported game")
+		if not await game.forest_game.ensure_world(120000) or game.stage.forest_attach_state != "attached":
+			failures.append("packed forest world failed to attach")
+		else:
+			var fog = game.stage.forest_world.fog
+			var limit := Time.get_ticks_msec() + 45000
+			while fog.target_pending() and Time.get_ticks_msec() < limit:
+				await process_frame
+			if fog.target_pending():
+				failures.append("forest fog did not finish")
+	await create_timer(0.75).timeout
+
+
+# Exercise the actual buttons with the production endpoint configured. No code is sent.
+func verify_native_entry(game, failures: Array[String]) -> void:
+	var played := root.find_child("AlreadyPlayed", true, false) as Button
+	if played == null:
+		failures.append("returning-player action vanished during startup")
+		return
+	played.pressed.emit()
+	await process_frame
+	await process_frame
+	var body: Control = game.modal_body
+	if not body.find_child("EmailField", true, false) is LineEdit or not body.find_child("SendCode", true, false) is Button:
+		failures.append("returning players must reach email sign-in")
+	for node in body.find_children("*", "", true, false):
+		if (node is Button or node is Label) and "chatgpt" in str(node.text).to_lower():
+			failures.append("legacy provider in native sign-in")
+	var pair := body.find_child("EnterPair", true, false) as Button
+	if pair == null:
+		failures.append("missing previous-installation transfer")
+		return
+	pair.pressed.emit()
+	await process_frame
+	await process_frame
+	var field := body.find_child("PairInput", true, false) as LineEdit
+	var accept := body.find_child("PairAccept", true, false) as Button
+	if field == null or accept == null:
+		failures.append("connection code controls missing")
+		return
+	field.text = "123456"
+	accept.pressed.emit()
+	await process_frame
+	if game.api.requests_total != 0 or str(game.session) != "":
+		failures.append("invalid device code must not send a request or create a profile")
+	print("Native sign-in checked, email and transfer, desktop controls=", game.pc_profile != null)
+
+
+# Compare the exported 1035 math on the same grid used for the 1036 rollout.
+# Keep this test external to the game, with neither lot flattening nor player data.
+func verify_compatibility_surface(stage: Node, failures: Array[String]) -> void:
+	var path: String = get_script().resource_path.get_base_dir().path_join("map-1035-compat.json")
+	var reference = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not reference is Dictionary or reference.ground.size() != 2079:
+		failures.append("missing map 1035 reference")
+		return
+	var terrain = stage.get_script().new()
+	terrain.data = {"lots": []}
+	var wrong_height := 0
+	var wrong_water := 0
+	for row in reference.ground:
+		var y: float = terrain.raw_city_height(row[0], row[1])
+		if not is_finite(y) or absf(y - float(row[2])) > 0.00001:
+			wrong_height += 1
+		if (y < float(reference.level)) != (float(row[2]) < float(reference.level)):
+			wrong_water += 1
+	terrain.free()
+	print("MAP_1035 points=2079 height_mismatch=", wrong_height, " water_mismatch=", wrong_water)
+	if wrong_height != 0 or wrong_water != 0:
+		failures.append("map differs from the production client")

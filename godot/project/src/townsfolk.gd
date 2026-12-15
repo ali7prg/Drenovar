@@ -644,7 +644,11 @@ func rebuild() -> void:
 	var started := Time.get_ticks_usec()
 	slice_start = started
 	last_build_frames = 1
-	plan = stage.town_plan
+	# townsfolk-1035: the walks are planned on a copy of the town plan taken now (walk_copy), and a plan whose town was
+	# laid out again meanwhile stops (next_slice): the landscape lays the streets out again in the same TownPlan object
+	# on the phone, so a plan of the walks still running over the next frames read the new lots with the old indices.
+	plan = walk_copy(stage.town_plan)
+	planned_town = stage.town_rebuilds
 	rebuilds += 1
 	route_cache.clear()
 	stop_users.clear()
@@ -767,7 +771,8 @@ func pad(p: Person, extra: float) -> void:
 		p.starts[i] += extra
 	p.cycle += extra
 
-## Next slice of a background plan; false when a newer plan has started or the town is gone.
+## Next slice of a background plan; false when a newer plan has started, the town was laid out again since this one
+## started (it is stale: present() plans anew on the new layout) or the town is gone.
 func next_slice(serial: int) -> bool:
 	if sync_build or Time.get_ticks_usec() - slice_start < SLICE_USEC:
 		return serial == build_serial
@@ -778,7 +783,20 @@ func next_slice(serial: int) -> bool:
 		return false
 	slice_start = Time.get_ticks_usec()
 	last_build_frames += 1
-	return serial == build_serial
+	return serial == build_serial and stage.town_rebuilds == planned_town
+
+## The town the running plan of the walks was started on (stage.town_rebuilds then).
+var planned_town := -1
+
+## The walkers' own copy of the town plan (the parts they read: lots, streets, the square), taken when a plan of the
+## walks starts, so a new layout of the shared plan cannot change it under that plan (townsfolk-1035).
+static func walk_copy(source: TownPlan) -> TownPlan:
+	var copy := TownPlan.new()
+	copy.lots = source.lots.duplicate(true)
+	copy.segments = source.segments.duplicate(true)
+	copy.plaza = source.plaza
+	copy.layout_key = source.layout_key
+	return copy
 
 func _exit_tree() -> void:
 	# A plan still running stops at its next slice; the town is planned again when back.

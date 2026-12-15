@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 const token = 'b'.repeat(64) + '.' + 'c'.repeat(64);
 const state = JSON.parse(readFileSync(new URL('../project/assets/game.json', import.meta.url))).demo;
 state.playerId = 'native-qa-player';
+// The native client validates the economy version before it accepts a settlement.
+state.economy_version = 'DRENOVAR-V6-C1.0';
+state.api_version = 6;
 let mode = 'online';
 createServer((req, res) => {
   const reply = (status, data) => {

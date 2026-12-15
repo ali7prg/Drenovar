@@ -97,7 +97,8 @@ func run() -> void:
 			check(game.player_id == "native-qa-player" and not game.restoring_session, "Cold launch did not restore account")
 			check(Store.valid(Store.read_session()), "Restored token disappeared")
 		"offline":
-			check(game.restoring_session and game.player_id.is_empty(), "Temporary failure should leave restoration pending")
+			check(game.restoring_session, "Temporary failure should leave restoration pending")
+			check(game.player_id.is_empty() or (game.showing_cached_state and game.player_id == "native-qa-player"), "Only the original cached town may be visible during a retry")
 			check(Store.valid(Store.read_session()), "Temporary failure erased login")
 		"expired":
 			check(game.player_id.is_empty() and game.session.is_empty(), "Expired session remained connected")

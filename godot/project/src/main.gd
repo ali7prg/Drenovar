@@ -244,7 +244,13 @@ var last_pinch := 0.0
 var pinch_center := Vector2.ZERO
 var tap_candidate := false
 var dragging := false
-var pointer_distance := 0.0
+# A click may include many small motion events, especially at 120 Hz.
+# Only leaving the press radius commits a single pointer to camera movement.
+const TOUCH_SLOP := 10.0
+const MOUSE_SLOP := 8.0
+var touch_origin := Vector2.ZERO
+var mouse_origin := Vector2.ZERO
+var mouse_click := false
 var smoke := false
 var frame_samples := PackedFloat32Array()
 var frame_index := 0
@@ -2985,7 +2991,7 @@ func reset_gestures() -> void:
 	pinch_center = Vector2.ZERO
 	tap_candidate = false
 	dragging = false
-	pointer_distance = 0
+	mouse_click = false
 	if placement_finger != -1:
 		placement_finger = -1
 		if not placing.is_empty():
@@ -7814,7 +7820,7 @@ func _input(event: InputEvent) -> void:
 		move_world_touch(event)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventScreenTouch and not event.pressed and fingers.has(event.index):
-		var picked: bool = tap_candidate and not event.canceled and pointer_distance < 10.0
+		var picked: bool = tap_candidate and not event.canceled and touch_origin.distance_to(event.position) < TOUCH_SLOP
 		if fingers.size() == 1 and not picked and not event.canceled:
 			start_fling(event.position)
 		drag_samples.clear()
@@ -7823,12 +7829,16 @@ func _input(event: InputEvent) -> void:
 		last_pinch = 0.0
 		get_viewport().set_input_as_handled()
 		if picked and not modal.visible and not scene_loading:
-			pick_marker(event.position)
+			pick_marker(touch_origin)
 
 func move_world_touch(event: InputEventScreenDrag) -> void:
 	var previous: Vector2 = fingers[event.index]
 	fingers[event.index] = event.position
-	pointer_distance += event.relative.length()
+	if tap_candidate and fingers.size() == 1:
+		if touch_origin.distance_to(event.position) < TOUCH_SLOP:
+			return
+		previous = touch_origin
+		tap_candidate = false
 	if fingers.size() == 2:
 		drag_samples.clear()
 		var points: Array = fingers.values()
@@ -7921,8 +7931,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			if fingers.is_empty():
 				stage.begin_direct_manipulation()
 			tap_candidate = fingers.is_empty()
+			if tap_candidate:
+				touch_origin = event.position
 			fingers[event.index] = event.position
-			pointer_distance = 0
 			if fingers.size() == 2:
 				var points: Array = fingers.values()
 				last_pinch = points[0].distance_to(points[1])
@@ -7931,12 +7942,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				dragging = true
-				pointer_distance = 0
+				mouse_origin = event.position
+				mouse_click = true
 				stage.begin_direct_manipulation()
 			elif dragging:
 				dragging = false
-				if pointer_distance < 8:
-					pick_marker(event.position)
+				if mouse_click and not event.canceled and mouse_origin.distance_to(event.position) < MOUSE_SLOP:
+					pick_marker(mouse_origin)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			pc_camera_input_msec = Time.get_ticks_msec()
 			stage.zoom_at(1.1, event.position)
@@ -7944,9 +7956,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			pc_camera_input_msec = Time.get_ticks_msec()
 			stage.zoom_at(0.9, event.position)
 	elif event is InputEventMouseMotion and dragging:
-		pointer_distance += event.relative.length()
+		var previous: Vector2 = event.position - event.relative
+		if mouse_click:
+			if mouse_origin.distance_to(event.position) < MOUSE_SLOP:
+				return
+			previous = mouse_origin
+			mouse_click = false
 		followed_army = ""
-		stage.drag_between(event.position - event.relative, event.position)
+		stage.drag_between(previous, event.position)
 	elif event is InputEventMouseMotion and v6_panels.build.placing_active():
 		# 1034: a building being moved follows the mouse (src/v6_build.gd hover_city).
 		v6_panels.build.hover_city(event.position)
@@ -8064,7 +8081,9 @@ func pick_marker(screen_position: Vector2) -> void:
 			if not modal.visible: field_march.tap_ground(screen_position)  # [field-march-1035 hook] «Открытое поле»
 		else:
 			pick_world_feature(screen_position)
-			if not modal.visible and stage.camera_zoom <= 132.0:
+			# The overview hides small props, but its terrain still has an exact
+			# ray hit. The usual site, terrain and server route checks still apply.
+			if not modal.visible:
 				field_march.tap_ground(screen_position)
 
 func inspect_army(army: Dictionary) -> void:

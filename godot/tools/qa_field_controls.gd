@@ -1,0 +1,161 @@
+extends "res://qa_world_field_1036.gd"
+## Fresh loopback server per run. Use DRENOVAR_QA_HALL=5 and adventure + conditional.
+## Run twice, with the default phone canvas and with DRENOVAR_PC=1. No direct button signals.
+var desktop := false
+
+func run() -> void:
+	var local_server := false
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--server="):
+			local_server = arg.trim_prefix("--server=http://127.0.0.1:").is_valid_int()
+	if not local_server or OS.get_cmdline_user_args().has("--hosted"):
+		quit(2)
+		return
+	desktop = OS.get_environment("DRENOVAR_PC") == "1"
+	root.size = Vector2i(1600, 900) if desktop else Vector2i(1366, 630)
+	game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	if not check(await wait_until(func(): return not game.scene_loading and is_instance_valid(game.stage) and game.loopback and game.v6_panels.enabled(), 90.0), "local V6 session"):
+		quit(1)
+		return
+	fm = game.field_march
+	await frames(10)
+	if is_instance_valid(game.story_flow.intro) and game.story_flow.intro.has_method("skip"):
+		game.story_flow.intro.skip()
+	game.modal_required = false
+	game.close_modal()
+	await skip_forest_intro()
+	await test_post("/test/army", {"units": PARTY})
+	await test_post("/test/fog?explored=all")
+	await refresh()
+	await settle_city()
+	check((game.pc_profile != null) == desktop, "correct input profile")
+	await try_map("city")
+	if failures.is_empty():
+		await game.show_scene("world")
+		await try_map("world")
+	print("FIELD_CONTROLS ", JSON.stringify({"pc": desktop, "checks": checks, "failures": failures}))
+	game.queue_free()
+	await process_frame
+	quit(0 if failures.is_empty() else 1)
+
+func field_rows() -> Array:
+	return fm._armies(game.state).filter(func(a): return a.get("field", false) and fm.own(a) and a.get("status") != "returned")
+
+func send_pointer(at: Vector2, down: bool) -> void:
+	if desktop:
+		mouse(at, down)
+	else:
+		touch(at, down)
+
+func slide(from: Vector2, to: Vector2) -> void:
+	if desktop:
+		mouse_move(from, to)
+	else:
+		drag_event(from, to)
+
+func hit(at: Vector2, roll := false) -> void:
+	send_pointer(at, true)
+	if roll:
+		# A finger rolling at rest may travel >10 px without leaving a 4px disc.
+		var prev := at
+		for offset: float in [4.0, -4.0, 3.0, 0.0]:
+			slide(prev, at + Vector2(offset, 0))
+			prev = at + Vector2(offset, 0)
+	send_pointer(at, false)
+
+func click_button(b: Button) -> void:
+	var at := b.get_global_rect().get_center()
+	if desktop or not Input.emulate_mouse_from_touch:
+		hit(at)
+	else:
+		# Window.push_input bypasses the platform's touch -> mouse conversion.
+		# Feed actual touch events into Input for ordinary HUD buttons.
+		for down: bool in [true, false]:
+			var ev := InputEventScreenTouch.new()
+			ev.pressed = down
+			ev.position = root.get_final_transform() * at
+			ev.window_id = root.get_window_id()
+			Input.parse_input_event(ev)
+			await step()
+	await frames(3)
+
+func try_map(which: String) -> void:
+	if not check(await wait_until(func(): return game.map_name == which and fm.enabled() and fm.solids != null and fm.solids.signature == fm.solids.current_key(stage()) and not fm.solids.signature.is_empty(), 40.0), which + " ready"):
+		return
+	await clear_modals()
+	var city := which == "city"
+	var p: Vector3
+	if city:
+		p = find_spot(Vector2(10, 52), 7.0, "", [], true, fm.radius_of({"units": PARTY}), 85)
+	else:
+		var blocked: Vector3 = stage().ground_point(Vector3(-1, 0, -1))
+		await look_at(blocked, 145.0)
+		hit(screen(blocked))
+		await frames(3)
+		check(fm.card.get("reason") == FieldRulesScript.BLOCKED and not fm.overlay.card.visible, "world obstacle rejected at overview zoom")
+		p = stage().ground_point(Vector3(-1, 0, 4))
+	if not check(p.is_finite(), which + " has a destination"):
+		return
+	await look_at(p, 36.0 if city else 145.0)
+	var hold: Vector3 = stage().target
+	var here := screen(p)
+	print("POINT ", which, " ",p, " at ", here, " zoom ", stage().camera_zoom, " input emulation ", Input.emulate_mouse_from_touch)
+	hit(here, true)
+	await frames(3)
+	check(hold.is_equal_approx(stage().target), which + " tap did not pan")
+	if not check(await wait_until(func(): return fm.overlay.card.visible, 3.0), which + " open field card after pointer jitter"):
+		print("MISS ", fm.card, " blocker ", blocker(here), " modal ", game.modal.visible)
+		return
+	await click_button(fm.overlay.card.go)
+	if not check(game.modal.visible, which + " clicked March on the card"):
+		return
+	var send: Button = root.find_child("MarchSend", true, false)
+	if not check(await wait_until(func(): return is_instance_valid(send) and not send.disabled and send.get_meta("route_ready", false), 12.0), which + " route ready"):
+		print("PREVIEW ", game.message.text)
+		return
+	await click_button(send)
+	if not check(await wait_until(func(): return field_rows().size() == 1, 5.0), which + " sent exactly one army"):
+		print("SEND ",game.message.text)
+		return
+	var army: Dictionary = field_rows()[0]
+	var id := str(army.id)
+	await test_post("/test/clock", {"time": float(army.arrivesAt) + 100})
+	await refresh()
+	await look_at(p, 34.0)
+	if not check(await wait_until(func(): return row(id).get("status") == "stationed" and fm.shapes.has(id)), which + " arrived"):
+		return
+	await frames(12)
+	var start := screen(fm.shapes[id].center)
+	var dest := Vector2.INF
+	for i in 48:
+		var q := Vector2(p.x, p.z) + Vector2.from_angle(i * TAU / 48) * 7.0
+		var spot: Vector3 = stage().ground_point(Vector3(q.x, 0, q.y))
+		if fm._drop_reason(id, fm.ground_at(screen(spot))).is_empty():
+			dest = screen(spot)
+			break
+	if not check(dest.is_finite(), which + " free drop target"):
+		return
+	hold = stage().target
+	send_pointer(start, true)
+	slide(start, dest)
+	await frames(2)
+	check(fm.dragging() and fm.grab.get("reason") == "", which + " holding own army")
+	send_pointer(dest, false)
+	check(stage().target.is_equal_approx(hold), which + " camera stayed still during drag")
+	if not check(await wait_until(func(): return int(row(id).get("moves", 0)) == 1, 5.0), which + " same army moved once"):
+		return
+	await test_post("/test/clock", {"time": float(row(id).arrivesAt) + 100})
+	await refresh()
+	await wait_until(func(): return row(id).get("status") == "stationed" and fm.shapes.has(id))
+	await frames(10)
+	hit(screen(fm.shapes[id].center))
+	await frames(6)
+	if not check(fm.overlay.return_button.visible, which + " selected, return offered"):
+		return
+	await click_button(fm.overlay.return_button)
+	if not check(await wait_until(func(): return row(id).get("status") == "returning", 5.0), which + " recall button worked"):
+		return
+	await test_post("/test/clock", {"time": float(row(id).returnsAt) + 100})
+	await refresh()
+	check(field_rows().is_empty(), which + " army home")

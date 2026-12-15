@@ -106,7 +106,7 @@ func symbol_label(symbol: String) -> String:
 func species_name(species: String) -> String:
 	species = CreatureVisuals.shown_species(species)
 	if species == "ancient_maw":
-		return String(campaign.get("boss", {}).get("displayName", Lang.t("Пращур")))
+		return String(campaign.get("boss", {}).get("displayName", Lang.t("Могильщик")))
 	return text("species." + species) if has_text("species." + species) else species
 
 func captive(id: String) -> Dictionary:

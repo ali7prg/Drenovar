@@ -29,7 +29,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: desktop-builds-${{ github.ref_name }}
+  group: desktop-builds-gravedigger-${{ github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -71,7 +71,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/codex/drenovar-continuation-2026-11-15 ]]; then
             test "$revision" = 1
             test "$publish" = false
-            jq -e '.revision=="1" and .candidate==20 and .publish==false and .platforms==["windows"] and .qa=="qa/acceptance-1036/windows.py"' godot/desktop-build-request.json
+            jq -e '.revision=="1" and .candidate==21 and .publish==false and .platforms==["windows"] and .qa=="qa/acceptance-1036/windows.py"' godot/desktop-build-request.json
             test -s qa/acceptance-1036/windows.py
             grep -Fx 'application/file_version="0.6.0.1036"' godot/project/export_presets.cfg
             grep -Fx 'custom_features="drenovar_pc"' godot/project/export_presets.cfg
@@ -107,9 +107,9 @@ jobs:
           test -s godot/tools/qa_wire_body.gd
           test -s godot/tools/qa_wire_body.py
           test -s godot/project/qa_civilian_portraits.gd
-          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="desktop-v0.6.0-b1036-pc1-rc20") | .id')
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="desktop-v0.6.0-b1036-pc1-rc21") | .id')
           if [ -n "$existing" ]; then
-            echo "::error::desktop-v0.6.0-b1036-pc1-rc20 already exists. No replacement allowed."
+            echo "::error::desktop-v0.6.0-b1036-pc1-rc21 already exists. No replacement allowed."
             exit 1
           fi
       - name: Install Godot and the desktop export templates
@@ -230,43 +230,35 @@ jobs:
           if grep -E 'SCRIPT ERROR|ERROR:' "$RUNNER_TEMP/profiles.log"; then exit 1; fi
           grep -F '"failed":[]' "$RUNNER_TEMP/profiles.log"
           python3 godot/tools/qa_wire_body.py "$GODOT_BIN" "$pack"
-      - name: Pack Windows x64 and attach only to a new private draft
+      - name: Pack and validate the Windows x64 candidate
         if: github.ref == 'refs/heads/codex/drenovar-continuation-2026-11-15'
         id: owner
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=desktop-v0.6.0-b1036-pc1-rc20
+          tag=desktop-v0.6.0-b1036-pc1-rc21
           dist="$RUNNER_TEMP/dist"
           file=DRENOVAR-Windows-x64.zip
           check=SHA256.txt
           python3 godot/tools/package_desktop.py "$OUT" "$dist" --version 0.6.0 --build 1036 --commit "$GITHUB_SHA" --only windows
           (cd "$dist"; head -1 "$check" | sha256sum -c -; grep -Fx "commit $GITHUB_SHA" "$check")
-          gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
-            --title "DRENOVAR 0.6.0 · Windows x64 · 1036 PC1 RC20" \
-            --notes "Закрытая проверка Windows 10/11 x64. Обновлены пять английских воинов V4, боевые стойки и портреты в найме, анимации атак и движение отрядов. Исправлены фаза атаки всадника и движение конницы на поворотах. Распакуйте DRENOVAR-Windows-x64.zip в отдельную папку. Запустите DRENOVAR.exe рядом с DRENOVAR.pck. Для входа в существующий город используйте привязанную почту. Яркость настраивается в «Меню → Карта и вид → Яркость карты». Значение сохраняется на компьютере. При значении 50 сохраняется освещение RC16. Туман рассеивается на разведанных дорогах и в узких просветах между ними. Закрытые задания остаются скрытыми. При повторном входе в поселение игра освобождает старые модели отряда и лошади. Сопровождение спасённых жителей ускорено в 3,5 раза. Тенерис II держится на расстоянии от стен. Для марша щёлкните по свободному месту за стенами. Перетаскивайте свой отряд левой кнопкой мыши. Для возвращения выберите отряд и нажмите «Вернуть». Исходный коммит $GITHUB_SHA." \
-            "$dist/$file" "$dist/$check" > "$RUNNER_TEMP/created-draft.txt"
-          tmp=$(mktemp -d)
-          gh release download "$tag" --dir "$tmp" --pattern "$file" --pattern "$check"
-          cmp "$dist/$file" "$tmp/$file"
-          cmp "$dist/$check" "$tmp/$check"
-          (cd "$tmp"; head -1 "$check" | sha256sum -c -; unzip -tq "$file"; unzip -l "$file")
+          unzip -tq "$dist/$file"
           for item in DRENOVAR.exe DRENOVAR.pck; do
-            unzip -p "$tmp/$file" "DRENOVAR/$item" | cmp - "$OUT/windows/$item"
+            unzip -p "$dist/$file" "DRENOVAR/$item" | cmp - "$OUT/windows/$item"
           done
-          sha256sum "$tmp/$file" "$OUT/windows/DRENOVAR.pck"
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -er \
-            --arg tag "$tag" --arg commit "$GITHUB_SHA" --arg name "$file" --arg check "$check" \
-            --arg digest "sha256:$(sha256sum "$tmp/$file" | cut -d' ' -f1)" \
-            --arg check_digest "sha256:$(sha256sum "$tmp/$check" | cut -d' ' -f1)" '
-              map(select(.tag_name==$tag)) | select(length==1) | .[0] |
-              select(.draft and .prerelease and .target_commitish==$commit and (.assets|length)==2 and
-                any(.assets[]; .name==$name and .digest==$digest and .state=="uploaded") and
-                any(.assets[]; .name==$check and .digest==$check_digest and .state=="uploaded")) |
-              {id, draft, target_commitish, assets: [.assets[] | {id, name, digest}]}'
           echo "zip_sha=$(sha256sum "$dist/$file" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "pck_sha=$(sha256sum "$OUT/windows/DRENOVAR.pck" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/codex/drenovar-continuation-2026-11-15'
+        with:
+          name: DRENOVAR-Windows-x64-RC21
+          path: |
+            ${{ runner.temp }}/dist/DRENOVAR-Windows-x64.zip
+            ${{ runner.temp }}/dist/SHA256.txt
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: github.ref != 'refs/heads/codex/drenovar-continuation-2026-11-15'
         with:
@@ -278,7 +270,7 @@ jobs:
     needs: export
     if: github.ref == 'refs/heads/codex/drenovar-continuation-2026-11-15'
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -290,21 +282,30 @@ jobs:
         with:
           sparse-checkout: qa/acceptance-1036
           persist-credentials: false
-      - name: Download the ZIP from the private draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download desktop-v0.6.0-b1036-pc1-rc20 --repo "$env:GITHUB_REPOSITORY" --pattern DRENOVAR-Windows-x64.zip --dir "$env:RUNNER_TEMP/artifact"
+      - uses: actions/download-artifact@v4
+        with:
+          name: DRENOVAR-Windows-x64-RC21
+          path: ${{ runner.temp }}/artifact
       - name: Verify ZIP and PCK then open the email form with no account or live endpoints
         env:
           EXPECTED_ZIP_SHA256: ${{ needs.export.outputs.zip_sha }}
           EXPECTED_PCK_SHA256: ${{ needs.export.outputs.pck_sha }}
         run: python qa/acceptance-1036/windows.py 1036 ${{ matrix.size }} ${{ matrix.lang }}
+      - name: Exercise the complete V6 report on the native Windows executable
+        if: matrix.lang == 'en'
+        run: python qa/acceptance-1036/grave.py
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.lang == 'en'
+        with:
+          name: Gravedigger-RC21-Windows
+          path: ${{ runner.temp }}/grave
+          retention-days: 2
+          compression-level: 0
       - name: First-launch screenshots and measurements only
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-1036-PC1-RC20-${{ matrix.size }}-${{ matrix.lang }}
+          name: Windows-1036-PC1-RC21-${{ matrix.size }}-${{ matrix.lang }}
           path: |
             ${{ runner.temp }}/standalone/reports/summary.json
             ${{ runner.temp }}/standalone/reports/??-first-launch-loading.png

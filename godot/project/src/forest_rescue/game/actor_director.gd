@@ -31,7 +31,15 @@ const WallGuard = preload("res://src/forest_rescue/game/wall_guard.gd")
 const ASSETS := "res://assets/forest_rescue/"
 const HORSE_GLB := ASSETS + "horse/lf_horse_origin.glb"
 const SQUAD_GLBS := [ASSETS + "humans/lf_squad_captain.glb", ASSETS + "humans/lf_squad_shield_guard.glb", ASSETS + "humans/lf_squad_scout.glb"]
-const BOSS_GLB := ASSETS + "boss/lf_boss_ancient_maw.glb"
+const BOSS_GLB := "res://grave/gravedigger.gltf"
+const GraveScore = preload("res://grave/score.gd")
+const Anatomy = preload("res://grave/anatomy.gd")
+const FieldFX = preload("res://grave/field_fx.gd")
+var grave_score := GraveScore.new()
+var grave_frame: Dictionary = {}
+var grave_body: Anatomy
+var grave_fx: FieldFX
+var grave_ducking := false
 const SUPPLIES_GLB := ASSETS + "props/lf_props_supplies.glb"
 const CAGE_FILES := {"oak":"lf_cage_wood", "wood":"lf_cage_wood", "iron":"lf_cage_iron", "root":"lf_cage_root"}
 const HORSE_CLIPS := {"idle":["lf_horse_idle", "Idle"], "walk":["lf_horse_walk", "Walk"], "run":["lf_horse_trot", "Run"], "walk_speed":1.3, "run_speed":3.2}
@@ -115,9 +123,15 @@ func setup(owner_game: Node) -> void:
 	variants = parsed if parsed is Dictionary else {}
 	parsed = game.content.read_json(ASSETS + "props/site_props.json")
 	props_index = parsed if parsed is Dictionary else {}
-	boss_scale = float(Rig.meta_for(BOSS_GLB).get("recommendedScale", 1.52))
+	boss_scale = Anatomy.METRES
 
 func on_stage_changed() -> void:
+	release_grave()
+	grave_frame = {}
+	grave_body = null
+	if is_instance_valid(grave_fx):
+		grave_fx.queue_free()
+	grave_fx = null
 	_warm_generation += 1
 	_warming = false
 	# A single-scene switch can have freed the forest with its parent.
@@ -165,7 +179,7 @@ func ensure_roots() -> bool:
 		root = wanted
 		props_parent = game.props_root()
 		telegraphs = Telegraphs.new()
-		telegraphs.scale_factor = boss_scale
+		telegraphs.scale_factor = 1.52 # Geometry of legacy reports.
 		telegraphs.setup(game)
 		telegraphs.set_meta("no_canopy_fade", true)
 		telegraphs.set_meta("fog_exempt", true)
@@ -230,6 +244,9 @@ func rig(id: String, path: String, fallback := "", scale := 1.0, parent: Node3D 
 		return existing
 	var created := Rig.new()
 	created.model_scale = scale
+	if path == BOSS_GLB:
+		created.painted = false
+		created.model_yaw = -PI * 0.5
 	created.setup(id, path, fallback)
 	created.marker.connect(on_marker)
 	created.clip_finished.connect(on_clip_finished)
@@ -447,6 +464,13 @@ func tick(delta: float) -> void:
 	var now := now_ms()
 	update_lod()
 	update_horse(now, delta)
+	grave_frame = {}
+	var battle: Dictionary = game.client.battle()
+	if GraveScore.supports(battle):
+		grave_score.setup(battle)
+		grave_frame = grave_score.at(clampf(battle_elapsed(battle, now), 0.0, grave_score.duration))
+	elif grave_ducking:
+		release_grave()
 	update_squad(now, delta)
 	update_sites(now, delta)
 	update_boss(now, delta)
@@ -2600,6 +2624,11 @@ func wounded_members(fight: Dictionary, elapsed: float) -> Dictionary:
 	return wounded
 
 func battle_member_pose(index: int, fight: Dictionary, now: float) -> Dictionary:
+	if not grave_frame.is_empty() and grave_score.report == str(fight.get("reportId", "")) and index < grave_score.slots.size():
+		var member := grave_score.member(index, grave_frame)
+		member.position = boss_gap_point(member.position.z, member.position.x)
+		member.yaw = PathMotion.yaw_of(boss_gap_point(grave_frame.pos.z, grave_frame.pos.x) - member.position)
+		return member
 	var site_id := String(fight.get("siteId", ""))
 	var boss_fight := String(fight.get("species", "")) == "ancient_maw"
 	var enemy: Vector3 = game.target_position("lf_boss_ancient_maw") if boss_fight else game.site_anchor(site_id).get("guardian", Vector3.ZERO)
@@ -2666,6 +2695,8 @@ func melee_spot(site_id: String, index: int) -> Dictionary:
 
 ## Sparks and sound hooks on the fight's contact moments (each timeline event once per fight).
 func update_fight_fx(now: float) -> void:
+	if not grave_frame.is_empty():
+		return
 	var fight: Dictionary = game.client.battle()
 	draw_fight_fx(fight, now)
 	if fight.is_empty() or String(fight.get("species", "")) == "ancient_maw":
@@ -2826,6 +2857,12 @@ func update_battle_hud(now: float) -> void:
 			phase = String(shown.get("phase", phase))
 		title = "%s · %s" % [game.content.species_name(species), game.content.text("boss.phase." + phase)]
 		sub = telegraphs.current_warning()
+		if not grave_frame.is_empty():
+			if elapsed < 4.62:
+				game.hud.hide_battle()
+				return
+			title = game.content.species_name(species).to_upper()
+			sub = game.content.text("boss.phase." + phase) if grave_frame.hint == "" else game.content.text("boss.telegraph." + grave_frame.hint)
 	game.hud.show_battle(title, hp, hp_max, sub, true, clock)
 
 func on_battle_report(_report_id: String) -> void:
@@ -2862,66 +2899,81 @@ func update_boss(now: float, delta: float) -> void:
 		actor.set_meta("occluder_height", 7.0)
 	var fight: Dictionary = game.client.battle()
 	var boss_fight: bool = not fight.is_empty() and String(fight.get("species", "")) == "ancient_maw"
-	var squad_pos := squad_focus()
-	var entrance_yaw := deg_to_rad(arena_facing_deg())
-	var wanted := entrance_yaw
-	if boss_fight or (squad_pos != Vector3.INF and Vector2(squad_pos.x - arena.x, squad_pos.z - arena.z).length() < 34.0):
-		if squad_pos != Vector3.INF and Vector2(squad_pos.x - arena.x, squad_pos.z - arena.z).length() > 1.0:
-			wanted = PathMotion.yaw_of(squad_pos - arena)
-	var state_motion: Dictionary = motion.get("boss", {})
-	var current_yaw := float(state_motion.get("yaw", wanted))
-	place("boss", actor, arena, current_yaw if not state_motion.is_empty() else wanted, delta)
+	var modern := not grave_frame.is_empty()
+	var pose: Dictionary = grave_frame if modern else GraveScore.new().at(6.1 if boss_fight else 0.)
 	var elapsed := battle_elapsed(fight, now) if boss_fight else 0.0
-	# Fight camera (art/08): once per boss battle the city camera flies to frame the revealed arena
-	# — boss above the middle (below the compact panel), squad and entrance banners below.
-	if boss_fight and String(fight.get("outcome", "pending")) == "pending":
-		var report := String(fight.get("reportId", ""))
-		if report != boss_framed_for:
-			boss_framed_for = report
-			if game.world != null and game.world.has_method("focus_on"):
-				game.world.focus_on(boss_fight_frame(), BOSS_FRAME_ZOOM)
-	var defeated := state == "defeated" or (boss_fight and String(fight.get("outcome", "")) == "victory" and float(fight.get("endsAt", 0)) <= now)
-	var death_event := latest_event(fight, elapsed, "boss", 9999.0, "death") if boss_fight else {}
-	if not death_event.is_empty():
-		var since := elapsed - float(death_event.get("t", 0.0))
-		if since < actor.clip_length(["lf_boss_death"]):
-			actor.pose_at(["lf_boss_death", "Death"], since)
+	var active := boss_fight and String(fight.get("outcome", "pending")) == "pending"
+	if not modern:
+		if state == "defeated":
+			pose.dead = 5.
+		if active:
+			telegraphs.update_from_battle(fight, elapsed, arena, deg_to_rad(arena_facing_deg()), squad_focus())
 		else:
-			actor.hold_end(["lf_boss_death", "Death"])
-		telegraphs.clear()
-	elif defeated:
-		actor.hold_end(["lf_boss_death", "Death"])
-		telegraphs.clear()
-	elif boss_fight and String(fight.get("outcome", "pending")) == "pending":
-		var attack: Dictionary = telegraphs.update_from_battle(fight, elapsed, actor.position, float(motion.get("boss", {}).get("yaw", 0.0)), squad_pos)
-		boss_battle_pose(actor, fight, elapsed, attack)
-		# The boss squares up to the squad between attacks (lane direction is committed by
-		# the server window; the decal shows it).
-		if attack.is_empty() and not turns.has("boss"):
-			var diff := angle_difference(current_yaw, wanted)
-			if absf(diff) > deg_to_rad(30.0):
-				start_turn("boss", actor, diff, "lf_boss_turn_left", "lf_boss_turn_right")
-		run_turn("boss", actor)
+			telegraphs.clear()
+		if is_instance_valid(grave_fx):
+			grave_fx.visible = false
 	else:
 		telegraphs.clear()
-		if run_turn("boss", actor):
-			pass
-		elif boss_awake_ms >= 0.0 and now - boss_awake_ms < actor.clip_length(["lf_boss_awaken"]) * 1000.0:
-			actor.pose_at(["lf_boss_awaken", "Roar"], (now - boss_awake_ms) / 1000.0)
-		else:
-			var diff := angle_difference(current_yaw, wanted)
-			if absf(diff) > deg_to_rad(30.0) and start_turn("boss", actor, diff, "lf_boss_turn_left", "lf_boss_turn_right"):
-				pass
-			else:
-				if absf(diff) > 0.001:
-					# Residual (< 30°): settle slowly without a clip.
-					state_motion = motion.get("boss", {})
-					state_motion.yaw = PathMotion.turn_towards(current_yaw, wanted, 0.8, delta)
-					actor.rotation.y = state_motion.yaw
-				actor.play(["lf_boss_idle", "Idle"], 0.3)
-	if show_actor(actor, actor.position):
+	var heading := deg_to_rad(arena_facing_deg())
+	var center := boss_gap_point(pose.pos.z, pose.pos.x)
+	place("boss", actor, center, heading + pose.yaw, delta, true, true)
+	if active and (boss_framed_for != str(fight.reportId) or (modern and elapsed < 6.75)):
+		boss_framed_for = str(fight.reportId)
+		var reveal := 1.0 if not modern or game.reduced_motion else smoothstep(2.15, 5.9, elapsed)
+		if game.world != null:
+			game.world.focus_on(arena.lerp(boss_fight_frame(), .47 + .53 * reveal) + Vector3.UP * 1.9, 24.)
+			game.stage.zoom = lerpf(16., 24., reveal)
+	if active and modern:
+		var db := -25. * smoothstep(.04, 1.86, elapsed) * (1. - smoothstep(4.67, 6.44, elapsed))
+		if pose.hint == "grave_beneath_roots":
+			var lead: float = pose.cast.t + 2.8 - elapsed
+			db -= 42. * (1.-smoothstep(.08, .28, absf(lead)))
+		if pose.dead > 0.:
+			db = -18. * (1. - smoothstep(1.68, 3.86, pose.dead))
+		var audio_hub: Node = game.audio.hub()
+		if audio_hub != null:
+			audio_hub.set_grave_duck(db)
+			grave_ducking = true
+	elif grave_ducking:
+		release_grave()
+	var shown := show_actor(actor, actor.position)
+	if is_instance_valid(grave_fx):
+		grave_fx.visible = shown and modern and active
+	if not shown:
+		return
+	if grave_body == null or not is_instance_valid(grave_body.sk):
+		grave_body = Anatomy.new()
+		grave_body.bind(actor.model)
+	for target: Dictionary in pose.feet.values():
+		target.point = boss_gap_point(target.point.z, target.point.x)
+	grave_body.pose(actor, pose, game.ground)
+	if modern and active:
+		if not is_instance_valid(grave_fx):
+			grave_fx = FieldFX.new()
+			grave_fx.terrain = game.ground
+			root.add_child(grave_fx)
+		grave_fx.position = arena
+		grave_fx.rotation.y = heading
+		grave_fx.enabled_sound = game.audio.allowed()
+		grave_fx.draw(grave_score, pose)
+		if not game.reduced_motion:
+			game.stage.camera.h_offset = sin(elapsed*65.) * grave_fx.shakes
+			game.stage.camera.v_offset = cos(elapsed*81.) * grave_fx.shakes
+	if state != "defeated":
 		markers.append({"position":actor.position + Vector3.UP * 3.0, "kind":"boss", "id":"boss"})
-		tags.append({"position":actor.position + Vector3.UP * 6.5 * boss_scale, "text":game.content.species_name("ancient_maw"), "kind":"boss"})
+		if not boss_fight:
+			tags.append({"position":actor.position + Vector3.UP * 5.25, "text":game.content.species_name("ancient_maw"), "kind":"boss"})
+
+func release_grave() -> void:
+	if grave_ducking and is_instance_valid(game) and is_instance_valid(game.audio) and game.audio.is_inside_tree():
+		var hub: Node = game.audio.hub()
+		if hub != null:
+			hub.set_grave_duck(0.)
+	grave_ducking = false
+	if is_instance_valid(grave_fx):
+		grave_fx.visible = false
+		for voice in grave_fx.voices:
+			voice.stop()
 
 ## Boss clip for the server timeline at `elapsed`: the telegraphed attack (clip local time = schedule
 ## local time, so active_begin lines up with the decal's active window); the phase reaction (stagger,
@@ -3055,7 +3107,7 @@ func on_boss_started() -> void:
 	var actor: Rig = rigs.get("boss")
 	if actor != null and is_instance_valid(actor):
 		turns.erase("boss")
-		actor.play(["lf_boss_awaken", "Roar"], 0.2, true)
+
 
 func on_boss_phase(_phase_id: String) -> void:
 	game.audio.play_cue("fr_distant_rumble", 10.0)

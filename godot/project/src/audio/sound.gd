@@ -256,13 +256,21 @@ func save_settings() -> void:
 	file.set_value("settings", "sound", not bool(muted.master))
 	file.save(SETTINGS_PATH)
 
+var grave_duck := 0.
+func set_grave_duck(value: float) -> void:
+	if is_equal_approx(grave_duck, value):
+		return
+	grave_duck = value
+	apply_bus("Music")
+	apply_bus("Ambient")
+
 func bus_db(bus: String) -> float:
 	var v := float(volume[KEY_OF[bus]])
 	var db := float(BUS_TRIM[bus]) + (linear_to_db(v * v) if v > 0.001 else -80.0)
 	if bus == "Music":
-		db += duck_db + background_db
+		db += duck_db + background_db + grave_duck
 	elif bus == "Ambient":
-		db += background_db
+		db += background_db + grave_duck
 	return db
 
 func apply_bus(bus: String) -> void:

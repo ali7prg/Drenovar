@@ -1,8 +1,8 @@
 {
   "revision": "1",
-  "candidate": 20,
+  "candidate": 21,
   "publish": false,
   "platforms": ["windows"],
-  "note": "Private Windows 1036 PC1 RC20. English V4 rigged roster, combat-ready recruitment turntable and matching cards, calibrated field movement and combat clips. Smooth mounted turns and align rider attack contact. Retains RC18 map fixes.",
+  "note": "Windows 1036 PC1 RC21. The Gravedigger, V6 report playback and Windows capture. Includes RC20 cavalry and recruitment updates.",
   "qa": "qa/acceptance-1036/windows.py"
 }

@@ -203,6 +203,7 @@ func follow_server_map(path: String, status: int, headers: PackedStringArray, bo
 	return true
 
 var loopback := false
+var grave_replay := "--gravedigger-replay" in OS.get_cmdline_user_args()
 # QA only: key of a closed staging server, read from a file named on the command line
 # (--staging-key-file=). A shipped app has no command line, so it never sends one.
 var staging_key := ""
@@ -430,6 +431,9 @@ func _ready() -> void:
 			diagnostics.path = arg.trim_prefix("--diagnostics=")
 	if hosted_override:
 		loopback = false
+	if grave_replay:
+		loopback = true
+		endpoint = "http://127.0.0.1:9"
 	choose_map()
 	# Account selection is independent of desktop controls, video settings and window sizing.
 	if (pc_profile != null or uses_mobile_accounts()) and not loopback and not smoke:
@@ -473,7 +477,9 @@ func _ready() -> void:
 	# maybe_start_forest_game() (QA/capture tools may ask for the eager 1021+forest order).
 	if ForestFlags.eager() and await ensure_forest_game() == null:
 		return
-	if loopback:
+	if grave_replay:
+		await ensure_forest_game()
+	elif loopback:
 		await sync_account(true)
 	else:
 		if account_flow != null:
@@ -540,7 +546,11 @@ func _ready() -> void:
 		account_flow.after_launch()
 	elif endpoint == LIVE_SERVER and (not v6_panels.enabled() or not login_proof.is_empty()) and not smoke:
 		show_account()
-	if smoke:
+	if grave_replay:
+		var replay: Node = load("res://grave/replay.gd").new()
+		add_child(replay)
+		replay.run(self)
+	elif smoke:
 		await run_smoke()
 
 # The city's first frames are drawn behind the opaque launch screen, which fades only
@@ -7239,6 +7249,8 @@ func request(path: String, payload: Variant = null, idempotency_key := "") -> Di
 ## session_override (PC accounts): the device key this request speaks for, instead of the active
 ## profile's (a guest being created, a sign-in on a fresh key, a saved profile's summary).
 func send_request(path: String, payload: Variant = null, foreground := true, timeout_seconds := 12.0, idempotency_key := "", host := "", is_current := Callable(), extra_headers := PackedStringArray(), session_override := "") -> Dictionary:
+	if grave_replay:
+		return {"error":"Offline replay"}
 	if changing_map:
 		return {"cancelled":true}
 	# 1022: a tap never waits for (or is refused by) another request in flight.

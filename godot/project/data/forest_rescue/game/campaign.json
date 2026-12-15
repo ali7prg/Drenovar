@@ -1856,7 +1856,7 @@
           "id": "escort_home",
           "order": 5,
           "title": "Вернуть людей: Роща старых костей",
-          "objective": "Сначала проводите последнюю тройку домой. Арена Пращура откроется после спасения всех тридцати шести людей.",
+          "objective": "Сначала проводите последнюю тройку домой. Арена Могильщика откроется после спасения всех тридцати шести людей.",
           "resultText": "Трое спасённых прибыли домой. Их имена сохранены; награда добавлена в резерв.",
           "requiresStep": 4,
           "nextStep": 5,
@@ -1872,17 +1872,17 @@
         }
       ],
       "testimony": "За этими деревьями больше нет клеток. Там тот, из-за кого лес замолкает. Не ведите туда спасённых.",
-      "postState": "Все клетки открыты. У последней остаётся предупреждение о Пращуре; спасённые не появляются на финальной арене.",
+      "postState": "Все клетки открыты. У последней остаётся предупреждение о Могильщике; спасённые не появляются на финальной арене.",
       "guardianTactics": "Древний Корнелом охраняет тесную арену с корнями. Модификатор ancient_watch означает более сложные проходы и читаемые опасные зоны, а не невидимую прибавку здоровья."
     }
   ],
   "boss": {
     "encounterId": "lf_boss_ancient_maw",
     "speciesId": "ancient_maw",
-    "displayName": "Пращур",
+    "displayName": "Могильщик",
     "arenaId": "lf_boss_arena",
-    "status": "new species and encounter controller required; no final 3D rig delivered by narrative package",
-    "visualDirection": "Огромный страшный хищник с динозавровым силуэтом: тяжёлые задние лапы, длинный хвост, низкая голова, костяные гребни; без клетки и пленников на арене.",
+    "status": "gravedigger_v1",
+    "visualDirection": "Живая сосна растёт на спине древнего паука. Пока он спит под дорогой, из земли видны только корни и камни.",
     "requiredHall": 5,
     "unlock": "all 12 sites step5 and 36 unique rescuedIds confirmed home",
     "candidateStats": {
@@ -1897,59 +1897,72 @@
         "id": "hunt",
         "hpAboveFraction": 0.7,
         "attacks": [
-          "jaw_arc",
-          "lane_charge"
+          "double_pierce",
+          "pierce_left",
+          "pierce_right"
         ]
       },
       {
         "id": "fury",
         "hpAboveFraction": 0.35,
         "attacks": [
-          "jaw_arc",
-          "tail_sweep",
-          "lane_charge"
+          "funeral_toll",
+          "double_pierce",
+          "pierce_right"
         ]
       },
       {
         "id": "last_stand",
         "hpAboveFraction": 0,
         "attacks": [
-          "tail_sweep",
-          "stomp_waves",
-          "jaw_arc"
+          "grave_beneath_roots",
+          "double_pierce",
+          "funeral_toll",
+          "pierce_left",
+          "pierce_right"
         ]
       }
     ],
     "attacks": {
-      "jaw_arc": {
-        "telegraphSeconds": 2.4,
-        "activeSeconds": 0.45,
-        "recoverySeconds": 1.4,
-        "shape": "frontal sector",
-        "playerRead": "Голова отведена назад; сектор перед пастью отмечен формой и цветом."
+      "pierce_left": {
+        "shape": "disc",
+        "telegraphSeconds": 1.15,
+        "recoverySeconds": 1.25,
+        "radius": 1.45,
+        "waveCount": 1,
+        "waveStartIntervalSeconds": 0
       },
-      "tail_sweep": {
-        "telegraphSeconds": 3.0,
-        "activeSeconds": 0.65,
-        "recoverySeconds": 1.8,
-        "shape": "rear_and_side sector",
-        "playerRead": "Хвост поднимается, опасная дуга появляется сбоку и сзади."
+      "pierce_right": {
+        "shape": "disc",
+        "telegraphSeconds": 1.15,
+        "recoverySeconds": 1.25,
+        "radius": 1.45,
+        "waveCount": 1,
+        "waveStartIntervalSeconds": 0
       },
-      "lane_charge": {
-        "telegraphSeconds": 2.8,
-        "activeSeconds": 1.1,
-        "recoverySeconds": 2.0,
-        "shape": "fixed lane committed at end of telegraph",
-        "playerRead": "След движения показан до рывка; после фиксации не доворачивать на отряд."
-      },
-      "stomp_waves": {
-        "telegraphSeconds": 3.2,
-        "waveActiveSeconds": 0.4,
+      "double_pierce": {
+        "shape": "disc",
+        "telegraphSeconds": 1.45,
+        "recoverySeconds": 1.65,
+        "radius": 1.5,
         "waveCount": 2,
-        "waveStartIntervalSeconds": 0.9,
-        "recoverySeconds": 2.4,
-        "shape": "two expanding rings with explicit gaps",
-        "playerRead": "Поднятая лапа, затем две раздельные волны; безопасные разрывы читаются сверху."
+        "waveStartIntervalSeconds": 0.74
+      },
+      "funeral_toll": {
+        "shape": "line",
+        "telegraphSeconds": 2,
+        "recoverySeconds": 2,
+        "radius": 0.54,
+        "waveCount": 3,
+        "waveStartIntervalSeconds": 0.45
+      },
+      "grave_beneath_roots": {
+        "shape": "disc",
+        "telegraphSeconds": 2.8,
+        "recoverySeconds": 3,
+        "radius": 4.45,
+        "waveCount": 1,
+        "waveStartIntervalSeconds": 0
       }
     },
     "timingStatus": "authored starting values; server authority; simulate, tune and playtest before acceptance",

@@ -1036,6 +1036,9 @@ func on_events(events: Array) -> void:
 				hud.show_banner(content.text("objective.boss_unlocked"), content.text("boss.noPrisoners"), 5.0)
 				audio.play_cue("fr_distant_rumble")
 			"boss_started":
+				if actors.GraveScore.supports(client.battle()):
+					actors.on_boss_started()
+					continue
 				hud.show_banner(String(content.campaign.get("boss", {}).get("displayName", "")), String(content.line("boss_enter").get("text", "")), 5.0)
 				audio.play_cue("fr_distant_rumble")
 				audio.recorded("forest/roar")
@@ -1068,6 +1071,8 @@ static func fight_key(fight: Dictionary) -> String:
 	return "%s@%d" % [String(fight.get("siteId", fight.get("species", "boss"))), int(float(fight.get("startedAt", 0)))]
 
 func announce_boss_phase(phase_id: String, fight: Dictionary) -> void:
+	if actors.GraveScore.supports(fight):
+		return
 	if phase_id.is_empty():
 		return
 	if not phases_seen_loaded:

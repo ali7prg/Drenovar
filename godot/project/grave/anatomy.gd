@@ -1,0 +1,173 @@
+extends RefCounted
+# The GLB faces +X. Side is geometric, never derived from Tripo's limb labels.
+const EYES = preload("res://grave/ocelli.gdshader")
+const CHAINS = [[11,12,13,14],[26,27,28,29],[8,9,10],[23,24,25],[5,6,7],[34,35,36,37],[15,16,17,18],[30,31,32,33]]
+const TIPS = [Vector3(.45,0,-.359),Vector3(.45,0,.359),Vector3(.144,0,-.446),Vector3(.144,0,.445),Vector3(-.213,0,-.510),Vector3(-.213,0,.510),Vector3(-.430,0,-.355),Vector3(-.430,0,.355)]
+const METRES = 16.4
+var sk: Skeleton3D
+var rest: Array[Transform3D] = []
+var anchors: Array[Vector3] = []
+var legs: Array = []
+var eyes: ShaderMaterial
+var last_t := -100.0
+var prev_angle := 0.0
+var state := "Idle"
+var foot_error := 0.0
+
+func bind(model: Node3D) -> void:
+	sk = model.find_children("*","Skeleton3D",true,false)[0]
+	for i in sk.get_bone_count():
+		rest.append(sk.get_bone_global_rest(i))
+	assert(sk.find_bone("Shale")==52 and sk.find_bone("Pine")==53)
+	for mesh: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
+		mesh.extra_cull_margin = 0.4
+		if "Ocelli" in mesh.name:
+			var raw: StandardMaterial3D = mesh.get_active_material(0)
+			eyes = ShaderMaterial.new()
+			eyes.shader = EYES
+			eyes.set_shader_parameter("garnet",raw.albedo_texture)
+			eyes.set_shader_parameter("glow",raw.emission_texture)
+			mesh.set_surface_override_material(0,eyes)
+		elif "Armour" in mesh.name:
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in 8:
+		var chain: Array = CHAINS[i]
+		var lengths := PackedFloat32Array()
+		var joints := PackedVector3Array()
+		for b: int in chain:
+			joints.append(rest[b].origin)
+		joints.append(TIPS[i])
+		for k in chain.size():
+			lengths.append(joints[k].distance_to(joints[k+1]))
+		legs.append({"rest":joints,"lengths":lengths,"planted":Vector3.INF,"start":Vector3.INF,"goal":Vector3.INF,"since":-5.0})
+		anchors.append(Vector3.ZERO)
+
+# FABRIK in skeleton space, rebuilt from the original bent chain so the pole
+# cannot flip or accumulate integration error when the clock skips a frame.
+func solve(i: int, target: Vector3) -> void:
+	var leg: Dictionary = legs[i]
+	var chain: Array = CHAINS[i]
+	var start: PackedVector3Array = leg.rest
+	var points := start.duplicate()
+	var lengths: PackedFloat32Array = leg.lengths
+	var n := chain.size()
+	for pass_i in 6:
+		points[n] = target
+		for j in range(n-1,-1,-1):
+			points[j] = points[j+1]+(points[j]-points[j+1]).normalized()*lengths[j]
+		points[0] = start[0]
+		for j in n:
+			points[j+1] = points[j]+(points[j+1]-points[j]).normalized()*lengths[j]
+		if points[n].distance_squared_to(target)<0.0000001:
+			break
+	# Reach the final centimetres by distributing residual over distal segments.
+	var error := target-points[n]
+	if error.length() < .035:
+		for k in range(1,n+1):
+			points[k] += error*(float(k)/n)
+	for j in n:
+		var idx: int = chain[j]
+		var q := Quaternion((start[j+1]-start[j]).normalized(),(points[j+1]-points[j]).normalized())
+		sk.set_bone_global_pose(idx,Transform3D(Basis(q)*rest[idx].basis,points[j]))
+	anchors[i] = sk.global_transform*points[n]
+	foot_error = maxf(foot_error,points[n].distance_to(target)*METRES)
+
+func turn_bone(i: int, axis: Vector3, angle: float) -> void:
+	var local := sk.get_bone_rest(i).basis
+	var parent := sk.get_bone_parent(i)
+	var local_axis := rest[parent].basis.inverse()*axis
+	sk.set_bone_pose_rotation(i,(Basis(local_axis.normalized(),angle)*local).get_rotation_quaternion())
+
+func pose(actor: Node3D, s: Dictionary, ground: Callable) -> void:
+	var t: float = s.t
+	var dead: float = s.dead
+	var collapse := smoothstep(.05,1.92,dead)
+	var alive := 1.0-collapse
+	var intro := 1.0-smoothstep(3.96,4.79,t)
+	var lift := sin(PI*smoothstep(3.9,5.25,t))
+	var under: float = s.under
+	var landing: float = s.landing
+	var stagger: float = s.stagger
+	var weight: float = s.step
+	var tremor: float = s.flinch
+	var charge: float = s.charge
+	var thud: float = s.thud
+	var roaring: float = s.roar
+	var urgency := 1.19 if s.phase=="last_stand" else 1.0
+	var reset := absf(t-last_t)>.32 or t<last_t
+	var heading: float = s.yaw
+	var twist := 0.0 if reset else clampf(angle_difference(prev_angle,heading),-.13,.13)
+	prev_angle = heading if reset else lerp_angle(prev_angle,heading,1.0-exp(-maxf(t-last_t,0.0)*5.0))
+	last_t = t
+	var breath := (.074*sin(t*1.82)+.032*sin(t*3.07)+.017*sin(t*4.8))*alive
+	var gait := 2.0*PI*t*1.12*urgency
+	var pitch := -.035*intro + .12*roaring - .13*stagger - .075*thud + .06*tremor - .13*collapse
+	var bank := .031*weight*sin(gait)+.054*float(s.lean)+.034*collapse
+	var shake := sin(10.4*maxf(0.0,dead-1.1))*exp(-2.2*maxf(0.0,dead-1.1))
+	var heave := breath+.14*weight*absf(sin(gait))-.34*charge-.60*stagger-.4*thud+.86*landing+lift*.48
+	# Animated displacement never moves the authoritative arena origin.
+	var part: Node3D = actor.model
+	part.scale = Vector3.ONE*METRES
+	part.rotation = Vector3(bank, -PI*.5, pitch)
+	part.position = Vector3(.13*weight*sin(gait),heave-4.52*intro-10.2*under-1.67*collapse+.14*shake,0.0)
+	turn_bone(1,Vector3.UP,twist*1.35+.041*sin(t*.91)*alive)
+	turn_bone(38,Vector3.FORWARD,.065*roaring-.024*sin(t*1.82)*alive)
+	var jaw := (.08+.06*sin(t*3.9)+.12*pow(maxf(0.0,sin(t*2.2)),9)+.46*roaring+.23*charge)*alive
+	for idx: int in [2,4,43,45,49,50]:
+		turn_bone(idx,Vector3.UP,(1.0 if idx in [2,43,49] else -1.0)*jaw*(.68 if idx>4 else 1.0))
+	turn_bone(52,Vector3.FORWARD,pitch*.32+.016*sin(t*1.82-.52)*alive+.03*shake)
+	var lag := sin(8.1*maxf(t-4.1,0.0))*exp(-1.45*maxf(t-4.1,0.0))
+	var pine := .20*(smoothstep(.15,2.1,t)-smoothstep(3.65,4.58,t))+.24*lag+.105*landing+.11*thud
+	pine += (.024*sin(t*2.48-.7)+.042*weight*sin(gait-1.1))*alive
+	pine += .135*sin(maxf(dead-1.56,0.0)*7.0)*exp(-1.44*maxf(dead-1.56,0.0))
+	turn_bone(53,Vector3.FORWARD,pine)
+	var gain := (.88+.18*sin(t*2.9)+1.9*charge+2.5*roaring+2.8*thud+float(s.phase=="last_stand")*.88)*(1.0-.78*stagger)
+	eyes.set_shader_parameter("gain",gain*(1.0-smoothstep(0.,1.6,dead)))
+	eyes.set_shader_parameter("pairs",minf(clampf((t-2.0)*3.3,0.0,4.0),4.0*(1.0-smoothstep(.15,1.9,dead))))
+	state = s.state
+	if weight>.25 and absf(twist)>.038:
+		state = "Turn Left" if twist>0 else "Turn Right"
+	var inv := sk.global_transform.affine_inverse()
+	foot_error = 0.0
+	for i in 8:
+		var leg: Dictionary = legs[i]
+		var neutral: Vector3 = actor.global_transform*(Basis(Vector3.UP,-PI*.5)*TIPS[i]*METRES)
+		var level: Vector3 = ground.call(neutral.x,neutral.z)
+		neutral.y = level.y+.016
+		var group := (i+(i>>1))%2
+		var phase := fposmod(t*1.12*urgency+.5*group,1.)
+		if reset or leg.planted==Vector3.INF:
+			leg.planted=neutral
+			leg.since=t-2.
+		var travel: float = leg.planted.distance_to(neutral)
+		var u: float = clampf((t-leg.since)*2.75*urgency,0.,1.)
+		var idle_step: bool = int(floor(t*.53))%8==i and fposmod(t*.53,1.)<.075 and not s.freeze
+		if u>=1.0 and phase<.44 and (travel>.25 or idle_step) and t>5.5 and dead<0.0:
+			leg.start=leg.planted
+			leg.goal=neutral+(neutral-leg.planted).limit_length(.54)*weight
+			leg.goal.y=ground.call(leg.goal.x,leg.goal.z).y+.016
+			leg.since=t
+			u=0.
+		var foot: Vector3 = leg.planted
+		if u<1.0:
+			foot=leg.start.lerp(leg.goal,smoothstep(0.,1.,u))+Vector3.UP*(.24+.48*weight)*sin(u*PI)
+		elif leg.goal!=Vector3.INF and t-leg.since<1.0:
+			foot=leg.goal
+			leg.planted=foot
+		if i<2:
+			var at := 2.36+.64*i
+			if t<4.15:
+				foot.y+=2.65*sin(PI*smoothstep(at,at+.62,t))
+			if s.feet.has(i):
+				var cue: Dictionary = s.feet[i]
+				foot=foot.lerp(cue.point,cue.mix)
+				foot.y+=cue.raise_by
+		var limb_fall := smoothstep(.04+i*.135,.96+i*.14,dead)
+		foot=foot.lerp(neutral,limb_fall)+(neutral-actor.global_position).normalized()*.82*limb_fall
+		foot.y+=.28*sin(PI*limb_fall)
+		var local := inv*foot
+		# Fold the distal joints during concealment, extend the two hands first.
+		var folded := maxf(under, intro*(1.-smoothstep(2.36+i*.64,2.92+i*.64,t)) if i<2 else intro)
+		if folded>0.:
+			local=local.lerp(TIPS[i]*.72+Vector3.UP*.055,folded)
+		solve(i,local)

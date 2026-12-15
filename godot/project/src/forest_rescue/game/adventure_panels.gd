@@ -600,7 +600,7 @@ func open_journal() -> void:
 	boss_line.add_theme_constant_override("separation", 12)
 	finale.add_child(boss_line)
 	var boss_medal := Medal.new(46.0)
-	boss_medal.emblem = UiKit.tex("kit_emb_sword")
+	boss_medal.emblem = load("res://grave/portrait.jpg")
 	boss_medal.gold = boss_state == "defeated" or phase == "completed"
 	boss_line.add_child(boss_medal)
 	var boss_texts := VBoxContainer.new()
@@ -960,6 +960,12 @@ func open_horse() -> void:
 func open_boss() -> void:
 	var boss: Dictionary = content.campaign.get("boss", {})
 	main.open_modal(String(boss.get("displayName", "")), "left", t("title").to_upper())
+	var portrait := TextureRect.new()
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	portrait.custom_minimum_size = Vector2(0, 156)
+	portrait.texture = load("res://grave/portrait.jpg")
+	main.modal_body.add_child(portrait)
 	body_label(String(boss.get("visualDirection", "")), 16, Color("#6a5843"))
 	var state := String(client.adv.get("boss", {}).get("state", "locked"))
 	if state == "locked":
@@ -980,7 +986,7 @@ func open_battle_result(fight: Dictionary) -> void:
 	var species := CreatureVisuals.shown_species(String(fight.get("species", "")))
 	var boss_fight := species == "ancient_maw"
 	var title := t("boss.victory") if boss_fight and outcome == "victory" else String(content.task(String(fight.get("siteId", "")), "defeat_guardian").get("resultText", "")) if outcome == "victory" else t("boss.retreat") if outcome == "retreat" else t("error.unverifiedBattle")
-	main.open_modal(content.species_name(species) + " · " + str(int(fight.get("level", 1))), "result")
+	main.open_modal(content.species_name(species) if species == "ancient_maw" else content.species_name(species) + " · " + str(int(fight.get("level", 1))), "result")
 	var big: Label = main.result_label(main.modal_body, content.species_name(species), 34, Color("#f1d28c"), true)
 	big.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var verdict: Label = main.result_label(main.modal_body, title, 19, Color("#becab2"))

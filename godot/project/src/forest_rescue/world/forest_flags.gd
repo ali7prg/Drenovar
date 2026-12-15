@@ -81,6 +81,11 @@ const SHARED_LAYER := [
 ]
 
 static var GAME_LAYER := SHARED_LAYER + [
+	"res://grave/ocelli.gdshader",
+	"res://grave/mist.gdshader",
+	"res://grave/score.gd",
+	"res://grave/anatomy.gd",
+	"res://grave/field_fx.gd",
 	"res://src/creature_v2.gdshader",
 	"res://src/creature_visuals.gd",
 	"res://src/forest_rescue/game/adventure_content.gd",

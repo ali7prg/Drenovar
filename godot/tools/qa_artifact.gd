@@ -116,8 +116,16 @@ func run() -> void:
 	await create_timer(1.7).timeout
 	print("ART finished checks=",checks," failures=",failures)
 	game.queue_free()
-	for i in 4:
-		await process_frame
+	await process_frame
+	# The dummy mixer releases stopped voices on its next audio ticks.
+	# Fixed-FPS test frames alone can finish before a single tick elapses.
+	var audio := root.get_node_or_null("Sound")
+	if is_instance_valid(audio):
+		audio.queue_free()
+		var audio_deadline := Time.get_ticks_msec() + 750
+		while Time.get_ticks_msec() < audio_deadline:
+			await process_frame
+			OS.delay_msec(4)
 	quit(0 if failures == 0 else 1)
 
 func rescue(site: String) -> void:

@@ -35,8 +35,19 @@ func run() -> void:
 		await game.show_scene("world")
 		await try_map("world")
 	print("FIELD_CONTROLS ", JSON.stringify({"pc": desktop, "checks": checks, "failures": failures}))
+	game.drain_retired_scenes(true)
 	game.queue_free()
 	await process_frame
+	# The dummy mixer releases stopped voices on its next audio ticks.
+	# Fixed-FPS test frames alone can finish before a single tick elapses.
+	var audio := root.get_node_or_null("Sound")
+	if is_instance_valid(audio):
+		audio.queue_free()
+		var audio_deadline := Time.get_ticks_msec() + 750
+		while Time.get_ticks_msec() < audio_deadline:
+			await process_frame
+			OS.delay_msec(4)
+		await process_frame
 	quit(0 if failures.is_empty() else 1)
 
 func field_rows() -> Array:
@@ -147,7 +158,8 @@ func try_map(which: String) -> void:
 		return
 	await test_post("/test/clock", {"time": float(row(id).arrivesAt) + 100})
 	await refresh()
-	await wait_until(func(): return row(id).get("status") == "stationed" and fm.shapes.has(id))
+	if not check(await wait_until(func(): return row(id).get("status") == "stationed" and fm.shapes.has(id)), which + " reached new position"):
+		return
 	await frames(10)
 	hit(screen(fm.shapes[id].center))
 	await frames(6)
@@ -159,3 +171,4 @@ func try_map(which: String) -> void:
 	await test_post("/test/clock", {"time": float(row(id).returnsAt) + 100})
 	await refresh()
 	check(field_rows().is_empty(), which + " army home")
+	check(await wait_until(func(): return not fm.shapes.has(id) and not fm.overlay.return_button.visible, 4.0), which + " no army or recall control after arrival")

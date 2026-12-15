@@ -1749,3 +1749,5 @@ func _exit_tree() -> void:
 	for task in _tasks:
 		WorkerThreadPool.wait_for_task_completion(task)
 	_tasks.clear()
+	# A cold shutdown can happen before fog.build() joins the noise task.
+	ForestFog._finish_noise_task()

@@ -190,17 +190,19 @@ func verify_compatibility_surface(stage: Node, failures: Array[String]) -> void:
 	if not reference is Dictionary or reference.ground.size() != 2079:
 		failures.append("missing map 1035 reference")
 		return
-	var terrain = stage.get_script().new()
-	terrain.data = {"lots": []}
+	# Sample the initialized stage synchronously. A second Landscape without
+	# setup() would leave its camera and its other detached nodes orphaned.
+	var saved: Dictionary = stage.get("data")
+	stage.set("data", {"lots": []})
 	var wrong_height := 0
 	var wrong_water := 0
 	for row in reference.ground:
-		var y: float = terrain.raw_city_height(row[0], row[1])
+		var y: float = stage.raw_city_height(row[0], row[1])
 		if not is_finite(y) or absf(y - float(row[2])) > 0.00001:
 			wrong_height += 1
 		if (y < float(reference.level)) != (float(row[2]) < float(reference.level)):
 			wrong_water += 1
-	terrain.free()
+	stage.set("data", saved)
 	print("MAP_1035 points=2079 height_mismatch=", wrong_height, " water_mismatch=", wrong_water)
 	if wrong_height != 0 or wrong_water != 0:
 		failures.append("map differs from the production client")

@@ -59,7 +59,17 @@ jobs:
             test "$build" = "1036.3"
             test "$bundle" = "com.drenovar.game.v6test.rc1036"
             grep -Fx 'config/build_number="1035"' godot/project/project.godot
-            test "$(git rev-parse HEAD:godot/project/src/landscape.gd)" = "97c4e3ef7c667eb4ba6e84e1e4a1197215b06a7a"
+            # Only the cancellation hook may differ from the reviewed 1035 terrain blob.
+            python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          scene = Path("godot/project/src/landscape.gd").read_bytes()
+          guarded = b'\tif not await ForestFlags.load_staged(ForestFlags.WORLD_LAYER, self, gate, "world"):\n\t\treturn'
+          original = b'\tawait ForestFlags.load_staged(ForestFlags.WORLD_LAYER, get_tree(), gate, "world")'
+          assert scene.count(guarded)==1
+          legacy = scene.replace(guarded, original)
+          assert hashlib.sha1(b"blob "+str(len(legacy)).encode()+b"\0"+legacy).hexdigest()=="97c4e3ef7c667eb4ba6e84e1e4a1197215b06a7a"
+          PY
           fi
           echo "bundle=$bundle" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"

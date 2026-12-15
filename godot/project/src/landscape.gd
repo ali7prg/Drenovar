@@ -252,6 +252,38 @@ static func prepare_city_shaders() -> void:
 static func mobile_renderer() -> bool:
 	return DisplayServer.get_name() != "headless" and RenderingServer.get_current_rendering_method() == "mobile"
 
+# Use the camera's existing filmic tonemapper. The player can tune exposure
+# by 0.85 stops either way without changing HUD, preview lights or quality.
+const DEFAULT_BRIGHTNESS := 50
+var daylight_exposure := 1.0
+
+func apply_daylight(env: Environment, sun: DirectionalLight3D, is_city: bool) -> void:
+	# Match the gate and forest clearings in the two renderers. Reusing the
+	# Forward+ settings on Mobile washes out the grass and limestone.
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.adjustment_enabled = true
+	if RenderingServer.get_current_rendering_method() == "forward_plus":
+		daylight_exposure = 0.77 if is_city else 0.72
+		sun.light_energy = 1.66 if is_city else 1.57
+		env.ambient_light_energy = 0.57 if is_city else 0.60
+		env.adjustment_contrast = 1.065
+		env.adjustment_saturation = 0.86
+		env.adjustment_brightness = 1.0
+	else:
+		daylight_exposure = 0.475 if is_city else 0.465
+		sun.light_energy = 1.10
+		env.ambient_light_energy = 0.725 if is_city else 0.75
+		env.adjustment_contrast = 1.15
+		env.adjustment_saturation = 1.04
+		env.adjustment_brightness = 0.93
+	env.tonemap_exposure = daylight_exposure
+
+func set_map_brightness(level: int) -> void:
+	if camera.environment == null:
+		return
+	var stops := float(clampi(level, 0, 100) - DEFAULT_BRIGHTNESS) * 0.017
+	camera.environment.tonemap_exposure = daylight_exposure * pow(2.0, stops)
+
 func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_view: Dictionary, latest_state := Callable()) -> void:
 	data = game_data
 	map_name = scene_name
@@ -265,11 +297,8 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	env.background_color = Color("#8b9874") if is_city else Color("#8baba7")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#ccdff2") if is_city else Color("#d4e1eb")
-	# Preserve shadow detail under roofs and crowns while reducing direct sun
-	# on pale stone, treetops and paths. HUD and portraits use their own light.
-	env.ambient_light_energy = 0.57 if is_city else 0.60
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.77 if is_city else 0.72
+	var sun := DirectionalLight3D.new()
+	apply_daylight(env, sun, is_city)
 	env.fog_enabled = true
 	env.fog_light_color = env.background_color
 	env.fog_mode = Environment.FOG_MODE_DEPTH
@@ -277,18 +306,11 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	env.fog_depth_begin = 160.0 if is_city else 340.0
 	env.fog_depth_end = 300.0 if is_city else 610.0
 	WarriorVisual.add_reflections(env, env.background_color)
-	# Grade: a touch more contrast, calmer saturation (the raw palette read as lime).
-	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.065
-	env.adjustment_saturation = 0.86
-	env.adjustment_brightness = 1.0
 	PcGraphics.tune_environment(env)
 	camera.environment = env
-	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -32, 0)
 	shadow_direction = -sun.basis.z
 	sun.light_color = Color("#ffe4b8") if is_city else Color("#ffefd0")
-	sun.light_energy = 1.66 if is_city else 1.57
 	sun.shadow_blur = 1.18
 	sun.shadow_normal_bias = 0.85
 	sun.shadow_enabled = true

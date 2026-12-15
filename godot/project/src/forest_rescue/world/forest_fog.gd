@@ -24,7 +24,7 @@ const ROWS := 56
 const CELL := 4.0
 const ORIGIN := -112.0
 const BYTES := 392
-const REVEAL_SECONDS := 2.0
+const REVEAL_SECONDS := 0.8
 const GRID := 70                  # state grid incl. the ring outside the atlas
 const GRID_OFFSET := 7
 const GRID_ORIGIN := -140.0
@@ -41,11 +41,9 @@ const VIEW_SLOPE := 1.28          # cot(38°)
 const HEIGHT_LO := -4.0
 const HEIGHT_SPAN := 40.0
 const LAYERS := [{"name": "FogVolume", "drift": 0.6}]
-## Coverage ramp over the signed distance to the explored edge (sdf, + explored): clear at sdf ≥ EDGE_OUT,
-## then 1 − exp(−(x / EDGE_SCALE)^1.6) with x the metres past EDGE_OUT into the fog; wind-streaked wisps
-## push it up to WISP_REACH further out over explored ground only. Chosen so an explored cell centre next to
-## fog (sdf +2) shows at most faint wisps (≤ 0.25), an unexplored one (sdf −2) is ≥ 0.37 covered, 12 m into
-## the fog ≥ 0.93 and the 0.1 → 0.9 ramp spans ~11.5 m (qa_fog_1035).
+## Cloud density and deck profile. The final ground/receiver mask (forest_yard.gdshaderinc)
+## keeps the feathered edge and all wind lobes on the unknown side of the boundary.
+const FRINGE := 1.75              # m, inside the first unexplored cell
 const EDGE_OUT := 3.0
 const EDGE_SCALE := 8.0
 const WISP_REACH := 2.5
@@ -852,8 +850,9 @@ func _apply_target(serial: int, bits: PackedByteArray, anchors: PackedByteArray,
 			var target_top := clampi(int(cap_grid[cell] / HEIGHT_RANGE * 255.0), 0, 255)
 			var start := target
 			var start_top := target_top
-			if not first and animate:
-				# During an unfinished reveal, continue from what is shown now.
+			# A later checkpoint may arrive before the previous dissolve ends. Pin
+			# all already discovered cells clear in both channels of the new transition.
+			if not first and animate and not (after and before):
 				start = int(lerpf(data[o + 1], data[o], shown_t)) if continuing else data[o]
 				start_top = int(lerpf(data[o + 3], data[o + 2], shown_t)) if continuing else data[o + 2]
 			data[o] = target
@@ -945,6 +944,11 @@ func _push_reveal() -> void:
 
 
 func finish_now() -> void:
+	# A background calculation may still be queued. Change only the main-thread
+	# animation request, never wait for the worker or touch its result here.
+	for work: Dictionary in _jobs.values():
+		if work.serial == _target_serial:
+			work.animate = false
 	if revealing:
 		reveal_t = 1.0
 		_process(0.0)
@@ -1025,7 +1029,19 @@ func sdf_at(x: float, z: float) -> float:
 ## looks at (plus any bank in front of it); qa_fog_1035 reads the real thing through the shader's debug view.
 func coverage_range(x: float, z: float) -> Vector3:
 	var d := sdf_at(x, z)
+	if d >= 0.0:
+		return Vector3.ZERO
+	var depth := -d
+	if depth < CELL and sdf_grid.size() == GRID * GRID:
+		var pos := (Vector2(x, z) - Vector2.ONE * GRID_ORIGIN) / CELL
+		var base := Vector2i((pos - Vector2.ONE * 0.5).floor())
+		for offset in [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.ONE]:
+			var tile: Vector2i = base + offset
+			var k := clampi(tile.y, 0, GRID - 1) * GRID + clampi(tile.x, 0, GRID - 1)
+			var edge := ((pos - Vector2(tile) - Vector2.ONE * 0.5).abs() - Vector2.ONE * 0.5).max(Vector2.ZERO)
+			depth = minf(depth, edge.length() * CELL + maxf(0.0, -sdf_grid[k]))
 	var outside := smoothstep(_town_half, _town_half + CELL * 0.5, maxf(absf(x), absf(z)))
+	outside *= smoothstep(0.0, FRINGE, depth)
 	if outside > 0.0 and _town_half > 0.0 and _yard_active:
 		var delta := Vector2(x, z) - _yard_center
 		var n := _yard_radii.size()

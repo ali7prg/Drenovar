@@ -195,6 +195,7 @@ func open() -> void:
 		tile(map, Lang.t("Мой город"), "kit_emb_town", close_then(ui.show_scene.bind("city")))
 	tile(map, Lang.t("Приблизить"), "kit_emb_zoom_in", close_then(ui.zoom_scene.bind(1.2)))
 	tile(map, Lang.t("Отдалить"), "kit_emb_zoom_out", close_then(ui.zoom_scene.bind(0.83)))
+	tile(map, Lang.t("Яркость карты"), "kit_emb_gauge", map_light, "%d %%" % ui.map_brightness).name = "Tile_map_light"
 	UiKit.section_header(ui.modal_body, Lang.t("Сведения"))
 	var about := tile_grid(ui.modal_body)
 	about.name = "MenuAbout"
@@ -213,6 +214,52 @@ func open() -> void:
 		# PC (1034): leaving the game from the menu too (the same question as the «×» in the corner).
 		tile(about, Lang.t("Выйти из игры"), "kit_emb_exit", ui.window_controls.ask_exit).name = "Tile_exit_game"
 	last_open_usec = Time.get_ticks_usec() - started
+
+## A side panel leaves the landscape visible at its actual exposure.
+func map_light() -> void:
+	var title := Lang.t("Яркость карты")
+	ui.open_modal(title, "right", Lang.t("Карта и вид"))
+	var line := HBoxContainer.new()
+	ui.modal_body.add_child(line)
+	var dark := UiKit.label(line, Lang.t("Темнее"), 18, UiKit.INK, UiKit.LABEL_FONT, false)
+	dark.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var value := UiKit.label(line, "%d %%" % ui.map_brightness, 20, UiKit.INK, UiKit.LABEL_FONT, false)
+	value.name = "MapBrightnessPercent"
+	var light := UiKit.label(line, Lang.t("Светлее"), 18, UiKit.INK, UiKit.LABEL_FONT, false)
+	light.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	light.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var slider := HSlider.new()
+	slider.name = "MapBrightness"
+	slider.accessibility_name = title
+	slider.min_value = 0
+	slider.max_value = 100
+	slider.step = 1
+	slider.value = ui.map_brightness
+	slider.scrollable = false
+	slider.custom_minimum_size.y = 64
+	slider.add_to_group("panel_slider")
+	var knob := compact_knob()
+	if knob != null:
+		slider.add_theme_icon_override("grabber", knob)
+		slider.add_theme_icon_override("grabber_highlight", knob)
+	ui.modal_body.add_child(slider)
+	slider.value_changed.connect(func(level: float):
+		ui.preview_map_brightness(int(level))
+		value.text = "%d %%" % ui.map_brightness)
+	slider.drag_ended.connect(func(_changed: bool): ui.save_map_brightness())
+	slider.tree_exiting.connect(ui.save_map_brightness)
+	note(Lang.t("Для поселения, леса и карты мира. Яркость меню не меняется."))
+	var controls := HBoxContainer.new()
+	controls.add_theme_constant_override("separation", 12)
+	ui.modal_body.add_child(controls)
+	var reset := styled(ui.button(controls, Lang.t("По умолчанию"), func():
+		slider.value = ui.Landscape.DEFAULT_BRIGHTNESS
+		ui.save_map_brightness()), "tertiary", 17, 54)
+	reset.name = "MapBrightnessReset"
+	var done := styled(ui.button(controls, Lang.t("Готово"), ui.close_modal), "primary", 18, 54)
+	done.name = "MapBrightnessDone"
+	for button: Button in [reset, done]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 ## The settings under the profile card: premium switches on the oak.
 ## 1024: the switches are 52 px tall (32 pt on an iPhone 15; they were 40) and «Громкость…» sits beside

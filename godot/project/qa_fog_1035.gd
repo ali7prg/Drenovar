@@ -6,8 +6,8 @@ extends SceneTree
 ##
 ##  checks (headless; CPU mirror of the shader's coverage profile, ForestFog.coverage_range):
 ##   godot --headless --path godot/project --fixed-fps 30 -s qa_fog_1035.gd [-- --report=<file.json>]
-##   A. coverage follows the state grid: explored cell centres clear (≥ 8 m inside: nothing; next to fog: at
-##      most faint wisps ≤ 0.3), unexplored centres covered (≥ 0.35 next to explored ground, ≥ 0.9 from 12 m
+##   A. coverage follows the state grid: explored cells clear, including all four corners along the edge,
+##      unexplored centres covered (≥ 0.35 next to explored ground, ≥ 0.9 from 12 m
 ##      in); the world's own fog_cleared_at() equals the bits;
 ##   B. a reveal runs, finishes (reveal_finished, settled state) and ends clear in the opened cells;
 ##   C. the receivers: trees deep in fog are culled, every kept tree stands within the fog band;
@@ -204,6 +204,12 @@ func apply(st: Dictionary, finish := true) -> void:
 	game.result_notice.hide()
 	game.close_modal()
 	await frames(4)
+	if world != null and world.fog != null:
+		for i in 240:
+			if not world.fog.target_pending():
+				break
+			await frames(1)
+		check(not world.fog.target_pending(), "the fog projection is ready")
 	if finish and world != null and world.fog != null:
 		world.fog.finish_now()
 	await frames(2)
@@ -423,8 +429,12 @@ func headless_checks() -> void:
 					var cls := "clear_inner" if d >= 8.0 else "clear_edge"
 					stats[cls] += 1
 					var high := cover.z
+					if d <= ForestFog.CELL * 0.5:
+						for dx in [-1.99, 1.99]:
+							for dz in [-1.99, 1.99]:
+								high = maxf(high, fog.coverage_range(c.x + dx, c.y + dz).z)
 					worst[cls] = maxf(worst[cls], high)
-					if (cls == "clear_inner" and high > 0.001) or (cls == "clear_edge" and high > 0.3):
+					if high > 0.001:
 						stats.bad += 1
 				else:
 					var cls := "fog_deep" if d <= -12.0 else "fog_edge"
@@ -437,7 +447,35 @@ func headless_checks() -> void:
 		report["cover_" + key] = {"stats": stats, "worst": worst}
 		check(stats.cleared_at_mismatch == 0, "%s: fog_cleared_at() follows the bits (%d cells differ)" % [key, stats.cleared_at_mismatch])
 		if mirror:
-			check(stats.bad == 0, "%s: coverage at cell centres follows the grid (%d cells off: %s)" % [key, stats.bad, JSON.stringify(worst)])
+			check(stats.bad == 0, "%s: coverage at cell centres and explored corners follows the grid (%d cells off: %s)" % [key, stats.bad, JSON.stringify(worst)])
+	check(is_zero_approx(fog.dim_strength), "a saved journey stays bright when the party goes home")
+	current_key = ""
+	await apply(fixture("locked_hall2"))
+	var restored := site02_opened()
+	restored.adventure.intro = {"status":"acknowledged"}
+	await apply(restored, false)
+	check(not fog.revealing and fog.reveal_t == 1.0, "a saved campaign restores without replaying discoveries")
+	var bits_a: PackedByteArray = fog.target_bits.duplicate()
+	ForestFog.stamp_disc(bits_a, Vector2(90, 90), 10.0)
+	fog.set_target(bits_a, world.anchor_bits, true)
+	while fog.target_pending():
+		await frames(1)
+	var bits_b := bits_a.duplicate()
+	ForestFog.stamp_disc(bits_b, Vector2(100, 90), 10.0)
+	fog.set_target(bits_b, world.anchor_bits, true)
+	while fog.target_pending():
+		await frames(1)
+	var old_index := ((ForestFog.GRID_OFFSET + 50) * ForestFog.GRID + ForestFog.GRID_OFFSET + 50) * 4
+	var pairs: PackedByteArray = fog.state_image.get_data()
+	check(fog.revealing and pairs[old_index] > 127 and pairs[old_index] == pairs[old_index + 1],
+		"the next checkpoint cannot restart a cloud on the last one")
+	var bits_c := bits_b.duplicate()
+	ForestFog.stamp_disc(bits_c, Vector2(74, 90), 10.0)
+	fog.set_target(bits_c, world.anchor_bits, true)
+	fog.finish_now()
+	while fog.target_pending():
+		await frames(1)
+	check(not fog.revealing and fog.reveal_t == 1.0, "finishing a pending reveal is final")
 	# E. the edge ramp: along the line from the town across the prologue's west edge (x = -56 … -80, z = 0)
 	current_key = ""
 	await use_state("prologue")
@@ -511,6 +549,14 @@ func headless_checks() -> void:
 		var centre_cover: float = fog.coverage_range(REVEAL_AT.x, REVEAL_AT.y).z
 		check(centre_cover <= 0.001, "the opened disc ends clear (%.3f)" % centre_cover)
 	check(world.fog_cleared_at(REVEAL_AT.x, REVEAL_AT.y), "the opened disc is cleared for the world")
+	# Follow the outside of a single exposed corner. No square cut in the cloud.
+	var small := ForestFog.default_town_bits()
+	ForestFog.set_bit(small, 50, 50)
+	fog.set_target(small, world.anchor_bits, false)
+	while fog.target_pending():
+		await frames(1)
+	check(fog.coverage_range(92.01, 92.01).z < 0.001 and fog.coverage_range(93.99, 93.99).x > 0.35,
+		"the feather begins beyond the known corner and covers the next centre")
 	# D. reduced motion
 	world.set_reduced_motion(true)
 	var still := true
@@ -638,7 +684,7 @@ func render_checks() -> void:
 				if ForestFog.bit(bits, column, row):
 					if d >= 8.0 and cls > 0:
 						bad = "clear_inner_bad"
-					elif d < 8.0 and cls > 1:
+					elif d < 8.0 and cls > 0:
 						bad = "clear_edge_bad"
 				else:
 					if d <= -12.0 and cls < 3:

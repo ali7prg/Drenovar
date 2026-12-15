@@ -8,15 +8,15 @@ render_mode unshaded, blend_mix, depth_draw_never, depth_test_default, cull_back
 // Look (the owner's Viking Rise reference): a deck of a few big soft cloud masses (~30–80 m) lying over the
 // unexplored forest — gradual sunlit cream-white and shaded blue-grey sides, broad soft troughs between them,
 // puffs on their sunlit tops, faint detail only close up, no outline; at the explored edge it thins into
-// translucent wisps (ground and trees show through, veiled like the ground, puffs spill a few metres over the
-// edge, the bank spills softly over a cliff) and casts faint cloud shadows on the ground there; deep inside it
+// translucent wisps on the unexplored side. Ground and trees share a final mask for both wisps and
+// shadows, including on steep terrain. Deep inside the unknown forest the bank
 // is opaque; the deck drifts slowly, the puffs breathe.
 //
 // Model.
 //  * Coverage (2D, the gameplay edge): cover = 1 − exp(−(x / edge_scale)^1.6),
 //    x = edge_out − sdf + wisp·wisp_reach, sdf = signed distance to the explored edge (+ explored; state
-//    R/G, reveal blend with a noise delay), wisp ∈ [0, 1] = wind-blown noise that only pushes fog OUT over
-//    explored ground (≤ wisp_reach) (ForestFog.coverage_range mirrors it on the CPU).
+//    R/G, reveal blend with a noise delay). Wind varies the density under the unexplored_weight mask.
+//    ForestFog.coverage_range mirrors the settled coverage on the CPU.
 //  * Deck (geometry): the shell's height above the fog floor grows with the coverage there
 //    (ForestFog.deck_height: a 2.2 m layer of mist at the edge → 13.5 m where the cloud is thick), so every
 //    tree standing in cloud past ~0.6 coverage is under the deck and veiled by it exactly like the ground.
@@ -43,15 +43,14 @@ render_mode unshaded, blend_mix, depth_draw_never, depth_test_default, cull_back
 //    steep faces. Thin parts glow silver.
 //  * Cloud shadows: the ground near the edge (under thin fog and beside it) is darkened by the coverage a
 //    few metres toward the sun (same wisps, so the shadows drift with the cloud).
-//  * Reveal (~2 s): previous → target signed distance with a per-pixel delay (smooth value noise in full
+//  * Reveal (0.8 s per checkpoint): previous → target signed distance with a per-pixel delay (smooth value noise in full
 //    precision: an 8-bit texture's steps showed as a crosshatch in the thin fog); the hole opens from its
 //    middle behind a soft front with billowy lobes, the cloud rolls back into a brighter rim, its texture is
 //    pushed outward and churns faster (not its wisps: pushed, they stretched into rings). The deck stays up
 //    until the cloud has parted (deck_reveal), so a tree fades up with the coverage over it and never stands
 //    out of unparted cloud; the coverage never drops below its final value (no mist coming back); no cloud
 //    shadow on the opening until the reveal ends (never darker than final).
-//  * Known ground away from the squad / mare (outside the sight circles, never the town) is only darkened by
-//    dim_strength (ForestWorld.DIM_EXPLORED ≈ 9 %), a plain multiply — unchanged.
+//  * Known ground remains clear after the party moves on, including at cell corners.
 // Colours are sRGB inputs chosen through the inverse of the city FILMIC tonemap (+ contrast 1.1, saturation
 // 0.9) so that on screen: lit puff tops ≈ #f0ece0, body ≈ #ced0d4, shaded flanks ≈ #a2aaba, hollows ≈ #7c879e,
 // thin silver ≈ #eeebe4 (warm white with cool shadows: the reference's palette moved to summer).
@@ -83,7 +82,7 @@ uniform float churn_speed = 0.02;        // puff breathing (3D-noise depths / s)
 uniform vec2 wind = vec2(0.896, -0.443);   // toward screen-right, a little down (the city camera looks along −X−Z)
 uniform float edge_out = 3.0;            // coverage ramp: 0 at sdf ≥ edge_out, then 1 − exp(−(x / edge_scale)^1.6)
 uniform float edge_scale = 8.0;          //   with x = metres past edge_out into the fog (0.9 at ~13.5 m)
-uniform float wisp_reach = 2.5;          // wisps push the fog ≤ this far out over explored ground
+uniform float wisp_reach = 2.5;          // wind variation in the density profile, before clipping
 uniform float town_half = -4.0;          // only enabled for a complete, server-visible settlement
 #include "res://src/forest_rescue/world/forest_yard.gdshaderinc"
 uniform float dim_strength = 0.0;        // explored but not in current sight
@@ -214,9 +213,8 @@ float cover_at(vec2 p, vec4 s, float lt, vec2 drift, vec2 push) {
 
 // The coverage of the ground at p seen through wisps w (a reveal's lobes and front): never clearer during a
 // reveal than it will end (no mist coming back).
-float cover_seen(vec2 p, float w) {
-	vec4 s = texture(state_tex, state_uv(p));
-	float c = edge_cover_k(sdf_blend(s, local_reveal(p)), min(1.0, w * (1.0 + reveal_curl * LOBES)), 1.0 - FRONT * opening_of(s));
+float cover_seen(vec4 s, float d, float w) {
+	float c = edge_cover_k(d, min(1.0, w * (1.0 + reveal_curl * LOBES)), 1.0 - FRONT * opening_of(s));
 	if (s.r > s.g) {
 		c = max(c, edge_cover((s.r - 0.5) * sdf_range, w));
 	}
@@ -328,6 +326,12 @@ void fragment() {
 	// the cliff blur. By the first outside cell centre the full ramp is restored.
 	float town_edge = max(abs(surface.x), abs(surface.z));
 	float outside_town = yard_outside(surface.xz, town_half);
+	vec2 landing_uv = state_uv(surface.xz);
+	vec4 s_l = texture(state_tex, landing_uv);
+	float local_t = local_reveal(surface.xz);
+	float d_l = sdf_blend(s_l, local_t);
+	// Apply to the final opacity AND shadow, after the cliff blend and wind.
+	outside_town *= unexplored_weight(state_tex, landing_uv, d_l, local_t, sdf_range);
 	if (outside_town <= 0.0 && debug_view == 0) {
 		discard;
 	}
@@ -356,12 +360,11 @@ void fragment() {
 		// follows the server's cells exactly, and anything under the deck on that ray (a tree, a rock) is
 		// veiled exactly like the ground around it on screen. No march: nothing depends on the shell's
 		// facets, there are no seams or outlines. ---------------------------------------------------------
-		vec4 s_l = texture(state_tex, state_uv(surface.xz));
 		// the wisps are mapped on the ray's q too: never stretched down a steep slope, and the same for a tree
 		// as for the ground behind it (forest_fog_receiver.gdshaderinc). Not pushed by a reveal: the push
 		// fades out across the opening's rim, and a pushed wisp pattern stretched into rings there.
 		float w_l = wisp_at(q_ray, drift);
-		float c_l = cover_seen(surface.xz, w_l);
+		float c_l = cover_seen(s_l, d_l, w_l);
 		// The same ray on the blurred ground (the bracketed search again, two steps: a blurred gorge wall is
 		// still steeper than the view, but smooth).
 		float b_lo = 0.0;
@@ -389,7 +392,8 @@ void fragment() {
 		// near side they agree), so the coverage does not jump at a silhouette either.
 		float steep = max(max(steep_at(surface.xz), steep_at(land_blur)), smoothstep(1.5, 5.0, abs(t_hit - t_blur)));
 		if (steep > 0.0) {
-			c_l = mix(c_l, cover_seen(land_blur, w_l), steep);
+			vec4 s_blur = texture(state_tex, state_uv(land_blur));
+			c_l = mix(c_l, cover_seen(s_blur, sdf_blend(s_blur, local_reveal(land_blur)), w_l), steep);
 		}
 		c_l *= outside_town;
 		// the cloud rolls back into a brighter rim ahead of the parting front
@@ -472,7 +476,7 @@ void fragment() {
 
 	// ---- explored but not currently watched: ground-level dim (unchanged) --------------------------------
 	if (dim_strength > 0.0) {
-		vec4 s = texture(state_tex, state_uv(surface.xz));
+		vec4 s = s_l;
 		float sight = 0.0;
 		for (int i = 0; i < 8; i++) {
 			if (i >= sight_count) break;

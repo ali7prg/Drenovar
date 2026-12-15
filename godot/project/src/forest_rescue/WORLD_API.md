@@ -122,6 +122,10 @@ LOD), `fog_culled` (instances removed because they stand deeper than 3 m inside 
   - Gameplay layer (forest_game.gd): while the squad or an escort is under way the client reads `/api/state`
     every 1.2 s of server time, so each committed checkpoint reveal dissolves on its own (~2 s per cell)
     instead of all at once on arrival.
+* 1036.12 · Explored cells, including their corners, are clear at all distances from the party.
+  The ground and receivers clip the wind, cliff blend and shadows on the unknown side of the frontier.
+  A saved journey restores without a fade. New checkpoints dissolve for 0.8 seconds (lead 0.45 seconds).
+  Supersedes the previous dimming and wisp overlap described below. The server projection is unchanged.
 * build 1035 (2026-12-12, fog like Viking Rise — visual only, API_VERSION unchanged; the owner's reference
   replaces the v3.2 fog look): the fog is a bright cloud deck with one scale hierarchy — a few big soft masses
   (~30–80 m) carrying most of the light and shade, broad soft blue-grey troughs between them, ~16 m puffs

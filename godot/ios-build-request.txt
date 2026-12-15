@@ -1,2 +1,2 @@
-1036.11 (0.6.0) · Private SideStore update for saved games, smooth movement, world trees and safe forest reload on return from the world map.
+1036.12 (0.6.0) · Private SideStore update with clear explored routes, darker daylight and a saved brightness control for all maps.
 Keep com.drenovar.game.v6test.rc1036 and retain the existing profiles.

@@ -28,7 +28,12 @@ vec3 meadow_variation(vec3 grass_color, float clump, float n) {
 
 	varied *= mix(0.86, 1.04, smoothstep(0.25, 0.8, clump));
 	float luma = dot(varied, vec3(0.3, 0.59, 0.11));
+	// Keep the meadow below the brightness of the worn limestone on Mobile.
+#if CURRENT_RENDERER == RENDERER_MOBILE
+	return mix(vec3(luma), varied, 0.82) * 0.72;
+#else
 	return mix(vec3(luma), varied, 0.82) * 0.80;
+#endif
 }
 
 void vertex() {

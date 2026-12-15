@@ -55,7 +55,7 @@ def build(args):
             info['CFBundleDisplayName']='DRENOVAR'
             info['CFBundleName']='DRENOVAR'
         if args.bundle_id == 'com.drenovar.game.v6test.rc1036':
-            require(args.build in ('1036', '1036.1', '1036.2', '1036.3', '1036.4', '1036.5', '1036.6', '1036.7', '1036.8', '1036.9', '1036.10', '1036.11'), 'Reserved for the isolated 1036 candidate')
+            require(args.build in ('1036', '1036.1', '1036.2', '1036.3', '1036.4', '1036.5', '1036.6', '1036.7', '1036.8', '1036.9', '1036.10', '1036.11', '1036.12'), 'Reserved for the isolated 1036 candidate')
             info['CFBundleDisplayName']='DRENOVAR ' + args.build
             info['CFBundleName']='DRENOVAR'
         info['CFBundleShortVersionString']=args.version

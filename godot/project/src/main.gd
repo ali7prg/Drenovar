@@ -106,6 +106,8 @@ const HUD_STATE_PATH := "user://hud.cfg"
 ## settle, no ring unfold). Kept in the HUD's file.
 var sound_on := true
 var reduced_motion := false
+var map_brightness := Landscape.DEFAULT_BRIGHTNESS
+var brightness_dirty := false
 # «Экономия заряда» (1024): 30 frames a second and the 3D drawn at POWER_SAVING_3D_SCALE of the screen's
 # pixels (the interface stays sharp). Off by default; kept in user://hud.cfg.
 var power_saving := false
@@ -630,6 +632,9 @@ func build_ui() -> void:
 		reports_seen_ms = float(saved.get_value("hud", "reports_seen_ms", 0.0))
 		sound_on = bool(saved.get_value("settings", "sound", true))
 		reduced_motion = bool(saved.get_value("settings", "reduced_motion", false))
+		var light: Variant = saved.get_value("settings", "map_brightness", Landscape.DEFAULT_BRIGHTNESS)
+		if light is int:
+			map_brightness = clampi(light, 0, 100)
 		action_ring.reduced_motion = reduced_motion
 		power_saving = bool(saved.get_value("settings", "power_saving", false))
 	if not sound_on:
@@ -977,6 +982,21 @@ func hud_action(parent: Container, caption: String, symbol: String, action: Call
 ## «Меню» (premium UI stage 4b, src/v6_menu.gd): grouped medallion tiles and the settings.
 func show_controls_menu() -> void:
 	v6_panels.menu_view.open()
+
+## Preview on the map as the knob moves. Persist once on release or dismissal.
+func preview_map_brightness(value: int) -> void:
+	var level := clampi(value, 0, 100)
+	if map_brightness == level:
+		return
+	map_brightness = level
+	brightness_dirty = true
+	if is_instance_valid(stage):
+		stage.set_map_brightness(level)
+
+func save_map_brightness() -> void:
+	if brightness_dirty:
+		save_setting("map_brightness", map_brightness)
+		brightness_dirty = false
 
 ## Sound on or off (the master bus), kept with the HUD's state; the forest follows it.
 func set_sound(on: bool) -> void:
@@ -2748,6 +2768,8 @@ func show_scene(scene_name: String, launch: LaunchScreen = null) -> void:
 	if is_instance_valid(stage):
 		stage.set_active(false)
 	stage = next
+	# Includes returning to an already built map and a freshly prewarmed one.
+	stage.set_map_brightness(map_brightness)
 	if not stage.fight_started.is_connected(focus_fight):
 		stage.fight_started.connect(focus_fight)
 	map_name = scene_name
@@ -2941,6 +2963,7 @@ func reload_for_language() -> void:
 	get_tree().reload_current_scene.call_deferred()
 
 func _exit_tree() -> void:
+	save_map_brightness()
 	# _ready yields before build_ui parents these three nodes. A close
 	# on the first launch frame must release the still-detached helpers.
 	for helper in [hud, action_ring, story_flow]:
@@ -2976,6 +2999,7 @@ func _notification(what: int) -> void:
 		release_inactive_scene()
 		drain_retired_scenes(true)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		save_map_brightness()
 		diagnostics.set_state("background", Time.get_unix_time_from_system())
 		# On a phone the app is leaving the screen: no routine polls until it is back. A desktop window
 		# that only lost the focus is still on screen and keeps polling.

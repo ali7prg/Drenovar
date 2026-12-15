@@ -160,9 +160,12 @@ vec3 fog_receive(vec3 p, float time) {
 	if (!fog_enabled || fog_outside_town(p.xz) <= 0.0) {
 		return vec3(0.0);
 	}
-	vec4 s = texture(fog_state_tex, fog_uv(p.xz));
+	vec2 uv = fog_uv(p.xz);
+	vec4 s = texture(fog_state_tex, uv);
 	float local_t = fog_local_reveal(p.xz);
 	float sdf = (mix(s.g, s.r, local_t) - 0.5) * fog_sdf_range;
+	float uncharted = unexplored_weight(fog_state_tex, uv, sdf, local_t, fog_sdf_range);
+	if (uncharted <= 0.0) return vec3(0.0);
 	vec2 heights = texture(fog_height_tex, fog_height_uv(p.xz)).rg;
 	float floor_y = fog_height_lo + heights.r * fog_height_span;
 	float veil = 0.0;
@@ -185,14 +188,14 @@ vec3 fog_receive(vec3 p, float time) {
 	// for this tree as for the ground behind it on screen; never stretched down a slope)
 	vec2 q_ray = p.xz + fog_view_dir.xz * (p.y / -fog_view_dir.y);
 	float w = fog_wisp_at(q_ray, drift);
-	float cover = fog_cover_at(p.xz, s, local_t, w);
+	float cover = fog_cover_at(p.xz, s, local_t, w) * uncharted;
 	// cloud shadow: the coverage a few metres toward the sun (as the shell's ground shadow; none on a
 	// reveal's opening until it ends)
 	vec2 lxz = normalize(fog_light_dir.xz);
 	vec2 sp = p.xz + lxz * 6.5;
 	vec4 ss = texture(fog_state_tex, fog_uv(sp));
 	float sh = fog_edge_cover((mix(ss.g, ss.r, fog_local_reveal(sp)) - 0.5) * fog_sdf_range, w) * fog_shadow_strength;
-	sh *= fog_outside_town(p.xz) * (1.0 - clamp((s.r - s.g) * fog_sdf_range / 6.0, 0.0, 1.0) * (1.0 - fog_reveal_t));
+	sh *= uncharted * fog_outside_town(p.xz) * (1.0 - clamp((s.r - s.g) * fog_sdf_range / 6.0, 0.0, 1.0) * (1.0 - fog_reveal_t));
 	float darken = 1.0 - (1.0 - veil) * (1.0 - sh * (1.0 - cover));
 	if (cover <= 0.002) {
 		return vec3(0.0, 0.0, darken);
@@ -207,7 +210,10 @@ vec3 fog_receive(vec3 p, float time) {
 	float yt = max(p.y - (fog_height_lo + heights.g * fog_height_span), 0.0);
 	vec2 land = p.xz + fog_view_dir.xz * (yt / -fog_view_dir.y);
 	vec4 sl = texture(fog_state_tex, fog_uv(land));
-	float c_land = fog_cover_at(land, sl, fog_local_reveal(land), w);
+	float t_land = fog_local_reveal(land);
+	float d_land = (mix(sl.g, sl.r, t_land) - 0.5) * fog_sdf_range;
+	float c_land = fog_cover_at(land, sl, t_land, w)
+		* unexplored_weight(fog_state_tex, fog_uv(land), d_land, t_land, fog_sdf_range);
 	// (the shell thins its edge into wisps the same way: forest_fog.gdshader tau)
 	c_land = 1.0 - pow(1.0 - min(c_land, 0.9995), mix(0.6 + 0.8 * w, 1.0, c_land * c_land));
 	// higher up it thins to a light haze of the cloud around this tree

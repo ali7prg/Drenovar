@@ -42,10 +42,6 @@ const RIVER_SHADER = preload("res://src/forest_rescue/world/forest_river.gdshade
 const SURFACES := "res://assets/city/premium/surfaces07/"
 
 const API_VERSION := 3
-## Known forest away from the squad and the mare stays visible slightly dimmed (plain darkening
-## ≤ 9 %, no haze colour, never the town); within SIGHT_RADIUS of the squad / mare / escort the
-## revealed ground renders exactly like the base.
-const DIM_EXPLORED := 0.09
 const SIGHT_RADIUS := 10.0
 ## Kit v2 meshes keep their authored real-metre size (meta heightM/footprintM); the layout
 ## carries absolute instance scales. TREE_CROWN = nominal crown radius (m) for clearance QA.
@@ -127,7 +123,7 @@ var _sight_timer := 0.0
 const LEAD_RADIUS := 9.0          # 10 m server disc − 1 m (its path samples are ≤ 2 m apart)
 const LEAD_AHEAD := 4.0           # metres ahead of the farther of the squad / the mare
 const LEAD_STEP := 0.2            # s between lead updates while a move runs
-const LEAD_REVEAL_SECONDS := 0.45 # dissolve of a lead cell (the server's own reveal takes 2 s)
+const LEAD_REVEAL_SECONDS := 0.45 # dissolve of a lead cell (server checkpoint dissolve: 0.8 s)
 const LEAD_KEEP_MS := 12000       # lead cells the projection never confirmed are dropped after this
 var lead_bits := PackedByteArray()
 var _lead_timer := 0.0
@@ -1447,6 +1443,7 @@ func _cull_fogged_children(root: Node3D) -> void:
 # Adventure state → fog
 
 func apply_adventure(adv: Dictionary) -> void:
+	var was_locked := locked
 	adventure = adv if adv != null else {}
 	received_at_ms = Time.get_ticks_msec()
 	server_time_ms = float(adventure.get("serverTime", 0.0))
@@ -1493,8 +1490,11 @@ func apply_adventure(adv: Dictionary) -> void:
 		var first := last_fog_key.is_empty()
 		last_fog_key = key
 		displayed_bits = shown
-		fog.set_dim(0.0 if locked else DIM_EXPLORED)
-		fog.set_target(shown, anchor_bits, not first and not reduced_motion)   # → target_applied → cull
+		# A saved campaign can arrive after the locked town. Restore it in one frame.
+		# Only live discoveries and the scripted entrance should part the clouds.
+		var restored := was_locked and not locked and String(intro.get("status", "acknowledged")) == "acknowledged"
+		fog.set_dim(0.0)
+		fog.set_target(shown, anchor_bits, not first and not restored and not reduced_motion)
 	var boss: Dictionary = adventure.get("boss", {}) if adventure.get("boss") is Dictionary else {}
 	if boss.has("state"):
 		set_boss_arena_state(String(boss.state))
@@ -1663,7 +1663,7 @@ var clock_source := Callable()
 
 
 func _update_sights() -> void:
-	if fog == null:
+	if fog == null or fog.dim_strength <= 0.0:
 		return
 	var points: Array = []
 	if not locked:

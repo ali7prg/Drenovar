@@ -1,8 +1,8 @@
 {
   "revision": "1",
-  "candidate": 16,
+  "candidate": 17,
   "publish": false,
   "platforms": ["windows"],
-  "note": "Private Windows 1036 PC1 RC16. Paired with SideStore 1036.11. Check forest re-entry, troop movement, the mounted return and world trees.",
+  "note": "Private Windows 1036 PC1 RC17. Paired with SideStore 1036.12. Check discovered forest routes, map brightness, scene changes and saved preferences.",
   "qa": "qa/acceptance-1036/windows.py"
 }

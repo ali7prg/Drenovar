@@ -33,10 +33,15 @@ func run() -> void:
 	check((game.pc_profile != null) == desktop, "correct input profile")
 	await try_map("city")
 	if failures.is_empty():
+		await verify_brightness()
+	if failures.is_empty():
 		await game.show_scene("world")
+		check(game.stage.camera.environment.tonemap_exposure < game.stage.daylight_exposure, "world kept city light preference")
 		await try_map("world")
 	if not desktop and failures.is_empty():
 		await verify_mobile_swaps()
+	if failures.is_empty():
+		await reset_brightness()
 	print("FIELD_CONTROLS ", JSON.stringify({"pc": desktop, "checks": checks, "failures": failures}))
 	game.drain_retired_scenes(true)
 	game.queue_free()
@@ -52,6 +57,51 @@ func run() -> void:
 			OS.delay_msec(4)
 		await process_frame
 	quit(0 if failures.is_empty() else 1)
+
+func open_brightness() -> HSlider:
+	game.show_controls_menu()
+	await frames(6)
+	var tile: Button = game.modal.find_child("Tile_map_light", true, false)
+	if not check(is_instance_valid(tile), "map light tile"):
+		return null
+	game.modal_scroll.ensure_control_visible(tile)
+	await frames(4)
+	# Allow for the time-based tap guard on an accelerated headless clock.
+	await wait_until(func(): return Time.get_ticks_msec() >= game.modal_scroll.armed_at)
+	await click_button(tile)
+	await frames(5)
+	var bar: HSlider = game.modal.find_child("MapBrightness", true, false)
+	if not check(is_instance_valid(bar) and bar.is_visible_in_tree(), "brightness slider opened"):
+		return null
+	await wait_until(func(): return Time.get_ticks_msec() >= game.modal_scroll.armed_at)
+	return bar
+
+func verify_brightness() -> void:
+	var bar := await open_brightness()
+	if bar == null:
+		return
+	check(bar.value == 50 and game.dimmer.color.a == 0 and not root.disable_3d, "preview at default without dimming")
+	var middle := bar.get_global_rect().get_center()
+	var left := middle - Vector2(bar.size.x * 0.3, 0.0)
+	var before: float = game.stage.camera.environment.tonemap_exposure
+	send_pointer(middle, true)
+	slide(middle, left)
+	await frames(2)
+	check(game.stage.camera.environment.tonemap_exposure < before and game.map_brightness < 50, "preview updates during drag")
+	send_pointer(left, false)
+	await frames(4)
+	await click_button(game.modal.find_child("MapBrightnessDone", true, false))
+	var saved := ConfigFile.new()
+	check(not game.modal.visible and saved.load(game.HUD_STATE_PATH) == OK and saved.get_value("settings", "map_brightness") == game.map_brightness, "stored brightness after close")
+
+func reset_brightness() -> void:
+	var bar := await open_brightness()
+	if bar == null:
+		return
+	check(bar.value < 50 and game.stage.camera.environment.tonemap_exposure < game.stage.daylight_exposure, "map light persisted across scenes")
+	await click_button(game.modal.find_child("MapBrightnessReset", true, false))
+	check(bar.value == 50 and is_equal_approx(game.stage.camera.environment.tonemap_exposure, game.stage.daylight_exposure), "reset restores this map's exposure")
+	game.close_modal()
 
 func verify_mobile_swaps() -> void:
 	var forest = game.forest_game

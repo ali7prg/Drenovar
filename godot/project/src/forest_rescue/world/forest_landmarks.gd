@@ -83,11 +83,10 @@ const FIRE_CENTER := Vector2(-0.5, 1.05)
 const FIRE_RADIUS := 1.05
 const BENCH_RECT := Rect2(-2.8, 0.75, 1.4, 0.9)
 
-## Threaded landmark GLB loads in flight at once during populate(); 0 = all at once (the iPhone
-## build). The PC builds set 1 (src/pc/pc_profile.gd): dozens of parallel GLB loads filled every
-## WorkerThreadPool thread on a 4-thread CPU and deadlocked them against the main thread (Godot
-## 4.6.3, Forward+; the 1022 note in actor_rig.gd describes the same engine deadlock for guardians).
-static var max_parallel_loads := 1 if Engine.get_meta("drenovar_pc", false) else 0
+## Keep the city responsive while loading the forest. With unlimited simultaneous GLBs the
+## Godot 4.6.3 worker pool can stall at populate() on both Forward+ and Mobile (four CPU
+## cores). Keep the existing threaded queue and desktop limit for every account profile.
+static var max_parallel_loads := 1
 
 var atlas: RefCounted
 var placements: Array = []        # [{id, position: Vector3, yaw, footprint, kind, pad, ...}]

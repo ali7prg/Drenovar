@@ -98,7 +98,7 @@ func game_card() -> Control:
 	card.banner = Color("#2c5a86")
 	card.pill = Lang.t("Общий город") if primary_server() else Lang.t("Тестовый мир")
 	card.lines = [[Lang.t("Версия"), str(ProjectSettings.get_setting("application/config/version")), null],
-		[Lang.t("Сборка"), str(ProjectSettings.get_setting("application/config/build_number", "")), null]]
+		[Lang.t("Сборка"), ui.display_build(), null]]
 	card.note = Lang.t("Город хранится на сервере.")
 	return card
 
@@ -548,14 +548,20 @@ func native_account() -> void:
 	if not ui.connected():
 		ui.account_flow.show_choice()
 		return
+	var waiting: bool = ui.account_flow.waiting_for_town()
+	if waiting and not ui.client_update_required:
+		ui.account_flow.show_reconnect()
+		return
 	var primary := primary_server()
 	ui.open_modal(Lang.t("Аккаунт"), "full", Lang.t("DRENOVAR · ОБЩИЙ ГОРОД") if primary else Lang.t("DRENOVAR · ТЕСТОВАЯ ВЕРСИЯ"))
 	ui.message.text = ""
-	oak_column(settlement_card() if panels.enabled() else game_card())
+	oak_column(settlement_card() if not waiting and panels.enabled() else game_card())
 	if ui.client_update_required:
 		UiKit.section_header(ui.modal_body, Lang.t("Обновление"))
 		note(Lang.t("Сервер запросил обновление приложения. Здесь указан номер установленной сборки."))
 		styled(ui.button(ui.modal_body, Lang.t("Открыть сборки DRENOVAR"), func(): OS.shell_open("https://github.com/ali7prg/Drenovar/releases")), "secondary")
+	if waiting:
+		return
 	if ui.restoring_session:
 		note(Lang.t("Восстанавливаем подключение к вашему городу…"), UiKit.BRONZE)
 		styled(ui.button(ui.modal_body, Lang.t("Повторить подключение"), ui.restore_account), "secondary")
@@ -577,10 +583,7 @@ func native_account() -> void:
 	last_open_usec = Time.get_ticks_usec() - started
 
 func version_line() -> void:
-	var build := str(ProjectSettings.get_setting("application/config/build_number", ""))
-	if OS.has_feature("ios") or OS.has_feature("mobile_accounts"):
-		build = str(ProjectSettings.get_setting("application/config/ios_revision", build))
-	var line: Label = UiKit.label(ui.modal_body, Lang.t("Версия %s · сборка %s") % [ProjectSettings.get_setting("application/config/version"), build], 14, UiKit.INK_MUTED)
+	var line: Label = UiKit.label(ui.modal_body, Lang.t("Версия %s · сборка %s") % [ProjectSettings.get_setting("application/config/version"), ui.display_build()], 14, UiKit.INK_MUTED)
 	line.name = "VersionLine"
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 

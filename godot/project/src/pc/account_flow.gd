@@ -656,6 +656,9 @@ func chatgpt_restored(session: String) -> void:
 
 ## purpose "link": save the open settlement with this address; "login": open the settlement of an address.
 func show_email(purpose: String, email := "", status := "") -> void:
+	if waiting_for_town():
+		show_reconnect()
+		return
 	if signing:
 		return
 	var menu = ui.v6_panels.menu_view
@@ -1159,7 +1162,13 @@ static func describe(profile: Dictionary) -> String:
 
 # ------------------------------------------------------------------ Menu → Account → Switch account
 
+## With a new device key and no state yet, the scene underneath can still be the old town.
+## Allow retrying or selecting a saved device key. Do not offer actions on the old town.
+func waiting_for_town() -> bool:
+	return not first_launch and not vault.active().is_empty() and str(ui.player_id).is_empty()
+
 func show_switch() -> void:
+	var reconnect := waiting_for_town()
 	var menu = ui.v6_panels.menu_view
 	ui.open_modal(Lang.t("Сменить аккаунт"), "full", Lang.t("ПРОФИЛИ НА ЭТОМ УСТРОЙСТВЕ"))
 	if first_launch or vault.active().is_empty() or str(ui.player_id).is_empty():
@@ -1188,14 +1197,18 @@ func show_switch() -> void:
 		else:
 			var open: Button = card.add_action(Lang.t("Открыть"), "secondary", Vector2(170, 48))
 			open.name = "OpenProfile"
-			open.pressed.connect(leave_then.bind(switch_saved.bind(str(entry.session))))
-	var another: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Войти в другой аккаунт"), leave_then.bind(show_email.bind("login"))), "primary", 20, 54)
-	another.name = "SignInAnother"
-	var transfer: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Ввести код подключения"), leave_then.bind(show_pair)), "secondary", 18, 48)
-	transfer.name = "EnterPair"
+			var select := switch_saved.bind(str(entry.session))
+			open.pressed.connect(select if reconnect else leave_then.bind(select))
+	if not reconnect:
+		var another: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Войти в другой аккаунт"), leave_then.bind(show_email.bind("login"))), "primary", 20, 54)
+		another.name = "SignInAnother"
+		var transfer: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Ввести код подключения"), leave_then.bind(show_pair)), "secondary", 18, 48)
+		transfer.name = "EnterPair"
 	var back: Button = menu.styled(ui.button(ui.modal_body, Lang.t("Назад"), func():
 		if first_launch or vault.active().is_empty():
 			show_choice()
+		elif waiting_for_town():
+			show_reconnect()
 		else:
 			ui.show_account()), "tertiary", 18, 48)
 	back.name = "SwitchBack"
@@ -1213,6 +1226,8 @@ func ways_text(entry: Dictionary) -> String:
 
 ## Before leaving an unsaved guest: offer to save it (skippable); it stays in the list either way.
 func leave_then(next: Callable) -> void:
+	if signing:
+		return
 	if not first_launch and is_guest(str(ui.session)):
 		after_choice = next
 		ui.open_modal(Lang.t("Поселение не сохранено"), "account")
@@ -1232,13 +1247,18 @@ func leave_then(next: Callable) -> void:
 	next.call()
 
 func switch_saved(session: String) -> void:
-	if session == str(ui.session) and not first_launch:
+	if signing:
+		return
+	if session == str(ui.session) and not first_launch and not waiting_for_town():
 		ui.close_modal()
 		return
+	signing = true
 	var before := vault.data.duplicate(true)
 	vault.set_active(session)
 	vault.set_stage("done")
-	if not await vault.save():
+	var saved := await vault.save()
+	signing = false
+	if not saved:
 		vault.data = before
 		ui.message.text = Lang.t("Не удалось сохранить ключ на устройстве. Проверьте свободное место и повторите.")
 		return

@@ -79,7 +79,7 @@ jobs:
           python3 godot/tools/ios-template.py "$templates/ios.zip"
           echo "${GODOT_VERSION}.stable" > "$templates/version.txt"
       - name: Reuse verified RC9 art for the accounts-only revision
-        if: github.ref == 'refs/heads/codex/ios-accounts-1036-1' && steps.meta.outputs.build == '1036.1'
+        if: github.ref == 'refs/heads/codex/ios-accounts-1036-2' && steps.meta.outputs.build == '1036.2'
         id: art
         env:
           GH_TOKEN: ${{ github.token }}
@@ -139,19 +139,19 @@ jobs:
             ${{ runner.temp }}/DRENOVAR-game-${{ steps.meta.outputs.build }}.pck
             ${{ runner.temp }}/DRENOVAR-game-evidence-${{ steps.meta.outputs.build }}.zip
           retention-days: 3
-      - name: Attach the isolated 1036.1 build to a new owner draft
-        if: github.ref == 'refs/heads/codex/ios-accounts-1036-1' && steps.meta.outputs.bundle == 'com.drenovar.game.v6test.rc1036' && steps.meta.outputs.build == '1036.1'
+      - name: Attach the isolated 1036.2 build to a new owner draft
+        if: github.ref == 'refs/heads/codex/ios-accounts-1036-2' && steps.meta.outputs.bundle == 'com.drenovar.game.v6test.rc1036' && steps.meta.outputs.build == '1036.2'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=ios-sidestore-v0.6.0-b1036-1
-          ipa=DRENOVAR-game-1036.1.ipa
+          tag=ios-sidestore-v0.6.0-b1036-2
+          ipa=DRENOVAR-game-1036.2.ipa
           (cd "$RUNNER_TEMP" && sha256sum "$ipa" > "$ipa.sha256")
           # No clobber, publishing or reuse of the previous candidate's assets.
           gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
-            --title "DRENOVAR 1036.1 · iPhone для SideStore · вход по почте" \
-            --notes-file godot/runtime-audit-1036.1/RELEASE-RU.md \
+            --title "DRENOVAR 1036.2 · iPhone для SideStore · вход по почте" \
+            --notes-file godot/runtime-audit-1036.2/RELEASE-RU.md \
             "$RUNNER_TEMP/$ipa" "$RUNNER_TEMP/$ipa.sha256"
       - name: Publish as a test pre-release (direct download link)
         if: steps.meta.outputs.bundle != 'com.drenovar.game.v6test.rc1036'

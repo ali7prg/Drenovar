@@ -1407,7 +1407,7 @@ func show_city_guide() -> void:
 
 func show_application() -> void:
 	open_modal(Lang.t("Приложение DRENOVAR"))
-	row(modal_body, Lang.t("Версия %s · сборка %s · общий сервер") % [ProjectSettings.get_setting("application/config/version"), ProjectSettings.get_setting("application/config/build_number", "")])
+	row(modal_body, Lang.t("Версия %s · сборка %s · общий сервер") % [ProjectSettings.get_setting("application/config/version"), display_build()])
 	row(modal_body, Lang.t("Игровой прогресс сохраняется в серверном поселении аккаунта.") if not player_id.is_empty() else Lang.t("Войди в аккаунт, чтобы играть со своим поселением."))
 	button(modal_body, Lang.t("Аккаунт"), show_account)
 	button(modal_body, Lang.t("Проверка плавности"), show_performance)
@@ -5565,6 +5565,13 @@ func set_combat_diagnostics(on: bool, remember := true) -> void:
 		combat_diagnostics.queue_free()
 		combat_diagnostics = null
 
+## The IPA revision is user-visible. API compatibility still follows the shared client build.
+func display_build() -> String:
+	var build := str(ProjectSettings.get_setting("application/config/build_number", ""))
+	if OS.has_feature("ios") or OS.has_feature("mobile_accounts"):
+		build = str(ProjectSettings.get_setting("application/config/ios_revision", build))
+	return build
+
 func connected() -> bool:
 	return loopback or not session.is_empty()
 
@@ -6526,6 +6533,8 @@ func command(order: Dictionary, after_success := Callable()) -> bool:
 var commands_deduplicated := 0
 
 func _command(order: Dictionary, after_success := Callable()) -> bool:
+	if account_flow != null and account_flow.waiting_for_town():
+		return false
 	var owner := profile_generation
 	if beyond_open_level(order):
 		capped_requests += 1
@@ -7096,6 +7105,9 @@ func ensure_v6_ready(force_refresh := false) -> bool:
 	return false
 
 func request(path: String, payload: Variant = null, idempotency_key := "") -> Dictionary:
+	# This also covers the forest client and direct panel orders outside _command().
+	if path == "command" and account_flow != null and account_flow.waiting_for_town():
+		return {"cancelled":true, "error":Lang.t("Восстанавливаем подключение к вашему городу…")}
 	if path == "command" and beyond_open_level(payload):
 		capped_requests += 1
 		return {"ok": false, "capped": true, "reason": {"message": SOON_LINE}}

@@ -477,8 +477,9 @@ func _process(delta: float) -> void:
 	hud.tick(delta)
 	intro.tick(delta)
 	mech.tick(delta)
-	schedule_settle_poll()
-	schedule_move_poll()
+	if not artifact_arrival_pending():
+		schedule_settle_poll()
+		schedule_move_poll()
 	# The next-step guide is cheap but string-heavy: refresh at 5 Hz or right after a new state.
 	guide_timer -= delta
 	if guide_timer <= 0.0 or guide_signature.is_empty():
@@ -538,6 +539,18 @@ func update_locked_dwell() -> void:
 		hud.locked_dismissed = false
 		if hud.locked_card.visible:
 			hud.hide_locked()
+
+## The pickup command settles arrival itself. A simultaneous horse or fog
+## poll can race that write. Let the ordinary polls resume on failure, a
+## different route, or a stalled action. The server still checks arrival.
+func artifact_arrival_pending() -> bool:
+	if not mech.is_open() or mech.recovery.is_empty():
+		return false
+	var move: Variant = client.squad().get("move")
+	if not move is Dictionary or move.get("targetId") != mech.recovery.key or move.get("arriveAt") == null:
+		return false
+	var remaining := float(move.arriveAt) - client.server_now()
+	return remaining <= 500.0 and remaining >= -250.0
 
 func schedule_settle_poll() -> void:
 	if not client.available():

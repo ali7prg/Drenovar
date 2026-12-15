@@ -164,8 +164,25 @@ func collect(site: String, fault := "") -> void:
 		while forest.acting and Time.get_ticks_msec() < deadline:
 			await process_frame
 		check(not forest.acting and forest.client.squad().move is Dictionary, "walk in progress")
+		# Evaluate the actual pickup intent without yielding or sending requests.
+		# Leave the server clock, the pending walk and the order intact.
+		if forest.client.squad().move is Dictionary:
+			var saved_clock: float = forest.client.manual_clock_ms
+			var eta: float = forest.client.squad().move.arriveAt
+			forest.client.manual_clock_ms = eta - 1000.0
+			check(not forest.artifact_arrival_pending(), "ordinary movement still polls")
+			forest.client.manual_clock_ms = eta + 60.0
+			check(forest.artifact_arrival_pending(), "pickup gets priority over arrival poll")
+			if not ui.recovery.is_empty():
+				ui.recovery.key = "different-target"
+				check(not forest.artifact_arrival_pending(), "redirect releases poll")
+				ui.recovery.key = key
+			forest.client.manual_clock_ms = eta + 500.0
+			check(not forest.artifact_arrival_pending(), "stalled pickup releases poll")
+			forest.client.manual_clock_ms = saved_clock
 		forest.client.reset_profile()
 		check(not ui.is_open() and ui.recovery.is_empty(), "account switch cancels pickup")
+		check(not forest.artifact_arrival_pending(), "profile change releases poll")
 		await refresh()
 		await settle()
 		check(int(forest.client.site_state(site).step) == 1, "no stale order after profile change")

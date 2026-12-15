@@ -1,8 +1,8 @@
 {
   "revision": "1",
-  "candidate": 11,
+  "candidate": 12,
   "publish": false,
   "platforms": ["windows"],
-  "note": "Private Windows 1036 PC1 RC11. Build from the same revision as SideStore 1036.6. Check river cache transitions. No public release.",
+  "note": "Private Windows 1036 PC1 RC12. Build from the same revision as SideStore 1036.7. Check Tenerys II on both shores and retain ferry routes through the gates. No public release.",
   "qa": "qa/acceptance-1036/windows.py"
 }

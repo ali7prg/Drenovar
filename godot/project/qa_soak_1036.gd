@@ -60,6 +60,23 @@ func run() -> void:
 			failed += 1
 		if count % 4 == 0:
 			await drain(game)
+			# Keep the raw reading, but compare equivalent scene lifetimes.
+			# The asynchronous forest swaps old vegetation and then attaches
+			# landmarks and actors. Sampling midway used to count either set.
+			print("RAW ",count+1," nodes=",int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))," state=",game.stage.forest_attach_state)
+			var limit := Time.get_ticks_msec() + 90000
+			while game.stage.forest_attach_state != "attached" or not game.retiring_forest.is_empty() or not game.retired_nodes.is_empty():
+				if Time.get_ticks_msec() > limit or game.stage.forest_attach_state in ["off", "failed"]:
+					push_error("Required forest did not finish loading")
+					quit(1)
+					return
+				game.drain_retired_scenes()
+				await process_frame
+			for frame in 30:
+				await process_frame
+			checks += 1
+			if game.stage.forest_attach_state != "attached" or not game.retiring_forest.is_empty() or not game.retired_nodes.is_empty() or Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)>0:
+				failed += 1
 			var nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 			var mb := Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
 			if count == 8:

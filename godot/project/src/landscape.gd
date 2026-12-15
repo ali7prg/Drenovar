@@ -2571,7 +2571,7 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 						trail_on = trail_fade > 0.0
 				else:
 					var lunge := sin(PI * clampf((elapsed - attack + 210.0) / 590.0, 0.0, 1.0)) * (1.8 if charge else 0.6) * beast_k
-					p = ground_point(p + Vector3(sin(heading), 0, cos(heading)) * lunge)
+					p = ground_point(battle_bank(p, p + Vector3(sin(heading), 0, cos(heading)) * lunge, 4.4))
 				if charge or elapsed >= attack:
 					# The creature's stamp and lunge throw up dust at its feet.
 					battle_fx.dust(p, clampf((elapsed - attack + 210.0) / 900.0, 0.0, 1.0), (3.2 if charge else 2.4) * beast_k, float(attack) * 0.001)
@@ -2632,9 +2632,22 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 			actor.set_meta("anchor", anchor)
 			var yaw := actor.rotation.y - CREATURE_YAW
 			var offset := Vector3(sin(yaw), 0, cos(yaw)) * motion.x + Vector3(-cos(yaw), 0, sin(yaw)) * motion.y
-			actor.position = ground_point(anchor + offset) if motion != Vector2.ZERO else anchor
+			if motion != Vector2.ZERO:
+				var landing := battle_bank(anchor, anchor + offset, 4.4)
+				offset = landing - anchor
+				actor.position = ground_point(landing)
+			else:
+				actor.position = anchor
+			if map_name == "city" and species == "tenerys":
+				# The centre of a legal patrol is dry, but the nose or hind
+				# feet can still rotate through the water on a tight bend.
+				var body := creature_body(encounter)
+				if actor.get_meta("shore_body", 0.0) != body.x:
+					actor.set_meta("shore_body", body.x)
+				actor.position = shore_pose(actor.position, body.x)
 			if trail_on:
 				var back := Vector3(sin(yaw), 0, cos(yaw)) * trail_from.x + Vector3(-cos(yaw), 0, sin(yaw)) * trail_from.y
+				back = battle_bank(anchor, anchor + back, 4.4) - anchor
 				var run := offset.distance_to(back)
 				var mid := Vector3.UP * creature_top(encounter, actor) * 0.42
 				# the smear reaches back past where the body was (its own length shows behind the body)
@@ -3092,7 +3105,10 @@ func strike_point(actor: Node3D, species: String, clip: String, special: bool, p
 	if offset == Vector3.INF:
 		return Vector3.INF
 	var moved := body_motion(species, clip, window.x / 1000.0, 0.0, special, actor.scale.x)
-	var base := ground_point(p + Vector3(sin(heading), 0.0, cos(heading)) * moved.x + Vector3(-cos(heading), 0.0, sin(heading)) * moved.y)
+	var offset_at_hit := Vector3(sin(heading), 0.0, cos(heading)) * moved.x + Vector3(-cos(heading), 0.0, sin(heading)) * moved.y
+	var base := ground_point(battle_bank(p, p + offset_at_hit, 4.4))
+	if actor.has_meta("shore_body"):
+		base = shore_pose(base, actor.get_meta("shore_body"))
 	return base + Basis(Vector3.UP, heading + CREATURE_YAW) * (offset * actor.scale.x)
 
 ## Round 2: where a creature's body is now (the mean of its skeleton's bones, on the ground): a fallen creature's
@@ -3397,6 +3413,7 @@ const FERRY_DECK := -0.9
 func make_raft(width: float, length: float) -> Node3D:
 	var raft := Node3D.new()
 	raft.name = "Ferry"
+	raft.set_meta("deck_half", Vector2(width, length) * 0.5)
 	var wood := StandardMaterial3D.new()
 	wood.albedo_color = Color("#7a5634")
 	wood.roughness = 0.85
@@ -4316,6 +4333,31 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 						if leaving and rest.distance_to(contact) > 0.5:
 							facing = atan2(rest.x - contact.x, rest.z - contact.z)
 					engaged = false # flat while it rides; the support tilt belongs to the reserve place
+			# Even when the solver found a dry post, the interpolation on the
+			# way to it (and a reserve rushing in for a strike) can cut a bend.
+			# Leave the ferry and the normal marching lanes alone.
+			if hunt and raft and not fighting:
+				# A short beach can put the start of the charge on deck.
+				# The approach is interpolated after the normal ferry pass.
+				# Retain deck support until this particular row is ashore.
+				if not dry_ground(place) and (crossing >= 0.0 or docked >= 0.0):
+					var deck: Node3D = actor.get_node("Ferry")
+					var ext: Vector2 = deck.get_meta("deck_half")
+					var local := deck.to_local(Vector3(place.x, FERRY_DECK, place.z))
+					local.x = clampf(local.x, 0.22 - ext.x, ext.x - 0.22)
+					local.z = clampf(local.z, 0.22 - ext.y, ext.y - 0.22)
+					place = deck.to_global(local)
+					place.y = FERRY_DECK
+				elif not dry_ground(place):
+					# The last row is reforming after the ferry has docked.
+					# Its side offset must remain on the landing bank.
+					place = ground_point(battle_bank(p, place, 3.7))
+				elif place.y < River.RiverShape.WATER_LEVEL:
+					place = ground_point(place)
+			elif hunt and post != null and (fighting or (charge_age > -INF and not returning)):
+				var ashore := battle_bank(beast, place, 3.7 if slot.mounted else 3.1)
+				if ashore.x != place.x or (map_name == "city" and place.y < River.RiverShape.WATER_LEVEL):
+					place = ground_point(ashore)
 			if melee:
 				cache.member_at[key] = place
 			var shown_yaw := smooth_yaw(unit, facing, server_ms)
@@ -4526,6 +4568,17 @@ func engage_plan(cache: Dictionary, encounter: Dictionary) -> Dictionary:
 		var first: Vector3 = cache.points[0]
 		face = Vector3(first.x - beast.x, 0.0, first.z - beast.z)
 	face = face.normalized() if face.length_squared() > 0.0001 else Vector3.BACK
+	# On a narrow beach the arriving column may be facing straight out
+	# across the river. Turn the encounter towards an open strip of land
+	# before solving its places, preserving the server's encounter centre.
+	if map_name == "city" and creature_species(encounter) == "tenerys":
+		var reach := body.x + 3.0
+		for step in [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8, 9, -9, 10, -10, 11, -11, 12]:
+			var direction := face.rotated(Vector3.UP, deg_to_rad(15.0 * step))
+			var tip := beast + direction * reach
+			if battle_bank(beast, tip, 4.4) == tip and dry_ground(tip):
+				face = direction
+				break
 	var side := Vector3(face.z, 0.0, -face.x)
 	# PvE's current server solver starts each unit at x=-7-index%5*.6.
 	# The front lanes therefore deliver the first melee contacts. On a narrow
@@ -4968,6 +5021,59 @@ static func ellipse_normal(a: float, b: float, q: Vector2) -> Vector2:
 	var n := Vector2(q.x / (a * a), q.y / (b * b))
 	return n.normalized() if n.length_squared() > 0.0 else Vector2.RIGHT
 
+## Approximate the physical wet edge with 0.5 m segments around the body.
+## The cache belongs to this landscape, so a map reload cannot reuse the
+## other river. Use the full turning radius: the centre of a resting wolf
+## must not slide sideways when its nose and tail exchange places.
+var shore_edges := {}
+
+func shore_pose(p: Vector3, radius: float) -> Vector3:
+	if River.RiverShape.distance(p.x, p.z) > 18.0:
+		return p
+	var bank := signf(p.x - River.RiverShape.center(p.z))
+	var centre := Vector2(p.x, p.z)
+	var room := radius + 0.2
+	var best := room * room
+	var delta := Vector2.ZERO
+	var first := floori((p.z - room) * 2.0)
+	var a := Vector2.ZERO
+	for line in range(first, ceili((p.z + room) * 2.0) + 1):
+		var key := Vector2i(line, int(bank))
+		if not shore_edges.has(key):
+			shore_edges[key] = River.RiverShape.wet_edge(line * 0.5, bank)
+		var b := Vector2(shore_edges[key], line * 0.5)
+		if line > first:
+			var d := centre - Geometry2D.get_closest_point_to_segment(centre, a, b)
+			if d.length_squared() < best:
+				best = d.length_squared()
+				delta = d
+		a = b
+	var dy := p.y - ground_point(p).y
+	if not delta.is_zero_approx():
+		# Never feed the visual offset back into the patrol or server
+		# anchor. Keep the death animation relative to the new ground.
+		var step := delta.normalized() * room - delta
+		p.x += step.x
+		p.z += step.y
+	p.y = walk_ground(p).y + dy
+	return p
+
+## City water is a continuous strip in X at each Z. Constrain the animated
+## pose to the beast's bank. Keep the authored motion along the shore, and
+## never nudge the server anchor when it is already closer than the margin.
+func battle_bank(origin: Vector3, q: Vector3, margin: float) -> Vector3:
+	if map_name != "city":
+		return q
+	var delta := origin.x - River.RiverShape.center(origin.z)
+	var gap := absf(delta) - River.RiverShape.half_width(origin.z)
+	if gap <= 0.0:
+		return q
+	var bank := signf(delta)
+	var edge := River.RiverShape.center(q.z) + bank * (River.RiverShape.half_width(q.z) + minf(gap, margin))
+	if (q.x - edge) * bank < 0.0:
+		q.x = edge
+	return q
+
 func battle_place(beast: Vector3, face: Vector3, side: Vector3, local: Vector2) -> Vector3:
 	var offset := face * local.x + side * local.y
 	for turn in [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8, 9, -9, 10]:
@@ -5077,6 +5183,7 @@ func sync_raft(actor: Node3D, cache: Dictionary, crossing: float, heading: float
 	for slot in cache.slots:
 		depth = maxf(depth, float(slot.rear))
 	var back := Vector3(-sin(heading), 0.0, -cos(heading)) * depth * RAFT_PACK * 0.5
+	back.y = FERRY_DECK - anchor.y
 	if crossing < 0.0:
 		# The front has landed: the raft waits at the far bank, its last rows still on it.
 		var ferry: PackedByteArray = cache.ferry

@@ -823,6 +823,13 @@ func gate_path(points: PackedVector3Array) -> PackedVector3Array:
 	var b_in := inside(b.x, b.z)
 	if a_in == b_in or crosses_only_at_gates(points):
 		return points
+	# The boarding pier can sit directly in a side gate. V92 accepts
+	# crossings up to half a wall sample beyond the centre of the last
+	# segment. Rounding the crossing to a palisade segment can lose the
+	# entire ferry when the town expands over the pier.
+	var ferry := ferry_leg(points)
+	if ferry > 0 and crosses_only_at_gates(points, true):
+		return points
 	if a_in:
 		return leave_through_gate(points)
 	var back := points.duplicate()
@@ -831,7 +838,15 @@ func gate_path(points: PackedVector3Array) -> PackedVector3Array:
 	back.reverse()
 	return back
 
-func crosses_only_at_gates(points: PackedVector3Array) -> bool:
+func ferry_leg(points: PackedVector3Array) -> int:
+	for i in range(1, points.size()):
+		var a := points[i - 1]
+		var b := points[i]
+		if absf(a.z - b.z) < 0.01 and absf(a.x - b.x) > 2.01 and wet(Vector2((a.x + b.x) * 0.5, a.z)):
+			return i
+	return -1
+
+func crosses_only_at_gates(points: PackedVector3Array, ferry_gate := false) -> bool:
 	for k in range(1, points.size()):
 		var p := Vector2(points[k - 1].x, points[k - 1].z)
 		var q := Vector2(points[k].x, points[k].z)
@@ -840,7 +855,7 @@ func crosses_only_at_gates(points: PackedVector3Array) -> bool:
 		for s in range(1, steps + 1):
 			var at := p.lerp(q, float(s) / steps)
 			var now := inside(at.x, at.y)
-			if now != was and not (at_gate(at.x, at.y) if server_gate_rule else is_gate_segment(int(round(sample_index(at.x, at.y))) % SAMPLES)):
+			if now != was and not (at_gate(at.x, at.y) if server_gate_rule or ferry_gate else is_gate_segment(int(round(sample_index(at.x, at.y))) % SAMPLES)):
 				return false
 			was = now
 	return true
@@ -886,6 +901,25 @@ func leave_through_gate(points: PackedVector3Array) -> PackedVector3Array:
 		if inside(points[k].x, points[k].z, -2.0):
 			break
 		rejoin = k
+	# A stored order can predate the current wall plan. Reconnect at the
+	# original pier via the nearest gate, never on the opposite shore.
+	var ferry := ferry_leg(points)
+	if ferry > 0 and rejoin >= ferry:
+		var dock := Vector2(points[ferry - 1].x, points[ferry - 1].z)
+		var nearest := gates[0]
+		for gate_index in gates:
+			if wall_point(gate_index).distance_squared_to(dock) < wall_point(nearest).distance_squared_to(dock):
+				nearest = gate_index
+		var door := wall_point(nearest)
+		var inner := door - direction(nearest) * 4.0
+		var splice := ferry - 1
+		while splice > 1 and not inside(points[splice - 1].x, points[splice - 1].z, 4.0):
+			splice -= 1
+		var joined := points.slice(0, splice)
+		joined.append(Vector3(inner.x, 0, inner.y))
+		joined.append(Vector3(door.x, 0, door.y))
+		joined.append_array(points.slice(ferry - 1))
+		return joined
 	var g := gates[0]
 	var gate := wall_point(g)
 	var out := direction(g)

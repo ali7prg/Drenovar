@@ -1,6 +1,6 @@
 Changing this file is the only push that may start the unsigned iOS test IPA build
 (.github/workflows/ios-repack.yml: Linux repack onto the pinned engine capsule,
-GitHub draft DRENOVAR-game-<build>.ipa) on branch codex/unified-1036-6.
+GitHub draft DRENOVAR-game-<build>.ipa) on branch codex/unified-1036-7.
 The build can also be started by hand (workflow_dispatch). Routine pushes never build.
 
 Build requested: 1022 (0.6.0), 2026-11-22, from the merged 1021 line with the forest
@@ -18,3 +18,4 @@ Build re-requested: 1023 (0.6.0), 2026-11-23: run 141 built the IPA but could no
 1036.5 (0.6.0) — private SideStore draft from the same revision as Windows PC1 RC10.
 1036.6 (0.6.0) — private SideStore draft from the same revision as Windows PC1 RC11, with the city fog fix.
 1036.6 validation — keep render height caches separate when a running game changes river profiles.
+1036.7 (0.6.0) — private SideStore draft from the same revision as Windows PC1 RC12. Check Tenerys II on both shores and retain ferry routes through the gates.

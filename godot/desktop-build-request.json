@@ -4,6 +4,6 @@
   "platforms": [
     "windows"
   ],
-  "note": "Windows 1035 pc2: eight realistic civilian faces, fitted collars and retargeted clothing, gait and intro framing.",
+  "note": "Windows 1035 pc2: eight realistic civilian faces, fitted collars and continuous cloth weights, gait and intro framing.",
   "qa": "godot/project/qa_civilian_portraits.gd"
 }

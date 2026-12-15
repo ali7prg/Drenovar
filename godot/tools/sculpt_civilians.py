@@ -373,6 +373,54 @@ for idx, role in enumerate(
             a["JOINTS_0"] = add(joint, "VEC4", 5123)
             a["WEIGHTS_0"] = add(weight, "VEC4")
         tri = arr(p["indices"]).reshape(-1, 3)
+        # Reweight complete garment panels (including seam duplicates), not
+        # individual triangles. Fade from the belt to the authored swing at the hem.
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+
+        joint, weight = arr(a["JOINTS_0"]), arr(a["WEIGHTS_0"])
+        points, inverse = np.unique(v.round(5), axis=0, return_inverse=True)
+        inverse = inverse.flatten()
+        faces = inverse[tri]
+        graph = coo_matrix(
+            (np.ones(faces.size), (faces.flatten(), np.roll(faces, 1, 1).flatten())),
+            shape=(len(points), len(points)),
+        )
+        _, labels = connected_components(graph, directed=False)
+        labels = labels[inverse]
+        controls = [i for i, n in enumerate(names) if n.startswith("Skirt")]
+        garment = (weight * np.isin(joint, controls)).sum(1)
+        for panel in np.unique(labels[garment > 0.25]):
+            mask = (labels == panel) & (v[:, 1] < 0.99)
+            if not mask.any():
+                continue
+            x, height, z = v[mask].T
+            amount = np.clip((0.99 - height) / 0.29, 0, 1)
+            amount *= [0.13, 0.28, 0.91, 0.75, 0.93, 0.90][idx]
+            # Follow the leading thigh across the apron and let the back trail.
+            front = np.clip(0.52 + z * 3.6, 0, 1)
+            side = np.clip(1 - abs(z) * 5, 0, 1) * np.clip((abs(x) - 0.06) * 6, 0, 1)
+            side_bone = np.where(
+                x >= 0, names.index("SkirtLeft"), names.index("SkirtRight")
+            )
+            joint[mask] = np.column_stack(
+                [
+                    np.full(len(x), names.index("Hips")),
+                    np.full(len(x), names.index("SkirtFront1")),
+                    np.full(len(x), names.index("SkirtBack1")),
+                    side_bone,
+                ]
+            )
+            weight[mask] = np.column_stack(
+                [
+                    1 - amount,
+                    amount * (1 - side) * front,
+                    amount * (1 - side) * (1 - front),
+                    amount * side,
+                ]
+            )
+        a["JOINTS_0"] = add(joint, "VEC4", 5123)
+        a["WEIGHTS_0"] = add(weight, "VEC4")
         centres = v[tri].mean(axis=1)
         tri = tri[
             centres[:, 1] < y - 0.056 + np.clip(abs(centres[:, 0]) - 0.075, 0, 0.04)

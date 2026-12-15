@@ -2867,7 +2867,12 @@ func update_battle_hud(now: float) -> void:
 	game.hud.show_battle(title, hp, hp_max, sub, true, clock)
 
 func on_battle_report(_report_id: String) -> void:
-	last_battle = game.client.battle()
+	# Ingest emits recentEvents before on_state. Preserve the pending report
+	# until on_state compares both snapshots and checks the shared result queue.
+	var incoming: Dictionary = game.client.battle()
+	if GraveScore.supports(incoming) and incoming.get("outcome","pending") != "pending":
+		return
+	last_battle = incoming
 
 # ------------------------------------------------------------------ boss
 ## Fight framing: the camera target between the boss and the squad's fighting spot (the squad

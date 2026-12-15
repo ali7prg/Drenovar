@@ -29,7 +29,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: desktop-builds-grave-release-${{ github.ref_name }}
+  group: desktop-builds-grave-verdict-${{ github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -71,7 +71,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/codex/drenovar-continuation-2026-11-15 ]]; then
             test "$revision" = 1
             test "$publish" = false
-            jq -e '.revision=="1" and .candidate==22 and .publish==false and .platforms==["windows"] and .qa=="qa/acceptance-1036/windows.py"' godot/desktop-build-request.json
+            jq -e '.revision=="1" and .candidate==23 and .publish==false and .platforms==["windows"] and .qa=="qa/acceptance-1036/windows.py"' godot/desktop-build-request.json
             test -s qa/acceptance-1036/windows.py
             grep -Fx 'application/file_version="0.6.0.1036"' godot/project/export_presets.cfg
             grep -Fx 'custom_features="drenovar_pc"' godot/project/export_presets.cfg
@@ -107,9 +107,9 @@ jobs:
           test -s godot/tools/qa_wire_body.gd
           test -s godot/tools/qa_wire_body.py
           test -s godot/project/qa_civilian_portraits.gd
-          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="desktop-v0.6.0-b1036-pc1-rc22") | .id')
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="desktop-v0.6.0-b1036-pc1-rc23") | .id')
           if [ -n "$existing" ]; then
-            echo "::error::desktop-v0.6.0-b1036-pc1-rc22 already exists. No replacement allowed."
+            echo "::error::desktop-v0.6.0-b1036-pc1-rc23 already exists. No replacement allowed."
             exit 1
           fi
       - name: Install Godot and the desktop export templates
@@ -241,7 +241,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=desktop-v0.6.0-b1036-pc1-rc22
+          tag=desktop-v0.6.0-b1036-pc1-rc23
           dist="$RUNNER_TEMP/dist"
           file=DRENOVAR-Windows-x64.zip
           check=SHA256.txt
@@ -256,7 +256,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/codex/drenovar-continuation-2026-11-15'
         with:
-          name: DRENOVAR-Windows-x64-RC22
+          name: DRENOVAR-Windows-x64-RC23
           path: |
             ${{ runner.temp }}/dist/DRENOVAR-Windows-x64.zip
             ${{ runner.temp }}/dist/SHA256.txt
@@ -279,8 +279,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {size: 1280x720, lang: en}
-          - {size: 1920x1080, lang: ru}
+          - {size: 1280x720, lang: en, part: 0}
+          - {size: 1920x1080, lang: ru, part: 1}
+          - {size: 1280x720, lang: ru, part: 2}
+          - {size: 1920x1080, lang: en, part: 3}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -288,7 +290,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: DRENOVAR-Windows-x64-RC22
+          name: DRENOVAR-Windows-x64-RC23
           path: ${{ runner.temp }}/artifact
       - name: Verify ZIP and PCK then open the email form with no account or live endpoints
         env:
@@ -296,12 +298,14 @@ jobs:
           EXPECTED_PCK_SHA256: ${{ needs.export.outputs.pck_sha }}
         run: python qa/acceptance-1036/windows.py 1036 ${{ matrix.size }} ${{ matrix.lang }}
       - name: Exercise the complete V6 report on the native Windows executable
-        if: matrix.lang == 'en'
+        if: always() && !cancelled()
+        env:
+          DRENOVAR_GRAVE_SLICE: ${{ matrix.part }}
         run: python qa/acceptance-1036/grave.py
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.lang == 'en'
+        if: always() && !cancelled()
         with:
-          name: Gravedigger-RC22-Windows
+          name: Gravedigger-RC23-Windows-${{ matrix.part }}
           path: ${{ runner.temp }}/grave
           retention-days: 2
           compression-level: 0
@@ -309,7 +313,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-1036-PC1-RC22-${{ matrix.size }}-${{ matrix.lang }}
+          name: Windows-1036-PC1-RC23-${{ matrix.size }}-${{ matrix.lang }}
           path: |
             ${{ runner.temp }}/standalone/reports/summary.json
             ${{ runner.temp }}/standalone/reports/??-first-launch-loading.png

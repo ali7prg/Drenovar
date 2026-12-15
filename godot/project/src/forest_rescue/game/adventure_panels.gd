@@ -987,6 +987,9 @@ func open_battle_result(fight: Dictionary) -> void:
 	var boss_fight := species == "ancient_maw"
 	var title := t("boss.victory") if boss_fight and outcome == "victory" else String(content.task(String(fight.get("siteId", "")), "defeat_guardian").get("resultText", "")) if outcome == "victory" else t("boss.retreat") if outcome == "retreat" else t("error.unverifiedBattle")
 	main.open_modal(content.species_name(species) if species == "ancient_maw" else content.species_name(species) + " · " + str(int(fight.get("level", 1))), "result")
+	var offline := boss_fight and "--gravedigger-replay" in OS.get_cmdline_user_args()
+	if offline:
+		title = t("boss.replay")
 	var big: Label = main.result_label(main.modal_body, content.species_name(species), 34, Color("#f1d28c"), true)
 	big.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var verdict: Label = main.result_label(main.modal_body, title, 19, Color("#becab2"))
@@ -1026,5 +1029,8 @@ func open_battle_result(fight: Dictionary) -> void:
 				parts.append("%s +%s" % [t("reward.resources." + key), content.format_amount(int(reward[key]))])
 		main.result_label(main.modal_body, String(content.task(site_id, "defeat_guardian").get("title", "")) + ": " + " · ".join(parts), 15, Color("#d9cdb2")).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	main.modal_footer.show()
-	var next_button: Button = main.panel_action(main.modal_footer, t("hud.continue"), close_then(func(): game.on_continue_pressed()))
+	var next_action: Callable = close_then(func(): game.on_continue_pressed())
+	if offline:
+		next_action = func(): main.get_tree().quit()
+	var next_button: Button = main.panel_action(main.modal_footer, t("boss.closeReplay" if offline else "hud.continue"), next_action)
 	next_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL

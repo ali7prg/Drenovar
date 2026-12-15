@@ -53,7 +53,7 @@ func _ready() -> void:
 	node.custom_aabb=AABB(Vector3(-24,-5,-24),Vector3(48,26,48))
 	add_child(node)
 	light.shadow_enabled=false
-	light.omni_range=8.
+	light.omni_range=9.8
 	add_child(light)
 	var matte:=StandardMaterial3D.new()
 	matte.vertex_color_use_as_albedo=true
@@ -167,7 +167,7 @@ func filament(zone: Array,k: int,t: float,fire: float,w: float) -> void:
 	if fade<.01:return
 	var glow:=exp(-absf(age)*7.)
 	var charging:=clampf(t/fire,0.,1.)
-	var tint:=WEB.lerp(RUBY,.24+.56*charging)
+	var tint:=WEB.lerp(RUBY,.18+.34*charging)
 	beam(start,end,w,Color(RUBY,.145*fade))
 	for dir in [-1.,1.]:
 		var off: Vector3=Vector3.RIGHT*w*dir
@@ -181,11 +181,11 @@ func filament(zone: Array,k: int,t: float,fire: float,w: float) -> void:
 			pos.y+=1.39-sin(PI*u)*(.52*(1.-charging)+.11+1.38*(1.-fade))
 			pos.x+=.07*cos(u*PI*12.+2.09*strand)+sin(u*PI*3.)*vibration*.39
 			pos.y+=.063*sin(u*PI*12.+2.09*strand)+.07*sin(t*14.+u*22.)*(1.-charging)
-			var hot:=exp(-34.*absf(charging-u))
+			var hot:=exp(-19.*absf(charging-u))
 			var colour:=tint.lerp(CREAM,maxf(hot,glow))
-			beam(prior,pos,.038+.038*glow+.032*hot,Color(colour*1.48,fade),Vector3.BACK)
+			beam(prior,pos,.048+.06*glow+.062*hot,Color(colour*1.85,fade),Vector3.UP)
 			if strand==0:
-				beam(prior,pos,.10+.23*glow,Color(RUBY,.24*fade),Vector3.UP)
+				beam(prior,pos,.152+.29*glow,Color(RUBY,(.28+.26*hot)*fade),Vector3.UP)
 			if strand==0:
 				if i%3==0:put(1,pos,Vector3(.117,.175,.117)*fade,WEB,0.)
 				if hot>.2 or glow>.25:
@@ -198,22 +198,28 @@ func grave(p: Vector3,r: float,age: float) -> void:
 	var k:=smoothstep(0.,2.28,age)
 	var f:=1.-smoothstep(2.87,3.89,age)
 	if f<=0.:return
-	ring(p,r,.115,Color(GOLD,.82*f))
+	ring(p,r,.158,Color(GOLD*1.38,.9*f))
+	ring(p,r-.28,.41,Color(GOLD,.20*f))
 	ring(p,r-.33,.048,Color(CREAM,f),clampf(age/2.8,0.,1.))
 	cracks(p,r,k,Color(GOLD,f))
 	for i in 24:
 		var a:=i*TAU/24.
 		var v:=Vector3(cos(a),0.,sin(a))
 		var base:=floor_at(p+v*r)
-		var h:=(.75+.37*sin(i*7.))*(.25+1.56*k)*f
+		var h:=(.85+.39*sin(i*7.))*(.25+1.7*k)*f
 		for j in 5:
 			var u:=(j+1)*.2
-			var b:=p+v.rotated(Vector3.UP,u*.18)*(r-.38*u*u)
+			var b:=p+v.rotated(Vector3.UP,u*.26)*(r-.57*u*u+.24*sin(u*PI))
 			b.y=floor_at(b).y+h*u
-			var long := (base.distance_to(b)+.16)
-			put(0,base.lerp(b,.5),Vector3(.43-u*.27,long*.90,.39-u*.24),Color(.185,.088,.032),u*.2)
-			beam(base,b,.146*(1.-u*.62),Color(.29,.135,.047,f),Vector3.BACK)
-			beam(base,b,.046*(1.-u*.7),Color(GOLD,.66*f),Vector3.RIGHT)
+			var thick := .275*(1.-u*.78)
+			var bark:=Color(.21+.08*sin(i),.103,.044,f)
+			beam(base,b,thick,bark,Vector3.BACK)
+			beam(base,b,thick*.94,bark,Vector3.RIGHT)
+			beam(base+v*thick*.45,b+v*thick*.45,.04*(1.-u*.65),Color(GOLD,.84*f),Vector3.BACK)
+			if j==2 and i%2==0:
+				var fork: Vector3 = b+Vector3.UP*.65*k*f-v*.68
+				beam(base,fork,.087,bark,Vector3.BACK)
+				beam(base,fork,.079,bark,Vector3.RIGHT)
 			base=b
 	for i in 8:
 		if age>.37+.235*i:
@@ -283,7 +289,7 @@ func draw(score: RefCounted,s: Dictionary) -> void:
 			grave(Score.point(c.zones[0]),c.radius,u)
 			light.light_color=GOLD
 			light.position=p+Vector3.UP*1.7
-			light.light_energy=2.5*s.charge+4.*s.thud
+			light.light_energy=4.*s.charge+6.*s.thud
 		elif c.attack=="funeral_toll":
 			for i in 3:filament(c.zones[i],i,u,2.+.45*i,c.radius)
 		else:

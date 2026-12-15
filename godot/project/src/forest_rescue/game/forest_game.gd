@@ -763,7 +763,7 @@ func guide() -> Dictionary:
 			var finale := next_task if next_task in ["begin_boss", "engage_boss", "finish_boss"] else ("begin_boss" if current_phase == "boss_unlocked" else "engage_boss")
 			var boss_fight := not fight.is_empty() and (String(fight.get("kind", "")) == "boss" or String(fight.get("species", "")) == "ancient_maw")
 			if finale == "finish_boss" or (boss_fight and String(fight.get("outcome", "")) == "victory"):
-				return finish_with(result, "boss.begin", "finish_boss", {}, content.text("objective.boss_active"))
+				return finish_with(result, "hud.continue", "finish_boss", {}, content.text("boss.victory"))
 			if node != BOSS_TARGET:
 				return finish_with(result, "boss.begin", "move", {"targetId":BOSS_TARGET}, content.text("boss.noPrisoners") if current_phase == "boss_unlocked" else content.text("objective.boss_active"))
 			if finale == "begin_boss":

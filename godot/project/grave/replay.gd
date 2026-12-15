@@ -105,8 +105,15 @@ func run(game: Node) -> void:
 	var gpu_ms := []
 	if rendered:
 		RenderingServer.viewport_set_measure_render_time(viewport_id,true)
+	# Each native QA machine advances the entire timeline. On software GPUs,
+	# only read back its assigned contiguous interval, with 1 s of overlap for warmup.
+	var window := OS.get_environment("DRENOVAR_GRAVE_SLICE")
+	var slice := int(window) if capture and window in ["0","1","2","3"] else -1
+	var start_frame := 0 if slice<0 else slice*250
+	var stop_frame := 20000 if slice<0 or slice==3 else start_frame+250
 	var began := Time.get_ticks_usec()
 	var settled := false
+	var verdict := false
 	var t := 0.
 	var n := 0
 	while true:
@@ -118,6 +125,10 @@ func run(game: Node) -> void:
 		else:
 			t=(Time.get_ticks_usec()-began)*.000001
 		if t>duration+1.65:break
+		var save_frame := n>=start_frame and n<stop_frame
+		var draw_frame := rendered and n>=start_frame-20 and n<stop_frame
+		if slice>=0 and rendered:
+			RenderingServer.render_loop_enabled=draw_frame
 		var before := Time.get_ticks_usec()
 		forest.client.manual_clock_ms=start+t*1000.
 		if t>=duration and not settled:
@@ -129,11 +140,14 @@ func run(game: Node) -> void:
 		if still:
 			await get_tree().process_frame
 			game.stage.update_camera(.05,true)
-		if rendered:
+		if draw_frame:
 			await RenderingServer.frame_post_draw
+		if settled and game.modal.visible:
+			verdict=true
 		var usec := Time.get_ticks_usec()-before
-		frame_times.append(usec)
-		if rendered:
+		if save_frame:
+			frame_times.append(usec)
+		if draw_frame and save_frame:
 			cpu_ms.append(RenderingServer.viewport_get_measured_render_time_cpu(viewport_id))
 			gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(viewport_id))
 		var body: RefCounted=forest.actors.grave_body
@@ -143,22 +157,23 @@ func run(game: Node) -> void:
 		peak_objects=maxi(peak_objects,int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
 		peak_memory=maxf(peak_memory,Performance.get_monitor(Performance.MEMORY_STATIC))
 		peak_vram=maxf(peak_vram,Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
-		if n%20==0 or still:
+		if save_frame and (n%20==0 or still):
 			print("GRAVE frame ",n," t=",snappedf(t,.01)," ",body.state," ",body.foot_error," ms=",usec*.001)
 			samples.append([t,body.state,body.foot_error,usec])
-		if rendered and (capture or still):
+		if save_frame and draw_frame and (capture or still):
 			var image := get_viewport().get_texture().get_image()
 			if image.save_jpg(output.path_join("%05d.jpg"%n),.93)!=OK:
 				fail("could not save frame")
 				return
 		n+=1
+	RenderingServer.render_loop_enabled=true
 	frames=n
-	var stats := {"cpu_render_ms":cpu_ms,"gpu_render_ms":gpu_ms,"frames":n,"timer_usec":frame_times,"samples":samples,"mode":"stills" if still else ("fixed" if capture or fast else "realtime"),"fps_clock":RATE,"peak_draws":peak_draws,"peak_primitives":peak_objects,"peak_static":peak_memory,"peak_video":peak_vram,"max_ik_error":max_error,"states":poses,"cpu":OS.get_processor_name(),"system":OS.get_name(),"renderer":RenderingServer.get_video_adapter_name(),"size":str(get_viewport().size),"settled":settled}
+	var stats := {"slice":slice,"first_frame":start_frame,"saved":frame_times.size(),"cpu_render_ms":cpu_ms,"gpu_render_ms":gpu_ms,"frames":n,"timer_usec":frame_times,"samples":samples,"mode":"stills" if still else ("fixed" if capture or fast else "realtime"),"fps_clock":RATE,"peak_draws":peak_draws,"peak_primitives":peak_objects,"peak_static":peak_memory,"peak_video":peak_vram,"max_ik_error":max_error,"states":poses,"cpu":OS.get_processor_name(),"system":OS.get_name(),"renderer":RenderingServer.get_video_adapter_name(),"size":str(get_viewport().size),"settled":settled,"verdict":verdict}
 	if not output.is_empty():
 		var file := FileAccess.open(output.path_join("stats.json"),FileAccess.WRITE)
 		file.store_string(JSON.stringify(stats))
 		file.close()
-	if not settled or not poses.has("Death") or not poses.has("Ultimate 1") or not poses.has("Ultimate 2"):
+	if not settled or not verdict or not poses.has("Death") or not poses.has("Ultimate 1") or not poses.has("Ultimate 2"):
 		fail(str(poses))
 		return
 	print("GRAVE_PASS ",frames," ",poses)

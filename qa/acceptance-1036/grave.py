@@ -16,5 +16,8 @@ report = log.read_text(encoding="utf-8", errors="replace")
 print(report[-1800:])
 assert p.returncode == 0 and "GRAVE_PASS" in report and "SCRIPT ERROR:" not in report
 s = json.loads((out / "stats.json").read_text(encoding="utf-8"))
-assert len(list(out.glob("*.jpg"))) == s["frames"] and s["frames"] > 900
+part = int(os.environ["DRENOVAR_GRAVE_SLICE"])
+assert s["slice"] == part and s["frames"] == 1001 and s["verdict"]
+want = {f"{i:05}.jpg" for i in range(250*part,250*(part+1)+(part==3))}
+assert {p.name for p in out.glob("*.jpg")} == want and len(want) == s["saved"]
 assert s["settled"] and all(k in s["states"] for k in ("Death","Ultimate 1","Ultimate 2","Double Pierce"))

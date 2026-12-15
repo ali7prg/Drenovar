@@ -90,6 +90,23 @@ func run() -> void:
 	await create_timer(2.0).timeout
 	check(game.attempts == 2 and not game.command_in_progress and game.commands_in_flight.is_empty(), "no retry after switch")
 	check(deliveries.size() == 1 and deliveries[0].get("cancelled",false) and forest.pending.is_empty(), "forest retry stopped")
+	# Reinstall or restore a second time with the same server-confirmed city.
+	# The label is intentionally identical on B. No match by name is allowed.
+	var recovered := Vault.new_session()
+	var other_a := Vault.new_session()
+	flow.vault.remember(a, {"playerId":"A","nickname":"same"})
+	flow.vault.remember(other_a, {"playerId":"A","nickname":"same"})
+	flow.vault.remember(b, {"playerId":"B","nickname":"same"})
+	flow.remember_verified(recovered, {"playerId":"A","nickname":"same"})
+	flow.vault.set_active(recovered)
+	check(flow.vault.profile(a).is_empty() and flow.vault.profile(other_a).is_empty(), "only the new recovery key remains")
+	check(flow.vault.profile(b).get("playerId") == "B" and flow.vault.profile(recovered).get("playerId") == "A", "same label kept distinct")
+	flow.vault.forget_profile(recovered)
+	check(flow.vault.active().is_empty() and flow.vault.profiles().all(func(entry):return entry.get("playerId") != "A"), "local sign-out leaves no stale key")
+	var guest_key := Vault.new_session()
+	flow.vault.remember(guest_key)
+	flow.remember_verified(Vault.new_session(), {"playerId":""})
+	check(not flow.vault.profile(guest_key).is_empty(), "no merging unconfirmed profiles")
 	game.queue_free()
 	for i in 4: await process_frame
 	print(JSON.stringify({"checks":checks,"failed":failed}))

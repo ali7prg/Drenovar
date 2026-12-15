@@ -17,3 +17,4 @@ Build re-requested: 1023 (0.6.0), 2026-11-23: run 141 built the IPA but could no
 2026-12-15 · 1036.3 owner draft only. Production geometry 1035 and email accounts, isolated bundle.
 2026-12-15 · Retry 1036.3 after correcting camera teardown in the terrain test, draining forest loaders and verifying stale player selection recovery.
 2026-12-15 · 1036.4 isolated owner draft. Restore a migrated settlement only after Site approval, link email and cancel interrupted scene setup.
+2026-12-15 · Finish confirmed-player deduplication on recovery, verify sign-out and expired browser challenges before packaging.

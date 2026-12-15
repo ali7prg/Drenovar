@@ -776,6 +776,10 @@ func recover_profile(item: Dictionary, generation: int) -> String:
 		var exchange: Dictionary = await ui.send_request("native/exchange", {"proof": item.proof}, true, 15.0, "", ui.OLD_SERVER)
 		if not recovery_current(item, generation):
 			return expired
+		if int(exchange.get("httpStatus", 0)) == 410:
+			vault.data.erase("pending_legacy")
+			await vault.save()
+			return expired
 		if exchange.get("pending", false):
 			return Lang.t("Подтверждение ещё не получено. Завершите вход в браузере.")
 		var prior := str(exchange.get("session", ""))
@@ -810,7 +814,7 @@ func recover_profile(item: Dictionary, generation: int) -> String:
 	if not migrated:
 		return missing
 	var before := vault.data.duplicate(true)
-	vault.remember(key, me)
+	remember_verified(key, me)
 	vault.set_active(key)
 	vault.set_stage("done")
 	vault.data.erase("pending_legacy")
@@ -822,6 +826,16 @@ func recover_profile(item: Dictionary, generation: int) -> String:
 	if await open_profile(key) and str(ui.session) == key and str(ui.player_id) == str(me.playerId) and ui.state.get("playerId") == me.playerId:
 		show_recovered(me, key)
 	return ""
+
+# Only a server-confirmed, nonempty player ID can replace older device
+# keys. Otherwise a second recovery could leave a second entry after sign-out.
+func remember_verified(key: String, profile: Dictionary) -> void:
+	var id := str(profile.playerId) if profile.get("playerId") is String else ""
+	if not id.is_empty():
+		for entry: Dictionary in vault.profiles().duplicate():
+			if entry.get("session", "") != key and entry.get("playerId") == id:
+				vault.forget_profile(str(entry.session))
+	vault.remember(key, profile)
 
 func show_recovered(me: Dictionary, key: String) -> void:
 	ui.open_modal(Lang.t("Город восстановлен"), "account")
@@ -1197,11 +1211,7 @@ func signed_in(answer: Dictionary, session: String, purpose: String) -> void:
 		return
 	if answer.get("signedIn", false) and answer.get("profile") is Dictionary:
 		var before := vault.data.duplicate(true)
-		# The same settlement already saved on this device under an older key: one entry is enough.
-		for entry: Dictionary in vault.profiles().duplicate():
-			if entry.get("session", "") != session and str(entry.get("playerId", "")) == str(answer.profile.get("playerId", "")) and not str(entry.get("playerId", "")).is_empty():
-				vault.forget_profile(str(entry.session))
-		vault.remember(session, answer.profile)
+		remember_verified(session, answer.profile)
 		vault.set_active(session)
 		vault.set_stage("done")
 		vault.data.pending_guest = ""

@@ -1,9 +1,8 @@
 {
-  "revision": "2",
-  "publish": true,
-  "platforms": [
-    "windows"
-  ],
-  "note": "Windows 1035 pc2: eight realistic civilian faces, fitted collars and continuous cloth weights, articulated hands, symmetric IK strides and intro framing.",
-  "qa": "godot/project/qa_civilian_portraits.gd"
+  "revision": "1",
+  "candidate": 13,
+  "publish": false,
+  "platforms": ["windows"],
+  "note": "Private Windows 1036 PC1 RC13. Paired with SideStore 1036.8. Check the new surface textures, field controls and forest interactions.",
+  "qa": "qa/acceptance-1036/windows.py"
 }

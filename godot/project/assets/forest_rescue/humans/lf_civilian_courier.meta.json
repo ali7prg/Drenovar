@@ -1,16 +1,11 @@
 {
   "id": "lf_civilian_courier",
-  "generation": "v2 image-based (painted turnaround silhouettes + template depth, painting projection)",
+  "generation": "v3 skinned portrait and wrist geometry on painted v2 body",
   "rig": "human_shared",
   "tris": {
-    "LOD0": 11903,
-    "LOD1": 5877,
+    "LOD0": 17194,
+    "LOD1": 7416,
     "LOD2": 2134
-  },
-  "budget": {
-    "LOD0": 12000,
-    "LOD1": 6000,
-    "LOD2": 2200
   },
   "bones": {
     "deform": 50,
@@ -294,5 +289,10 @@
     "material": "lf_civilian_courier_hair_cards (alphaMode MASK 0.5, double sided)",
     "atlas": "forest_rescue/blender/textures/humans/lf_civilian_courier_hair_cards.png",
     "source": "strand clumps cut from the painted hair outline of the portrait inset"
+  },
+  "originalBodyBudget": {
+    "LOD0": 12000,
+    "LOD1": 6000,
+    "LOD2": 2200
   }
 }

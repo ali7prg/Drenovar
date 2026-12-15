@@ -1,16 +1,11 @@
 {
   "id": "lf_civilian_quarry_worker",
-  "generation": "v2 image-based (painted turnaround silhouettes + template depth, painting projection)",
+  "generation": "v3 skinned portrait and wrist geometry on painted v2 body",
   "rig": "human_shared",
   "tris": {
-    "LOD0": 11905,
-    "LOD1": 5877,
+    "LOD0": 16401,
+    "LOD1": 7229,
     "LOD2": 2134
-  },
-  "budget": {
-    "LOD0": 12000,
-    "LOD1": 6000,
-    "LOD2": 2200
   },
   "bones": {
     "deform": 50,
@@ -294,5 +289,10 @@
     "material": "lf_civilian_quarry_worker_hair_cards (alphaMode MASK 0.5, double sided)",
     "atlas": "forest_rescue/blender/textures/humans/lf_civilian_quarry_worker_hair_cards.png",
     "source": "strand clumps cut from the painted hair outline of the portrait inset"
+  },
+  "originalBodyBudget": {
+    "LOD0": 12000,
+    "LOD1": 6000,
+    "LOD2": 2200
   }
 }

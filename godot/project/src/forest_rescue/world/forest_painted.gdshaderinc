@@ -16,6 +16,7 @@ render_mode unshaded, cull_disabled, depth_draw_opaque;
 #endif
 
 uniform sampler2D albedo_texture : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool portrait = false;
 uniform vec4 albedo_color : source_color = vec4(1.0);
 uniform bool use_albedo_texture = true;
 // glTF baseColorTexture.texCoord == 1 (props whose painting projection lives in TEXCOORD_1:
@@ -160,6 +161,9 @@ void vertex() {
 
 void fragment() {
 	vec4 c = albedo_color;
+	if (portrait) {
+		c.rgb = OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2));
+	}
 	if (use_albedo_texture) {
 		vec2 uv_a = albedo_uv2 ? UV2 : UV;
 #ifdef CUTOUT

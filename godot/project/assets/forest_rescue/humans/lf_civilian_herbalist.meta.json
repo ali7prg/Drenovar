@@ -1,16 +1,11 @@
 {
   "id": "lf_civilian_herbalist",
-  "generation": "v2 image-based (painted turnaround silhouettes + template depth, painting projection)",
+  "generation": "v3 skinned portrait and wrist geometry on painted v2 body",
   "rig": "human_shared",
   "tris": {
-    "LOD0": 11781,
-    "LOD1": 5819,
+    "LOD0": 16462,
+    "LOD1": 7195,
     "LOD2": 2132
-  },
-  "budget": {
-    "LOD0": 12000,
-    "LOD1": 6000,
-    "LOD2": 2200
   },
   "bones": {
     "deform": 50,
@@ -284,5 +279,10 @@
       "cloth_bones": "neutral while the morph is on (cage_sit; stand_up until the morph is off, then blended back)",
       "mean_delta_m": 0.213
     }
+  },
+  "originalBodyBudget": {
+    "LOD0": 12000,
+    "LOD1": 6000,
+    "LOD2": 2200
   }
 }

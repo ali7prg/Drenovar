@@ -320,6 +320,9 @@ func apply_look() -> void:
 			if material == null:
 				continue
 			var material_name := String(material.resource_name)
+			if material_name.ends_with("_portrait"):
+				# Preserve eyes and locks within the two authored close-up levels.
+				mesh.lod_bias = 4.0
 			if material_name.ends_with("_glow"):
 				var glow := material.duplicate() as Material
 				if glow is BaseMaterial3D:

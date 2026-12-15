@@ -6,7 +6,7 @@ extends Node3D
 ## * Models: the skinned civilians of «Лес потерянных» (assets/forest_rescue/humans/
 ##   lf_civilian_*.glb, one shared rig) loaded through ActorRig (threaded, one load at a time,
 ##   painted look, look variation through the variant mask, Bag accessory hidden for some).
-##   LOD2 (2.1k triangles) at the city zooms, LOD1 (5.9k) when zoomed in below LOD_NEAR_ZOOM.
+##   Full detail at close range, medium on streets, original low-poly crowd in the wide view.
 ## * Walking: only on the town plan (src/town_plan.gd): the street centre lines split at every
 ##   crossing, the town square as an open area, and one path per yard from its street exit to
 ##   the building's door. Every edge is checked once per layout against building bodies, gate
@@ -52,7 +52,8 @@ const RAMP := 0.45
 const TURN_WINDOW := 0.9
 const STEP_IN := 0.65
 const STEP_SECONDS := 0.7
-const LOD_NEAR_ZOOM := 40.0
+const LOD_NEAR_ZOOM := 36.0
+const LOD_STREET_ZOOM := 55.0
 ## Free space kept to a gate post and a tree trunk (m); buildings: town_solids.json.
 const POST_CLEAR := 0.6
 const TREE_CLEAR := 1.1
@@ -3274,9 +3275,12 @@ func present(t: float) -> void:
 	last_time = t
 	var camera: Camera3D = stage.camera
 	var zoom: float = stage.camera_zoom
-	if lod_level == 2 and zoom < LOD_NEAR_ZOOM - 3.0:
+	# Separate entry and exit thresholds prevent flicker while easing the camera.
+	if zoom < LOD_NEAR_ZOOM - 2.0 or (lod_level == 0 and zoom < LOD_NEAR_ZOOM + 2.0):
+		lod_level = 0
+	elif zoom < LOD_STREET_ZOOM - 3.0 or (lod_level != 2 and zoom < LOD_STREET_ZOOM + 3.0):
 		lod_level = 1
-	elif lod_level == 1 and zoom > LOD_NEAR_ZOOM + 3.0:
+	else:
 		lod_level = 2
 	var shadows := zoom < SHADOW_ZOOM - 3.0 or (cast_real_shadows and zoom < SHADOW_ZOOM + 3.0)
 	if shadows != cast_real_shadows:

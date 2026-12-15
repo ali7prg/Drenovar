@@ -1,9 +1,9 @@
 {
-  "revision": "1",
+  "revision": "2",
   "publish": true,
   "platforms": [
     "windows"
   ],
-  "note": "PC build 1035, revision 1, Windows only: build 1034 plus the creatures (Viking Rise style beast window, per-species voices, full-body attack, hit and death clips, fight VFX round 3).",
-  "qa": "HANDOFF/ANIMALS-1035-RU.md"
+  "note": "Windows 1035 pc2: civilian faces, clothing, gait and intro framing.",
+  "qa": "godot/runtime-audit-1035/RELEASE-PC-RU.md"
 }

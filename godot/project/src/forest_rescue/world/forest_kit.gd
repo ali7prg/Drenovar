@@ -426,6 +426,8 @@ static func painted_material(original: Material, has_colors: bool, k: float, win
 	var material := ShaderMaterial.new()
 	material.shader = CUTOUT_SHADER if cutout else WIND_SHADER
 	material.resource_name = base.resource_name
+	if name.ends_with("_portrait"):
+		material.set_shader_parameter("portrait", true)
 	var albedo: Texture2D = base.albedo_texture
 	if name == "lf_bark_fallen" and ResourceLoader.exists(FALLEN_BARK_V2):
 		albedo = load(FALLEN_BARK_V2)

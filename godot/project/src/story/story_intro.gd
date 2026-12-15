@@ -556,7 +556,11 @@ func walk(id: String, points: Array, speed: float, clip: Array, end_clip: Array 
 	walkers[id] = {"path": path, "segment": 0, "speed": speed, "end_clip": end_clip, "end_yaw": end_yaw, "lift": lift}
 	actor_y_offset[id] = lift
 	var natural := actor.ground_speed(String(clip[0]), speed) if not clip.is_empty() else speed
-	var rate := clip_speed if clip_speed > 0.0 else clampf(speed / maxf(natural, 0.1), 0.55, 1.6)
+	# A shorter skeleton covers less ground per step. Explicit stunt timings stay fixed.
+	var civilian := actor.asset_path.contains("/lf_civilian_")
+	if civilian:
+		natural *= actor.model_scale
+	var rate := clip_speed if clip_speed > 0.0 else clampf(speed / maxf(natural, 0.1), 0.55, 2.3 if civilian else 1.6)
 	if not clip.is_empty():
 		actor.play(clip, 0.18, false, rate)
 
@@ -891,8 +895,8 @@ func script_timeline() -> void:
 		walk("danko", [lane_mid, tire_at], 3.4, ["lf_story_run"], []))
 	# A close profile track as he comes in (so the run reads), then the forecourt with the family at the
 	# door, then in on the catch.
-	cam(56.5, "danko", 7.0, side * 1.6, town_yaw, TOWN_PITCH)
-	cam(58.6, "danko", 7.6, side * 1.9, town_yaw, TOWN_PITCH)
+	cam(56.5, "danko", 5.8, side * 1.1 + Vector3.UP * 0.35, town_yaw, 34.0)
+	cam(58.6, "danko", 6.6, side * 1.5 + Vector3.UP * 0.25, town_yaw, 38.0)
 	cam(60.3, p3(door2 - side2 * 1.6 + out2 * 0.7), 9.5, Vector3.ZERO, town_yaw, TOWN_PITCH)
 	cam(trip_t - 0.7, p3(door2 - side2 * 1.6 + out2 * 0.7), 9.5, Vector3.ZERO, town_yaw, TOWN_PITCH)
 	cam(trip_t + 0.8, p3(fallen.lerp(catch_at, 0.5) + out2 * 0.2), 5.6, Vector3.ZERO, town_yaw, TOWN_PITCH)
@@ -928,7 +932,7 @@ func script_timeline() -> void:
 	at(64.8 + D, func() -> void:
 		walk("ostap", [bench2 - side2 * 1.0 + out2 * 0.6], 1.0, ["lf_civilian_follow"], ["lf_civilian_wait"], atan2(side2.x, side2.y))
 		walk("mitya", [bench2 + out2 * 1.1 - side2 * 0.25], 1.6, ["lf_story_carry_cup"], ["lf_story_offer"], atan2(-out2.x, -out2.y)))
-	cam(64.6 + D, p3(bench2 + side2 * 0.9 + out2 * 1.1), 6.4, Vector3.ZERO, town_yaw + 15.0, TOWN_PITCH)
+	cam(64.6 + D, p3(bench2 + side2 * 0.9 + out2 * 1.1), 5.5, Vector3.UP * 0.4, town_yaw + 15.0, 34.0)
 	at(66.8 + D, func() -> void:
 		play("danko", ["lf_story_show_wrist"], 0.25)
 		play("mitya", ["lf_story_point_low"], 0.2)
@@ -1077,8 +1081,16 @@ func update_walkers(delta: float) -> void:
 				remaining = 0.0
 		actor.position = p3(position, float(state.get("lift", 0.0)) + cage_lift(position))
 		if heading != Vector2.ZERO and not state.get("keep_yaw", false):
+			# Look ahead by a fraction of a step, without changing the timed path.
+			var next := int(state.segment) + 1
+			if next + 1 < path.size() and actor.asset_path.contains("/lf_civilian_"):
+				var corner: Vector2 = path[next]
+				var outgoing := (Vector2(path[next + 1]) - corner).normalized()
+				var reach := clampf(float(state.speed) * 0.19, 0.18, 0.65)
+				if outgoing != Vector2.ZERO and heading.dot(outgoing) > -0.95:
+					heading = heading.slerp(outgoing, 0.65 * (1.0 - smoothstep(0.0, reach, position.distance_to(corner))))
 			var yaw := atan2(heading.x, heading.y)
-			actor.rotation.y = lerp_angle(actor.rotation.y, yaw, minf(1.0, delta * 9.0))
+			actor.rotation.y = lerp_angle(actor.rotation.y, yaw, 1.0 - exp(-delta * 10.0))
 		if int(state.segment) >= path.size() - 1:
 			walkers.erase(id)
 			var end_clip: Array = state.end_clip

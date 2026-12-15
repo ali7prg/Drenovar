@@ -1,0 +1,74 @@
+name: Windows native archive verification 1036 RC9
+on:
+  push:
+    branches: [codex/windows-1036-9-review]
+    paths: ['qa/acceptance-1036/**', '.github/workflows/acceptance-1036.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            qa/windows-1033
+            qa/acceptance-1036
+          persist-credentials: false
+      - name: Staging version discovery and unauthenticated map checks only
+        run: node qa/acceptance-1036/discovery.mjs
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {build: '1035', size: 1280x720, lang: en}
+          - {build: '1036', size: 1280x720, lang: en}
+          - {build: '1036', size: 1920x1080, lang: ru}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: qa/acceptance-1036
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: matrix.build == '1036'
+        with:
+          github-token: ${{ github.token }}
+          name: drenovar-pc-1036-pc1
+          run-id: 49394416588
+          path: ${{ runner.temp }}/artifact
+      - name: Verify ZIP and run its own executable with the graphical first-launch route
+        run: python qa/acceptance-1036/windows.py ${{ matrix.build }} ${{ matrix.size }} ${{ matrix.lang }}
+      - name: First-launch previews from the game viewport only
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($png in (Get-ChildItem "$env:RUNNER_TEMP/standalone/reports/*.png" | Where-Object {$_.Name -match '^\d\d-(first-launch-loading|save-window)\.png$'})) {
+            $src = [System.Drawing.Image]::FromFile($png.FullName)
+            $thumb = [System.Drawing.Bitmap]::new($src, 768, [int](768 * $src.Height / $src.Width))
+            $stream = [IO.MemoryStream]::new()
+            $thumb.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            $base = [Convert]::ToBase64String($stream.ToArray())
+            Write-Host "VIEW $($png.Name) $($src.Width)x$($src.Height)"
+            for ($i=0; $i -lt $base.Length; $i+=4096) {
+              Write-Host ("PIXELS " + $base.Substring($i,[Math]::Min(4096,$base.Length-$i)))
+            }
+            $src.Dispose()
+            $stream.Dispose()
+            $thumb.Dispose()
+          }
+      - name: Archive measured results and original first-launch screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-${{ matrix.build }}-${{ matrix.size }}-${{ matrix.lang }}
+          path: |
+            ${{ runner.temp }}/standalone/reports/summary.json
+            ${{ runner.temp }}/standalone/reports/??-save-window.png
+            ${{ runner.temp }}/standalone/reports/??-first-launch-loading.png
+          retention-days: 14

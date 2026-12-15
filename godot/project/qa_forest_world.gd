@@ -5,6 +5,8 @@ extends SceneTree
 ## masks, layout/remap invariants, chunk selection + pinning, fog bit layout (fog.mjs), locked
 ## projection, heights continuity and the WORLD_API surface.
 
+const BeastGlades = preload("res://src/beasts/beast_glades.gd")
+const YardRule = preload("res://src/trees/yard_rule.gd")
 const ForestFlags = preload("res://src/forest_rescue/world/forest_flags.gd")
 const ForestMasks = preload("res://src/forest_rescue/world/forest_masks.gd")
 const ForestFog = preload("res://src/forest_rescue/world/forest_fog.gd")
@@ -176,7 +178,21 @@ func run() -> void:
 	# Spiral-row metric: nearest-neighbour regularity of outer instances vs. the legacy layout.
 	var layout: Dictionary = world.layout
 	check(layout.get("layoutId", "") == Rules.LAYOUT_ID and int(layout.get("layoutVersion", 0)) == Rules.LAYOUT_VERSION, "layout id/version mismatch")
-	check(layout.resourceRemap.size() == n, "remap table must cover every outer resource id (%d vs %d)" % [layout.resourceRemap.size(), n])
+	# The static remap retains trees covered by a moving lair. Check the
+	# actual IDs, including every reserved slot, instead of comparing totals.
+	var glades := BeastGlades.lines_of(data.demo.encounters)
+	var reserved := 0
+	for id in layout.resourceRemap:
+		if ids.has(id):
+			continue
+		check(woods.has(id) and BeastGlades.covers(YardRule.drawn_spot(woods[id]), 0.0, glades),
+			"outer tree missing outside a glade: " + id)
+		reserved += 1
+	for id in ids:
+		var original: Array = woods[id].p
+		if maxf(absf(original[0]), absf(original[2])) > 56.0:
+			check(layout.resourceRemap.has(id), "missing remap for " + id)
+	check(layout.resourceRemap.size() == n + reserved, "remap must cover visible and reserved outer trees")
 	# ---- Felled → stump at the remapped position, still pickable -----------------------------
 	var some_outer := ""
 	for id in layout.resourceRemap:
@@ -373,11 +389,17 @@ func run() -> void:
 				outside += 1
 	check(outside >= 1 and outside <= 4, "entrance corridor opens only a few cells beyond the town (%d)" % outside)
 	# ---- Locked projection hides POIs; unlocking never clears the forest by itself ------------
-	# The demo's Tenerys II patrol reveals terrain at site 12. A clear field gives no access
-	# to adventure actors, cages or mechanisms, including those exempt from fog culling.
+	# The new southern clearing no longer opens the terrain at site 12.
+	# Replay a patrol over the site explicitly to test both fog states.
 	world.apply_adventure({})
 	check(world.is_locked(), "no adventure → locked")
 	var overlap: Vector3 = world.atlas.site_by_id["lf_site_12"].center
+	check(not world.fog_cleared_at(overlap.x, overlap.z), "southern patrol keeps site 12 hidden")
+	var patrol := [{"map":"city", "position":{"x":overlap.x, "z":overlap.z},
+		"patrol":[{"x":overlap.x + 2.0, "z":overlap.z}]}]
+	world.apply_state_hint({"encounters": patrol})
+	while world.fog.target_pending():
+		await process_frame
 	for site in world.atlas.sites:
 		check(world.fog_cleared_at(site.center.x, site.center.z) == (site.id == "lf_site_12"),
 			"only the patrol's ground is clear while locked: " + site.id)
@@ -392,7 +414,7 @@ func run() -> void:
 	check(world.fog_cleared_at(0, 0) and world.fog_cleared_at(-50, 50), "town must stay clear while locked")
 	var locked_adv := {"access": {"unlocked": false, "hallLevel": 2}, "fog": {"visibleBase64": Marshalls.raw_to_base64(town), "revision": 3},
 		"intro": {"status": "pending"}, "pois": []}
-	world.apply_state_hint({"adventure": locked_adv, "encounters": data.demo.encounters})
+	world.apply_state_hint({"adventure": locked_adv, "encounters": patrol})
 	while world.fog.target_pending():
 		await process_frame
 	check(world.fog.target_bits == world.displayed_bits, "rendered fog follows the restored patrol")

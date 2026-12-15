@@ -7718,6 +7718,8 @@ func _process(delta: float) -> void:
 		if login_link_used and not login_proof.is_empty():
 			await finish_login()
 		elif connected() and (not player_id.is_empty() or restoring_session):
+			if not restoring_session and forest_game != null and forest_game.artifact_arrival_pending():
+				return
 			await poll_account_state()
 
 const IDLE_SLOW_AFTER_MS := 90000

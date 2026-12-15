@@ -1,8 +1,8 @@
 {
   "revision": "1",
-  "candidate": 23,
+  "candidate": 24,
   "publish": false,
   "platforms": ["windows"],
-  "note": "Windows 1036 PC1 RC23. The Gravedigger. Result deduplication, root crown and offline replay QA. Includes RC20 cavalry and recruitment changes.",
+  "note": "Windows 1036 PC1 RC24. Gravedigger cinematics, leg rig, impact effects, battle HUD and full native replay.",
   "qa": "qa/acceptance-1036/windows.py"
 }

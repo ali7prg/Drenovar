@@ -678,6 +678,11 @@ func build_battle_header() -> void:
 	back.anti_aliasing = true
 	battle_bar.add_theme_stylebox_override("fill", fill)
 	battle_bar.add_theme_stylebox_override("background", back)
+	standard_plate = battle_header.get_theme_stylebox("panel")
+	standard_fill = fill
+	standard_back = back
+	battle_header.draw.connect(draw_legend)
+	battle_bar.draw.connect(draw_vitality)
 	column.add_child(battle_bar)
 	battle_sub = Style.label("", 13, Color("#ffd49a"), false, 0)
 	battle_sub.clip_text = true
@@ -685,10 +690,86 @@ func build_battle_header() -> void:
 	column.add_child(battle_sub)
 	battle_header.hide()
 
+# The same interactive retreat button and ProgressBar are used for every
+# encounter. The legendary frame is paint only, with actual 70/35% breakpoints.
+var standard_plate: StyleBox
+var standard_back: StyleBox
+var standard_fill: StyleBox
+
+func draw_legend() -> void:
+	if not legendary_mode:return
+	var w:=battle_header.size.x
+	var h:=battle_header.size.y
+	# Transparent wings, opaque under the words, clear of the arena.
+	var dusk:=Color(.041,.026,.022,.91)
+	var clear:=Color(.041,.026,.022,0.)
+	for pair in [[-65.,33.,clear,dusk],[33.,w-33.,dusk,dusk],[w-33.,w+65.,dusk,clear]]:
+		var a: float=pair[0]
+		var b: float=pair[1]
+		var l: Color=pair[2]
+		var r: Color=pair[3]
+		battle_header.draw_polygon(PackedVector2Array([Vector2(a,-16),Vector2(b,-16),Vector2(b,h-5),Vector2(a,h-5)]),PackedColorArray([l,r,r,l]))
+		battle_header.draw_polygon(PackedVector2Array([Vector2(a,h-5),Vector2(b,h-5),Vector2(b,h+18),Vector2(a,h+18)]),PackedColorArray([l,r,clear,clear]))
+	for side in [-1.,1.]:
+		var x:=w*.5
+		for strand in 3:
+			var edge:=Vector2(x+side*(w*.5-17.+strand*9.),41.)
+			battle_header.draw_polyline(PackedVector2Array([edge,edge+Vector2(side*21.,-6.-strand*3.),edge+Vector2(side*38.,-4.-strand*5.),edge+Vector2(side*53.,-12.-strand*7.)]),Color("#be9358"),1.4,true)
+			battle_header.draw_line(Vector2(x+side*(149.-strand*5.),21.+strand*3.),Vector2(x+side*(164.-strand*4.),15.+strand*3.),Color("#cf9e61"),1.,true)
+
+func jewel(center: Vector2, wide: float, tall: float, tint: Color) -> void:
+	var corners:=PackedVector2Array([center+Vector2.LEFT*wide,center+Vector2.UP*tall,center+Vector2.RIGHT*wide,center+Vector2.DOWN*tall])
+	battle_bar.draw_polygon(corners,PackedColorArray([tint,tint.lightened(.26),tint,tint.darkened(.5)]))
+
+func draw_vitality() -> void:
+	if not legendary_mode:return
+	var w:=battle_bar.size.x
+	var y:=battle_bar.size.y*.5
+	var extent:=w*battle_bar.ratio
+	for edge in [-1.,1.]:
+		var v:=Vector2(0,y+edge*6.5)
+		battle_bar.draw_line(v,v+Vector2(w,0),Color("#b89158"),1.5,true)
+	battle_bar.draw_rect(Rect2(0,y-5.7,w,11.4),Color("#17080b"))
+	if extent>0.:
+		battle_bar.draw_rect(Rect2(0,y-5.,extent,10),Color("#771323"))
+		battle_bar.draw_rect(Rect2(0,y-4.,extent,6),Color("#bb2032"))
+		battle_bar.draw_rect(Rect2(0,y-3.5,extent,1.8),Color("#f1634b"))
+		battle_bar.draw_rect(Rect2(maxf(0.,extent-2.),y-5.,minf(2.,extent),10),Color("#ffc88b"))
+	for k in [.35,.70]:
+		var x: float=w*k
+		battle_bar.draw_line(Vector2(x,y-6.),Vector2(x,y+6.),Color("#461c12"),3.)
+		for edge in [-1.,1.]:
+			jewel(Vector2(x,y+edge*6.),3.9,4.,Color("#f0c480"))
+	for x in [0.,w]:
+		var center:=Vector2(x,y)
+		jewel(center,16.,11.,Color("#a37544"))
+		jewel(center,12.,8.,Color("#2d1a14"))
+		jewel(center,8.,6.,Color("#c62732"))
+		battle_bar.draw_circle(center+Vector2(-2.,-2.),1.6,Color("#ffdf9b"))
+
 var legendary_mode := false
 func legendary(active: bool) -> void:
 	legendary_mode = active
-	battle_title.add_theme_font_size_override("font_size",23 if active else 16)
+	var row := battle_title.get_parent()
+	row.move_child(battle_timer,0 if active else 1)
+	battle_timer.custom_minimum_size.x = 100. if active else 0.
+	battle_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if active else HORIZONTAL_ALIGNMENT_LEFT
+	battle_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if active else HORIZONTAL_ALIGNMENT_LEFT
+	battle_retreat.custom_minimum_size.x = 100. if active else 0.
+	battle_title.add_theme_color_override("font_color",Color("#ffdda2") if active else UiKit.GOLD)
+	var clear:=StyleBoxEmpty.new()
+	var plate:=StyleBoxEmpty.new()
+	plate.content_margin_top=1.
+	plate.content_margin_bottom=6.
+	battle_header.add_theme_stylebox_override("panel",plate if active else standard_plate)
+	battle_bar.add_theme_stylebox_override("fill",clear if active else standard_fill)
+	battle_bar.add_theme_stylebox_override("background",clear if active else standard_back)
+	battle_bar.custom_minimum_size.x = 550. if active else 470.
+	battle_sub.add_theme_constant_override("outline_size",3 if active else 0)
+	battle_sub.add_theme_color_override("font_outline_color",Color("#140b0b"))
+	battle_header.queue_redraw()
+	battle_bar.queue_redraw()
+	battle_title.add_theme_font_size_override("font_size",26 if active else 16)
 	battle_sub.add_theme_font_size_override("font_size",16 if active else 13)
 	battle_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if active else HORIZONTAL_ALIGNMENT_LEFT
 	battle_title.custom_minimum_size.x = 273 if active else 210

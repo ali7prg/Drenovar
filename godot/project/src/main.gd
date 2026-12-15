@@ -432,6 +432,11 @@ func _ready() -> void:
 	if hosted_override:
 		loopback = false
 	if grave_replay:
+		# The offline report starts in the boss arena. Build its world with
+		# the city before presenting the first frame (including fresh profiles).
+		ForestFlags.set_eager(true)
+		# Load off camera. Keep subviewports and the rendering thread active.
+		get_viewport().disable_3d = true
 		loopback = true
 		endpoint = "http://127.0.0.1:9"
 	choose_map()

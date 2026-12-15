@@ -5625,10 +5625,16 @@ func refresh_camera_visibility(force := false) -> void:
 		or absf(angle_difference(camera_yaw, last_cull_yaw)) >= 0.012:
 		update_visible_batches()
 
+# Zero outside the opening and closing shots of the forest finale.
+var arena_angle := 0.0
 func apply_camera_pose() -> void:
 	if map_name == "city":
 		camera.size = camera_zoom
-		camera.position = camera_target + Vector3(75, 83, 75)
+		var offset := Vector3(75,83,75)
+		if arena_angle>0.:
+			offset.y -= 22.*arena_angle
+			offset = offset.rotated(Vector3.UP,arena_angle*.39)
+		camera.position = camera_target + offset
 		camera.look_at(camera_target, Vector3.UP)
 	else:
 		var world_target := Vector3(camera_target.x, WorldAim.height(self, camera_target), camera_target.z)  # [beasts-visible-1035 hook] was y 1

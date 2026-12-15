@@ -68,13 +68,12 @@ func run(game: Node) -> void:
 	game.battle_results.pending.clear()
 	game.result_notice.hide()
 	game.close_modal()
-	# Offline capture can prepare the mesh and fog before rendering the first shot.
-	if rendered and (capture or still):
-		RenderingServer.render_loop_enabled=false
+	# Keep the render thread pumping through the async import and fog upload.
+	# Disabling the loop here can starve ResourceLoader on the Windows driver.
 	print("GRAVE loading arena")
-	if not await forest.ensure_world(210000):
+	if not await forest.ensure_world(240000):
 		RenderingServer.render_loop_enabled=true
-		fail("arena timeout")
+		fail("arena timeout, attach="+str(game.stage.forest_attach_state)+" world="+str(forest.world))
 		return
 	var deadline := Time.get_ticks_msec()+180000
 	var warmed := 0
@@ -88,13 +87,13 @@ func run(game: Node) -> void:
 				waiting = true
 		if forest.world.landmarks != null and forest.world.landmarks.has_method("finish_arena_load"):
 			forest.world.landmarks.finish_arena_load()
-		if (not waiting or warmed>0) and forest.actors.grave_body!=null:
+		if not waiting and forest.actors.grave_body!=null:
 			warmed += 1
-	if rendered and (capture or still):
-		RenderingServer.render_loop_enabled=true
+	get_viewport().disable_3d=false
+	if rendered:
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
-	if forest.actors.grave_body==null:
+	if forest.actors.grave_body==null or warmed<12:
 		fail("boss unavailable "+str(forest.actors.rigs.keys()))
 		return
 	game.stage.update_camera(.05,true)
@@ -116,6 +115,7 @@ func run(game: Node) -> void:
 	var verdict := false
 	var t := 0.
 	var n := 0
+	var marks := []
 	while true:
 		if still:
 			if n>=STILLS.size():break
@@ -127,7 +127,7 @@ func run(game: Node) -> void:
 		if t>duration+1.65:break
 		var save_frame := n>=start_frame and n<stop_frame
 		var draw_frame := rendered and n>=start_frame-20 and n<stop_frame
-		if slice>=0 and rendered:
+		if slice>=0 and rendered and RenderingServer.render_loop_enabled!=draw_frame:
 			RenderingServer.render_loop_enabled=draw_frame
 		var before := Time.get_ticks_usec()
 		forest.client.manual_clock_ms=start+t*1000.
@@ -152,6 +152,11 @@ func run(game: Node) -> void:
 			gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(viewport_id))
 		var body: RefCounted=forest.actors.grave_body
 		poses[body.state]=true
+		if not forest.actors.grave_frame.is_empty():
+			var current: Dictionary=forest.actors.grave_frame
+			if current.flinch>.2:poses["Hit Reaction"]=true
+			if save_frame and not current.hit.is_empty() and t-current.hit.t<1./RATE:
+				marks.append({"frame":n,"attack":current.hit.attack,"wave":current.hit.wave,"hit":current.hit.t})
 		max_error=maxf(max_error,body.foot_error)
 		peak_draws=maxi(peak_draws,int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 		peak_objects=maxi(peak_objects,int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
@@ -168,7 +173,10 @@ func run(game: Node) -> void:
 		n+=1
 	RenderingServer.render_loop_enabled=true
 	frames=n
-	var stats := {"slice":slice,"first_frame":start_frame,"saved":frame_times.size(),"cpu_render_ms":cpu_ms,"gpu_render_ms":gpu_ms,"frames":n,"timer_usec":frame_times,"samples":samples,"mode":"stills" if still else ("fixed" if capture or fast else "realtime"),"fps_clock":RATE,"peak_draws":peak_draws,"peak_primitives":peak_objects,"peak_static":peak_memory,"peak_video":peak_vram,"max_ik_error":max_error,"states":poses,"cpu":OS.get_processor_name(),"system":OS.get_name(),"renderer":RenderingServer.get_video_adapter_name(),"size":str(get_viewport().size),"settled":settled,"verdict":verdict}
+	var cues: Array=[]
+	for cue: Dictionary in forest.actors.grave_score.cues:
+		cues.append([cue.t,cue.key,-8. if cue.key in ["step","cut","rumble"] else -2.8])
+	var stats := {"cues":cues,"hits":marks,"slice":slice,"first_frame":start_frame,"saved":frame_times.size(),"cpu_render_ms":cpu_ms,"gpu_render_ms":gpu_ms,"frames":n,"timer_usec":frame_times,"samples":samples,"mode":"stills" if still else ("fixed" if capture or fast else "realtime"),"fps_clock":RATE,"peak_draws":peak_draws,"peak_primitives":peak_objects,"peak_static":peak_memory,"peak_video":peak_vram,"max_ik_error":max_error,"states":poses,"cpu":OS.get_processor_name(),"system":OS.get_name(),"renderer":RenderingServer.get_video_adapter_name(),"size":str(get_viewport().size),"settled":settled,"verdict":verdict}
 	if not output.is_empty():
 		var file := FileAccess.open(output.path_join("stats.json"),FileAccess.WRITE)
 		file.store_string(JSON.stringify(stats))
@@ -178,4 +186,5 @@ func run(game: Node) -> void:
 		return
 	print("GRAVE_PASS ",frames," ",poses)
 	if fast or capture or still:
+		await get_tree().process_frame
 		get_tree().quit()

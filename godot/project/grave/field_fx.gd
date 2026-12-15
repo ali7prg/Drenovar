@@ -12,7 +12,9 @@ var stones: MultiMesh
 var drops: MultiMesh
 var smoke: MultiMesh
 var leaves: MultiMesh
-var used := [0,0,0,0]
+var used := [0,0,0,0,0]
+var roots: MultiMesh
+var face_points:=PackedVector3Array()
 var pools: Array[MultiMesh]
 var bank: Dictionary={}
 var voices: Array[AudioStreamPlayer3D]=[]
@@ -62,7 +64,7 @@ func _ready() -> void:
 	rock.radial_segments=5
 	rock.rings=2
 	rock.material=matte
-	stones=pool(rock,176)
+	stones=pool(rock,217)
 	var dew:=SphereMesh.new()
 	dew.rings=3
 	dew.radial_segments=7
@@ -75,11 +77,16 @@ func _ready() -> void:
 	var fog:=ShaderMaterial.new()
 	fog.shader=preload("res://grave/mist.gdshader")
 	dust.material=fog
-	smoke=pool(dust,54)
+	smoke=pool(dust,94)
 	var leaf:=PrismMesh.new()
 	leaf.material=matte
 	leaves=pool(leaf,119)
-	pools=[stones,drops,smoke,leaves]
+	var glow:=QuadMesh.new()
+	var radiance:=ShaderMaterial.new()
+	radiance.shader=preload("res://grave/halo.gdshader")
+	glow.material=radiance
+	roots=pool(root_mesh(),19)
+	pools=[stones,drops,smoke,leaves,pool(glow,192)]
 	for stem in ["step","rumble","pebble","split","stamp","cut","pierce","breach","rise","death","roar","toll1","toll2","toll3","swell","weave"]:
 		bank[stem]=load("res://grave/audio/"+stem+".ogg")
 	for k in 7:
@@ -90,6 +97,128 @@ func _ready() -> void:
 		speaker.attenuation_filter_cutoff_hz=15500
 		add_child(speaker)
 		voices.append(speaker)
+
+# Build the twisting trunk and its two forks once. Each root has its own
+# nonuniform growth, lean and lighting, all sharing one instanced draw.
+func root_mesh() -> Mesh:
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for twig in 3:
+		var previous:=PackedVector3Array()
+		var prev_v:=0.
+		var count:=10 if twig==0 else 6
+		for j in count+1:
+			var u:=float(j)/count
+			var h:=u if twig==0 else (.28+.62*u if twig==1 else .59+.38*u)
+			var center:=Vector3(.21*sin(h*4.6)+.28*h*h,h,.22*sin(h*3.9)-.33*h*h)
+			if twig==1:
+				center+=Vector3(-.39*u,.03*u,.13*sin(u*3.7)+.17*u)
+			if twig==2:
+				center+=Vector3(.29*u,.13*sin(u*2.8),-.07*u)
+			var width:=(.185 if twig==0 else .076)*pow(1.01-u,.83)
+			var row:=PackedVector3Array()
+			for side in 8:
+				var a:=TAU*side/7.+1.35*u
+				row.append(center+Vector3(cos(a),0,sin(a))*width*(1.+.16*sin(a*3.+u*5.)))
+			if j>0:
+				for side in 7:
+					for index: int in [0,1,2,2,1,3]:
+						var edge:=side+index%2
+						st.set_uv(Vector2(edge/7.,h if index>=2 else prev_v))
+						st.add_vertex(row[edge] if index>=2 else previous[edge])
+			previous=row
+			prev_v=h
+	st.generate_normals()
+	st.index()
+	var bark:=ShaderMaterial.new()
+	bark.shader=preload("res://grave/root.gdshader")
+	st.set_material(bark)
+	return st.commit()
+
+func halo(pos: Vector3, width: float, height: float, color: Color, opacity: float) -> void:
+	if opacity>.002:
+		put(4,pos,Vector3(width,height,1.),Color(color,minf(1.,opacity)))
+
+func crown(p: Vector3,r: float,growth: float,fade: float,age: float) -> void:
+	for i in 19:
+		var angle:=TAU*i/19.+.055*sin(i*3.62)
+		var axis:=Vector3(cos(angle),0,sin(angle))
+		var wide:=.58+.21*sin(i*3.4)
+		var g:=smoothstep(0.,1.,growth*1.41-.36*absf(cos(i*12.57+i*.42)))
+		var h:=(1.46+.62*cos(i*2.85)+.49*sin(i*7.52))*g*fade
+		if h<.005:
+			roots.set_instance_transform(i,Transform3D(Basis.IDENTITY,p-Vector3.UP*8.))
+			continue
+		var q:=floor_at(p+axis*(r+.19*sin(i*4.76)))
+		var lean:=.095+.34*sin(i*5.29)+.16*sin(age*3.4+i)
+		var basis:=Basis(Vector3.UP,-angle+PI*.5+lean)*Basis(Vector3.FORWARD,lean*.62)
+		var tint:=Color(1.,.26,.018)*(.32+.31*sin(i+age*4.)+.33*g)
+		roots.set_instance_transform(i,Transform3D(basis.scaled_local(Vector3(wide*2.*g,h,wide*1.48*g)),q-Vector3.UP*.19))
+		roots.set_instance_color(i,tint)
+		roots.visible_instance_count=i+1
+		halo(q+Vector3.UP*.25,1.58,2.42,GOLD,.48*fade*g)
+		if h>.5:
+			var u:=fposmod(age*.83+i*.39,1.)
+			halo(q+Vector3.UP*(u*(h+1.)) + axis*.24*sin(6.*u+i),.116,.31,CREAM,fade*sin(PI*u))
+
+# A single radial impulse. Shards are ballistic and deterministic so the
+# same server time gives the same composition on reconnect and in the replay.
+func shock(p: Vector3,age: float,k: float,breach: bool,red:=true) -> void:
+	if age<0. or age>1.45:return
+	var life:=1.-smoothstep(.05,1.32,age)
+	var glow:=exp(-age*6.2)
+	var color:=RUBY if red else GOLD
+	var u:=1.-pow(1.-clampf(age,0.,1.),3.)
+	var radius:=(.45+3.93*u)*k
+	var center:=floor_at(p)
+	halo(center+Vector3.UP*.52,4.1*k,2.3*k,color,glow*.94)
+	halo(center+Vector3.UP*.49,.74*k,4.*k,CREAM,glow)
+	if breach:
+		ring(p,radius,.26,Color(GOLD,.31*life))
+		ring(p,radius*.986,.061,Color(CREAM,.94*life))
+		for i in 36:
+			var axis:=Vector3.RIGHT.rotated(Vector3.UP,TAU*i/36.)
+			var q:=floor_at(p+axis*radius)
+			var lift:=.64+.46*sin(i*15.41)
+			put(2,q+Vector3.UP*(.38+lift*u),Vector3(3.4,1.75+lift,1.),Color(.55,.36,.17,.54*life),i*.85)
+			if i%2==0:halo(q+Vector3.UP*.48,2.2,1.51,color,.46*life)
+	# Broken radial streaks, separate from the persistent ground warning.
+	for i in (46 if breach else 19):
+		var a:=i*2.4
+		var v:=Vector3(cos(a),0.,sin(a))
+		var seed_n:=.5+.5*sin(i*17.17+9.4)
+		var progress:=clampf((age-.072*seed_n)/(.48+.74*seed_n),0.,1.)
+		if progress<=0. or progress>=1.:continue
+		var mid:=center+v*k*(.16+progress*(1.4+seed_n*2.1))
+		var up:=Vector3.UP*k*(.56+1.46*seed_n)
+		mid+=up*4.*progress*(1.-progress)
+		var tail:=(v+Vector3.UP*(1.-progress*2.)*2.)*.24*k*(1.-progress)
+		beam(mid-tail,mid,.017*k*(1.-progress),Color(CREAM,1.-progress),Vector3.BACK)
+		halo(mid,.43*k,.36*k,color,1.-progress)
+
+func face_glow(s: Dictionary) -> void:
+	if s.under>.12 or s.dead>1.65 or s.t<2.:return
+	var amp: float = (1.-smoothstep(0.,1.61,s.dead))*(.12+.48*s.roar+.41*s.charge+.48*s.thud+.18*float(s.phase=="last_stand"))
+	for i in face_points.size():
+		var lit:=smoothstep(0.,.86,(s.t-2.)*3.3-(i>>1))
+		halo(to_local(face_points[i]),1.24,.99,RUBY,amp*lit)
+	if face_points.size()>=4:
+		var mid:=to_local(face_points[0].lerp(face_points[1],.5))
+		halo(mid,4.82,.18,RUBY,amp*s.roar)
+		halo(mid,2.76,2.28,RUBY,amp*.25)
+
+func shatter(pos: Vector3,age: float) -> void:
+	if age<0. or age>1.45:return
+	for i in 18:
+		var u:=clampf((age-.017*(i%4))/.94,0.,1.)
+		var v:=Vector3.RIGHT.rotated(Vector3.UP,2.4*i)
+		var lift:=sin(PI*u)
+		var origin:=floor_at(pos+v*(3.68+4.2*u))
+		var q:=origin+Vector3.UP*(1.64+sin(i*4.7))*lift*2.1
+		var size:=(.44+.32*sin(i*16.1))*lift
+		if size>.03:
+			put(0,q,Vector3(1.35,1.01,1.12)*size,Color(.148,.095,.052),i+u*5.)
+			halo(q-v*.18,size*2.,size*1.8,GOLD,lift*.69)
 
 func put(kind: int,p: Vector3,size: Vector3,tint: Color,rot:=0.) -> void:
 	var i: int=used[kind]
@@ -157,42 +286,66 @@ func plume(p: Vector3,t: float,k: float,n: int,seed_n: int,high:=false) -> void:
 		if i%4==0 and a<1.87:
 			var spread:=(1.72+1.91*a)*sqrt(k)
 			var opacity:=.51*(1.-smoothstep(.08,1.85,a))
-			put(2,p+v*(.69+a*1.93)*k+Vector3.UP*(.59+a*(.42+f)),Vector3.ONE*spread,Color(.45,.32,.2,opacity))
+			put(2,p+v*(.69+a*1.93)*k+Vector3.UP*(.59+a*(.42+f)),Vector3.ONE*spread,Color(.42,.32,.22,opacity),theta)
 
 func filament(zone: Array,k: int,t: float,fire: float,w: float) -> void:
 	var start:=floor_at(Score.point(zone))
 	var end:=floor_at(Vector3(zone[2],0.,zone[3]))
 	var age:=t-fire
-	var fade:=1.-smoothstep(.24,1.48,age)
-	if fade<.01:return
-	var glow:=exp(-absf(age)*7.)
-	var charging:=clampf(t/fire,0.,1.)
-	var tint:=WEB.lerp(RUBY,.18+.34*charging)
-	beam(start,end,w,Color(RUBY,.145*fade))
-	for dir in [-1.,1.]:
-		var off: Vector3=Vector3.RIGHT*w*dir
-		beam(start+off,end+off,.033,Color(RUBY,.78*fade))
-	var vibration:=exp(-maxf(0.,age)*4.)*sin(48.*maxf(0.,age))
-	for strand in 3:
-		var prior:=start+Vector3.UP*1.39
-		for i in range(1,25):
-			var u:=float(i)/24.
-			var pos:=start.lerp(end,u)
-			pos.y+=1.39-sin(PI*u)*(.52*(1.-charging)+.11+1.38*(1.-fade))
-			pos.x+=.07*cos(u*PI*12.+2.09*strand)+sin(u*PI*3.)*vibration*.39
-			pos.y+=.063*sin(u*PI*12.+2.09*strand)+.07*sin(t*14.+u*22.)*(1.-charging)
-			var hot:=exp(-19.*absf(charging-u))
-			var colour:=tint.lerp(CREAM,maxf(hot,glow))
-			beam(prior,pos,.048+.06*glow+.062*hot,Color(colour*1.85,fade),Vector3.UP)
+	var draw:=smoothstep(.0,.46,t)
+	var fade:=(1.-smoothstep(.17,1.49,age))*draw
+	if fade<.003:return
+	var flash:=exp(-absf(age)*10.)
+	var charge:=clampf(t/fire,0.,1.)
+	var dissolve:=smoothstep(.06,1.38,age)
+	var vibration:=exp(-maxf(0.,age)*3.6)*sin(44.*maxf(0.,age))
+	var normal:=(end-start).cross(Vector3.UP).normalized()
+	# Leave the actual escape lanes visible. Edges stay at the server radius,
+	# independent of the strand displacement and the height of the crest.
+	var prev:=start
+	for n in range(1,13):
+		var p:=floor_at(start.lerp(end,n/12.))
+		beam(prev,p,w,Color(RUBY,(.115+.19*flash)*fade))
+		for dir in [-1.,1.]:
+			var off: Vector3=normal*w*dir
+			beam(prev+off,p+off,.023,Color(RUBY,.86*fade))
+		prev=p
+	var last:=PackedVector3Array()
+	for strand in 4:last.append(start+Vector3.UP*.11)
+	for i in range(1,37):
+		var u:=float(i)/36.
+		var bow:=sin(u*PI)
+		var center:=start.lerp(end,u)
+		var sag:=.45*(1.-charge)+.13+1.69*dissolve
+		center.y+=maxf(.03,(1.58-sag*bow)*draw)
+		center+=normal*(sin(u*PI*3.)*vibration*.48+.052*sin(9.*t+19.*u)*(1.-charge))
+		var hot:=exp(-17.*absf(charge-u))*(1.-dissolve)
+		var wave:=exp(-11.*absf((1.-age*4.5)-u)) if age>=0. else 0.
+		var heat:=maxf(hot,maxf(wave,flash))
+		var width:=.032+.044*(1.-charge)+.15*dissolve
+		for strand in 4:
+			var a:=u*PI*(10.+strand*.59)+1.57*strand+1.6*t
+			var pos:=center+(normal*cos(a)+Vector3.UP*sin(a))*width
+			pos.y+=dissolve*(.26*sin(a)+.52*strand)*bow
+			var alpha:=fade*(.58+.32*sin(27.*u+strand*3.+t*3.))
+			var fiber:=WEB.lerp(Color(.95,.135,.26),charge*.74).lerp(CREAM,heat)
+			beam(last[strand],pos,(.017+.029*heat)*fade,Color(fiber,alpha),Vector3.UP)
 			if strand==0:
-				beam(prior,pos,.152+.29*glow,Color(RUBY,(.28+.26*hot)*fade),Vector3.UP)
-			if strand==0:
-				if i%3==0:put(1,pos,Vector3(.117,.175,.117)*fade,WEB,0.)
-				if hot>.2 or glow>.25:
-					put(1,pos,Vector3.ONE*(.13+.23*hot)*fade,CREAM)
-				if i%4==0 and age>=0.:
-					plume(pos-Vector3.UP*1.3,age,.6,5,k+i)
-			prior=pos
+				beam(last[0],pos,.075+.18*heat,Color(RUBY,(.31+.22*heat)*fade))
+				beam(last[0],pos,.027+.029*heat,Color(Color(1.,.081,.19).lerp(CREAM*1.5,heat),fade),Vector3.RIGHT)
+				if i%2==0:
+					halo(pos,.72+.85*heat,.79+heat,RUBY,(.15+.61*heat)*fade)
+				if hot>.47 or wave>.44:
+					halo(pos,.48,.74,CREAM,heat*fade)
+				if i%4==0:
+					var dew:=pos-Vector3.UP*.084
+					put(1,dew,Vector3(.10,.155,.10)*fade,WEB)
+					halo(dew,.16,.18,WEB,fade*.49)
+				if i%6==0 and age>=0.:
+					plume(floor_at(pos),age,.47,5,k+i)
+				if dissolve>.0 and i%3==0:
+					halo(pos+Vector3.UP*dissolve*(1.5+sin(i)),.12,.26,WEB,fade)
+			last[strand]=pos
 
 func grave(p: Vector3,r: float,age: float) -> void:
 	var k:=smoothstep(0.,2.28,age)
@@ -202,30 +355,22 @@ func grave(p: Vector3,r: float,age: float) -> void:
 	ring(p,r-.28,.41,Color(GOLD,.20*f))
 	ring(p,r-.33,.048,Color(CREAM,f),clampf(age/2.8,0.,1.))
 	cracks(p,r,k,Color(GOLD,f))
-	for i in 24:
-		var a:=i*TAU/24.
-		var v:=Vector3(cos(a),0.,sin(a))
-		var base:=floor_at(p+v*r)
-		var h:=(.85+.39*sin(i*7.))*(.25+1.7*k)*f
-		for j in 5:
-			var u:=(j+1)*.2
-			var b:=p+v.rotated(Vector3.UP,u*.26)*(r-.57*u*u+.24*sin(u*PI))
-			b.y=floor_at(b).y+h*u
-			var thick := .275*(1.-u*.78)
-			var bark:=Color(.21+.08*sin(i),.103,.044,f)
-			beam(base,b,thick,bark,Vector3.BACK)
-			beam(base,b,thick*.94,bark,Vector3.RIGHT)
-			beam(base+v*thick*.45,b+v*thick*.45,.04*(1.-u*.65),Color(GOLD,.84*f),Vector3.BACK)
-			if j==2 and i%2==0:
-				var fork: Vector3 = b+Vector3.UP*.65*k*f-v*.68
-				beam(base,fork,.087,bark,Vector3.BACK)
-				beam(base,fork,.079,bark,Vector3.RIGHT)
-			base=b
+	crown(p,r,k,f,age)
+	halo(floor_at(p)+Vector3.UP*.37,9.,5.2,GOLD,k*f*.56)
+	for i in 13:
+		var v:=Vector3.RIGHT.rotated(Vector3.UP,i*2.4)
+		var u:=fposmod(.46*age+i*.77,1.)
+		var q:=floor_at(p+v*(.71+u*(r-.71)))
+		var glow:=sin(PI*u)*f*k
+		halo(q+Vector3.UP*.06,.95,.79,GOLD,glow*.83)
+		halo(q+Vector3.UP*(u*.8),.125,.23,CREAM,glow)
 	for i in 8:
 		if age>.37+.235*i:
 			var dest:=floor_at(p+Vector3.RIGHT.rotated(Vector3.UP,TAU*i/8.)*1.65)
 			var rim:=.31+.04*sin(7.*age)
-			ring(dest,rim,.073,Color(RUBY,f))
+			halo(dest+Vector3.UP*.19,1.89,1.15,RUBY,f)
+			halo(dest+Vector3.UP*.25,.21,.39,CREAM,f)
+			ring(dest,rim,.052,Color(RUBY,f))
 			put(1,dest+Vector3.UP*.08,Vector3(.41,.28,.36)*f,RUBY)
 
 func play_cues(score: RefCounted, s: Dictionary) -> void:
@@ -251,7 +396,9 @@ func draw(score: RefCounted,s: Dictionary) -> void:
 	var p: Vector3=s.pos
 	var dead: float=s.dead
 	play_cues(score,s)
-	for i in 4:used[i]=0
+	for i in pools.size():used[i]=0
+	roots.visible_instance_count=0
+	face_glow(s)
 	ink.clear_surfaces()
 	ink.surface_begin(Mesh.PRIMITIVE_TRIANGLES,surface)
 	# The hidden baseline keeps this surface valid even when every effect is at rest.
@@ -266,6 +413,7 @@ func draw(score: RefCounted,s: Dictionary) -> void:
 		plume(Vector3(-5.87,0,7.38),t-2.98,1.14,33,1)
 		plume(Vector3(5.87,0,7.38),t-3.62,1.22,33,2)
 		plume(Vector3.ZERO,t-4.03,2.2,87,4,true)
+		shock(Vector3.ZERO,t-4.06,1.84,true,false)
 	elif dead<0.:
 		plume(p,fposmod(t+1.3,6.4),.74,6,2,true)
 	var m: Dictionary=s.motion
@@ -274,16 +422,25 @@ func draw(score: RefCounted,s: Dictionary) -> void:
 		var a:=Score.point(m.from)
 		var b:=Score.point(m.to)
 		plume(a,age-.32,2.0,96,8)
-		if age<2.6:
+		shock(a,age-.6,1.28,false,false)
+		if age>.45 and age<2.6:
 			ring(a,4.43,.26,Color(.095,.046,.028,.81*(1.-smoothstep(1.4,2.6,age))))
 			var j:=a.lerp(b,smoothstep(.76,2.13,age))
 			cracks(j,2.5,.96,GOLD)
 			plume(j,fposmod(age,.5),1.14,28,1)
+			for k in 9:
+				var q:=a.lerp(b,smoothstep(.76,2.13,age-.074*k))
+				var strength:=1.-k*.105
+				halo(floor_at(q)+Vector3.UP*.23,3.9,1.71,GOLD,strength*.49)
+				for side in [-1.,1.]:
+					var stone:=floor_at(q+Vector3(side*(.45+.168*k),0.,0.))
+					var sz:=.19+.115*strength
+					put(0,stone+Vector3.UP*strength*absf(sin(age*7.+k)),Vector3(1.5,1.,1.)*sz,Color(.23,.165,.11),age*4.+k)
 			light.position=j+Vector3.UP*1.7
 			light.light_color=GOLD
 			light.light_energy=2.7
 	var c: Dictionary=s.cast
-	if not c.is_empty():
+	if not c.is_empty() and dead<0.:
 		var u: float=t-c.t
 		if c.attack=="grave_beneath_roots":
 			grave(Score.point(c.zones[0]),c.radius,u)
@@ -291,12 +448,19 @@ func draw(score: RefCounted,s: Dictionary) -> void:
 			light.position=p+Vector3.UP*1.7
 			light.light_energy=4.*s.charge+6.*s.thud
 		elif c.attack=="funeral_toll":
-			for i in 3:filament(c.zones[i],i,u,2.+.45*i,c.radius)
+			for i in 3:filament(c.zones[i],i,u,c.telegraphSeconds+c.waveStartIntervalSeconds*i,c.radius)
 		else:
 			for i in c.zones.size():
 				var age: float=u-c.telegraphSeconds-i*c.waveStartIntervalSeconds
 				var pos:=Score.point(c.zones[i])
 				var alpha:=1.-smoothstep(.05,.73,age)
+				if age<0.:
+					var hot:=smoothstep(-.67,0.,age)
+					halo(floor_at(pos),3.76,2.11,RUBY,.18+.39*hot)
+					halo(floor_at(pos),.46,1.8,RUBY,hot)
+					for spoke in 8:
+						var axis:=Vector3.RIGHT.rotated(Vector3.UP,TAU*spoke/8.)
+						beam(floor_at(pos+axis*(c.radius+.23)),floor_at(pos+axis*(c.radius-.14)),.042,Color(CREAM,.8))
 				if alpha>.0:
 					ring(pos,c.radius,.052,Color(RUBY,alpha))
 					ring(pos,c.radius-.18,.037,Color(CREAM,alpha),clampf((age+1.46)/1.46,0.,1.))
@@ -310,6 +474,9 @@ func draw(score: RefCounted,s: Dictionary) -> void:
 		var root: bool=e.attack=="grave_beneath_roots"
 		if e.attack!="funeral_toll":
 			var force:=2.44 if root else (1.39 if int(e.wave)==2 else .9)
+			shock(pos,age,force,root,not root)
+			if root:
+				shatter(pos,age)
 			plume(pos,age,force,134 if root else 38,int(e.wave))
 			var a:=1.-smoothstep(.06,.83,age)
 			if a>0.:
@@ -319,6 +486,14 @@ func draw(score: RefCounted,s: Dictionary) -> void:
 			if root:plume(pos,age-.33,2.9,57,11,true)
 	if dead>=0.:
 		plume(p,dead-1.59,1.78,79,17)
+		for k in 8:
+			var at:=dead-.61-.131*k
+			var tip:=p+Vector3.RIGHT.rotated(Vector3.UP,TAU*k/8.+.3)*7.
+			plume(tip,at,.72,9,k+1)
+		for i in 28:
+			var u:=clampf((dead-.041*i)*.53,0.,1.)
+			var q:=p+Vector3(3.4*cos(i*2.4),3.+u*(1.9+sin(i)),3.1*sin(i*2.4)+u)
+			halo(q,.18,.41,RUBY,sin(PI*u)*(1.-u))
 		plume(p,dead-1.71,1.3,26,13,true)
 		shakes=.094*Score.pulse(dead-1.6,.48)
 	for start: float in [.95,score.death+3.03]:
@@ -327,4 +502,4 @@ func draw(score: RefCounted,s: Dictionary) -> void:
 			var pebble:=floor_at(p+Vector3(1.9+a*1.45,0,4.52+a*2.31))
 			put(0,pebble+Vector3.UP*(.09+.38*absf(sin(a*13.))*exp(-a*2.4)),Vector3(.41,.32,.33),Color(.32,.213,.122),a*12.)
 	ink.surface_end()
-	for i in 4:pools[i].visible_instance_count=used[i]
+	for i in pools.size():pools[i].visible_instance_count=used[i]

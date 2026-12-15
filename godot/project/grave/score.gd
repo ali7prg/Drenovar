@@ -104,6 +104,8 @@ func at(t: float) -> Dictionary:
 	var hit:=prior(hits,t)
 	var wound:=prior(volleys,t)
 	var s:={"t":t,"phase":str(ph.get("phase","hunt")),"yaw":0.,"step":0.,"pos":Vector3.ZERO,"motion":m,"cast":{},"feet":{},"dead":t-death,"defeat":t-lose,"hit":hit,"wound":wound,"slots":slots,"stagger":0.,"under":0.,"landing":0.,"lean":0.,"charge":0.,"freeze":false,"thud":0.,"roar":0.,"flinch":0.,"state":"Combat Idle","hint":""}
+	if s.phase=="last_stand":
+		s.last_stand=ph.t
 	if not wound.is_empty():
 		s.flinch=pulse(t-wound.t,.34)
 		if s.flinch>.15:
@@ -112,7 +114,7 @@ func at(t: float) -> Dictionary:
 		s.thud=pulse(t-hit.t,.44)
 	if t<6.05:
 		s.roar=pulse(t-4.12,1.87)
-		s.state="Threat" if t>=4.12 else "Emerge"
+		s.state="Idle" if t<1.72 else ("Threat" if t>=4.12 else "Emerge")
 	if not m.is_empty():
 		var burrow: bool=m.attack=="burrow"
 		var age: float=frozen-m.t
@@ -121,15 +123,17 @@ func at(t: float) -> Dictionary:
 		var to:=point(m.to)
 		s.pos=from.lerp(to,u)
 		if burrow:
-			var since: float=age-4.9
+			var since: float=age-m.span-2.8
+			if c.get("attack","")=="grave_beneath_roots" and c.t>=m.t:
+				since=frozen-c.t-c.telegraphSeconds
 			s.roar=pulse(age,.86)
-			s.under=smoothstep(.28,1.19,age)-smoothstep(-.19,.04,since)
-			s.landing=pulse(since+.04,.54)
+			s.under=smoothstep(.28,1.19,age)-smoothstep(-.34,.025,since)
+			s.landing=pulse(since+.17,.48)
 			s.stagger=smoothstep(.21,.68,since)-smoothstep(2.23,3.,since)
 			s.state="Burrow" if age<1.19 else ("Ultimate 2" if since<-.2 else ("Emerge" if since<.4 else ("Stagger" if since<1.55 else "Recovery")))
 		else:
 			s.step=sin(u*PI)
-			s.pos.z+=.48*s.step
+			s.pos.z+=float(m.get("bow",.48))*s.step
 			if age<m.span:
 				s.state="Walk"
 		var look: Vector3=point(m.focus)-s.pos
@@ -141,9 +145,9 @@ func at(t: float) -> Dictionary:
 			var aim:=point(old.focus)-point(old.to)
 			prev=clampf(atan2(aim.x,aim.z),-.31,.31)
 		s.yaw=lerp_angle(prev,desired,smoothstep(.03,m.span*.93,age))
-	if not c.is_empty() and (m.is_empty() or c.t>=m.t) and t<c.until and t<ended:
+	if not c.is_empty() and (m.is_empty() or c.t>=m.t) and frozen<c.until and t<ended+.72:
 		s.cast=c
-		var age: float=t-c.t
+		var age: float=frozen-c.t
 		var first: float=c.telegraphSeconds
 		var last: float=first+(c.waveCount-1)*c.waveStartIntervalSeconds
 		s.charge=smoothstep(0.,first*.71,age)*(1.-smoothstep(last,last+.48,age))
@@ -160,7 +164,7 @@ func at(t: float) -> Dictionary:
 				s.state="Recovery"
 			for i in int(c.waveCount):
 				var dest:=point(c.zones[i])
-				var leg:=0 if dest.x<0 else 1
+				var leg:=0 if dest.x<s.pos.x else 1
 				if i>0 and s.feet.has(leg):
 					leg=1-leg
 				var d: float=age-first-i*c.waveStartIntervalSeconds
@@ -170,7 +174,16 @@ func at(t: float) -> Dictionary:
 				var contact:=smoothstep(-.78,-.045,d)*(1.-out)
 				s.feet[leg]={"point":dest,"mix":contact,"raise_by":up*(3.05+i*.58)+sin(out*PI)*.75}
 				s.lean+=(1. if leg==0 else -1.)*(up-contact*.65)
+	if s.state=="Recovery" and s.cast.get("attack","")!="grave_beneath_roots" and t>s.cast.get("until",INF)-.39:
+		s.state="Combat Idle"
 	if t>=ended:
+		var relax:=1.-smoothstep(0.,.72,t-ended)
+		s.charge*=relax
+		s.lean*=relax
+		for cue_data: Dictionary in s.feet.values():
+			cue_data.mix*=relax
+			cue_data.raise_by*=relax
+		s.hint=""
 		s.step=0.
 		s.thud=0.
 		s.flinch=0.
@@ -188,17 +201,27 @@ func member(i: int, s: Dictionary) -> Dictionary:
 		p=Vector3([0.,-1.02,1.02][i],0.,12.5+(1. if i>0 else 0.)).lerp(p,smoothstep(0.,4.6,t))
 		walk=t<4.6
 	var c: Dictionary=s.cast
-	if not c.is_empty():
+	var pose_time := minf(t,minf(death,lose))
+	if pose_time<t:
+		c=prior(casts,pose_time)
+	if not c.is_empty() and pose_time<c.until:
 		var goal:=point(c.formation[i])
-		var u:=smoothstep(.16,c.telegraphSeconds*.86,t-c.t)*(1.-smoothstep(c.until-.97,c.until,t))
+		var u:=smoothstep(.16,c.telegraphSeconds*.86,pose_time-c.t)*(1.-smoothstep(c.until-.97,c.until,pose_time))
 		if p.distance_to(goal)>.1:
-			walk=u>.001 and u<.999
+			walk=t==pose_time and u>.001 and u<.999
 			p=p.lerp(goal,u)
 	var h: Dictionary=s.hit
 	var entry: Dictionary={"position":p,"guard":true}
+	# A later hit on a different cohort must not rewind a fallen soldier.
+	var fall: float=lose
+	if i in h.get("empty",[]):
+		for strike: Dictionary in hits:
+			if i in strike.get("empty",[]):
+				fall=minf(fall,strike.t)
+				break
 	if s.defeat>=0. or i in h.get("empty",[]):
 		entry.clip=["lf_soldier_death","Death"]
-		entry.at=t-float(h.get("t",t))
+		entry.at=t-fall
 	elif i in h.get("affected",[]) and t-h.t<.55:
 		entry.clip=["lf_soldier_hit","Hit"]
 		entry.at=t-h.t

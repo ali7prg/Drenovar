@@ -2880,6 +2880,10 @@ func on_battle_report(_report_id: String) -> void:
 ## the server revealed along the squad's route; the panel stays above the boss.
 const BOSS_FRAME_ZOOM := 32.0
 var boss_framed_for := ""
+var grave_follow := false
+var grave_target := Vector3.ZERO
+var grave_zoom := 0.
+
 
 func boss_fight_frame() -> Vector3:
 	var arena: Vector3 = game.target_position("lf_boss_ancient_maw")
@@ -2927,8 +2931,28 @@ func update_boss(now: float, delta: float) -> void:
 		boss_framed_for = str(fight.reportId)
 		var reveal := 1.0 if not modern or game.reduced_motion else smoothstep(2.15, 5.9, elapsed)
 		if game.world != null:
-			game.world.focus_on(arena.lerp(boss_fight_frame(), .39 + .12 * reveal) + Vector3.UP * (2.56 + 2.68 * reveal), 24.)
-			game.stage.zoom = lerpf(16.8, 23., reveal)
+			game.stage.arena_angle = 1.-reveal
+			game.world.focus_on(arena.lerp(boss_fight_frame(), .39 + .23 * reveal) + Vector3.UP * (2.28 + 2.78 * reveal), 24.)
+			game.stage.zoom = lerpf(14.45, 22.65, reveal)
+			grave_follow = modern and not game.reduced_motion
+			grave_target = game.stage.target
+			grave_zoom = game.stage.zoom
+	elif active and modern and grave_follow:
+		# Cede the camera as soon as the player pans or zooms.
+		if not game.stage.target.is_equal_approx(grave_target) or not is_equal_approx(game.stage.zoom,grave_zoom) or game.reduced_motion:
+			grave_follow = false
+		else:
+			var collapse := smoothstep(.0,2.36,pose.dead)
+			var dive: float = 0.
+			if pose.motion.get("attack","")=="burrow":
+				var age: float = elapsed-pose.motion.t
+				dive=smoothstep(.25,1.87,age)-smoothstep(6.47,7.9,age)
+			grave_zoom=22.65+2.25*dive-4.4*collapse
+			grave_target=arena.lerp(boss_fight_frame(),.62+.67*dive)+Vector3.UP*(5.06-1.06*collapse-1.56*dive)
+			grave_target=grave_target.lerp(center+Vector3.UP*4.1,collapse*.57)
+			game.stage.target=grave_target
+			game.stage.zoom=grave_zoom
+			game.stage.arena_angle=.64*collapse
 	if active and modern:
 		var db := -25. * smoothstep(.04, 1.86, elapsed) * (1. - smoothstep(4.67, 6.44, elapsed))
 		if pose.hint == "grave_beneath_roots":
@@ -2961,6 +2985,7 @@ func update_boss(now: float, delta: float) -> void:
 		grave_fx.position = arena
 		grave_fx.rotation.y = heading
 		grave_fx.enabled_sound = game.audio.allowed()
+		grave_fx.face_points = grave_body.eye_centers
 		grave_fx.draw(grave_score, pose)
 		if not game.reduced_motion:
 			game.stage.camera.h_offset = sin(elapsed*65.) * grave_fx.shakes
@@ -2971,6 +2996,13 @@ func update_boss(now: float, delta: float) -> void:
 			tags.append({"position":actor.position + Vector3.UP * 5.25, "text":game.content.species_name("ancient_maw"), "kind":"boss"})
 
 func release_grave() -> void:
+	grave_follow=false
+	if is_instance_valid(game) and is_instance_valid(game.stage) and is_instance_valid(game.stage.camera):
+		game.stage.camera.h_offset=0.
+		game.stage.camera.v_offset=0.
+		if game.stage.arena_angle!=0.:
+			game.stage.arena_angle=0.
+			game.stage.apply_camera_pose()
 	if grave_ducking and is_instance_valid(game) and is_instance_valid(game.audio) and game.audio.is_inside_tree():
 		var hub: Node = game.audio.hub()
 		if hub != null:

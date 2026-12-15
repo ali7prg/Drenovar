@@ -13,8 +13,10 @@ const RiverWater = preload("res://src/river/river_water.gd")
 const RiverGround = preload("res://src/river/river_ground.gd")
 const RiverBanks = preload("res://src/river/river_banks.gd")
 const META_MS := "river_1035_ms"
-const DEMO_LAIR := {"x": 36, "z": -54}
-const DEMO_PATROL := [{"x": 36, "z": -54}, {"x": 39.5, "z": -54}, {"x": 36, "z": -54}]
+# Southern glade on the town side of the water. Same compact town,
+# same two safe patrol legs as the 1036 server's gateLairSpots.
+const DEMO_LAIR := {"x": 18, "z": 46}
+const DEMO_PATROL := [DEMO_LAIR, {"x": 11.18, "z": 47.63}, DEMO_LAIR, {"x": 13.05, "z": 50.95}, DEMO_LAIR]
 
 
 static func ground(x: float, z: float, land: float) -> float:
@@ -49,8 +51,8 @@ static func prepare_data(data: Dictionary) -> void:
 		data.woods = (data.woods as Array).filter(func(tree): return keeps_tree(tree))
 	if data.get("cityUnderstory") is Array:
 		data.cityUnderstory = (data.cityUnderstory as Array).filter(func(prop): return dry_prop(float(prop.x), float(prop.z)))
-	# the offline demo state (no server): its Tenerys II lair lies in the water now; the server would settle it
-	# at DEMO_LAIR (citySpawns / cityPatrol of river-1035-v1 for the demo city)
+	# Relocate only the offline demo. Online hunts and patrols keep their
+	# authoritative positions, including active reservations across upgrades.
 	var demo: Variant = data.get("demo")
 	if demo is Dictionary and demo.get("encounters") is Array:
 		# main.gd already holds a reference to data.demo at this point.

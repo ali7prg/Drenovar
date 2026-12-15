@@ -35,7 +35,7 @@ signal button_pressed(action: String)
 signal boss_phase_announced(phase: String)
 
 ## Build 1024: a command taking longer than this shows the small «sending» dots on «Продолжить».
-const SENDING_HINT_MS := 1500
+const SENDING_HINT_MS := 260
 ## Round-trip estimate (ms) of adventure commands (exponential average; diagnostics).
 var command_rtt_ms := 0.0
 
@@ -544,10 +544,15 @@ func update_locked_dwell() -> void:
 ## poll can race that write. Let the ordinary polls resume on failure, a
 ## different route, or a stalled action. The server still checks arrival.
 func artifact_arrival_pending() -> bool:
-	if not mech.is_open() or mech.recovery.is_empty():
+	if not mech.is_open():
+		return false
+	var goal := String(mech.recovery.get("key", ""))
+	if not mech.pending_landmark.is_empty():
+		goal = mech.site_id + ":landmark:" + mech.pending_landmark
+	if goal.is_empty():
 		return false
 	var move: Variant = client.squad().get("move")
-	if not move is Dictionary or move.get("targetId") != mech.recovery.key or move.get("arriveAt") == null:
+	if not move is Dictionary or move.get("targetId") != goal or move.get("arriveAt") == null:
 		return false
 	var remaining := float(move.arriveAt) - client.server_now()
 	return remaining <= 500.0 and remaining >= -250.0
@@ -586,7 +591,9 @@ func schedule_move_poll() -> void:
 	for movable in [client.squad().get("move"), client.escort().get("move")]:
 		if movable is Dictionary and float(movable.get("arriveAt", 0.0)) > now and float(movable.get("departAt", now)) <= now:
 			moving = true
-	if not moving or now - move_polled_at < MOVE_POLL_MS:
+	# A move reply already contains the entire state at departure.
+	# A second read in the same frame only competes with the next command.
+	if not moving or now - maxf(move_polled_at, client.received_server_ms) < MOVE_POLL_MS:
 		return
 	if main.busy or main.polling_state or client.in_flight:
 		return

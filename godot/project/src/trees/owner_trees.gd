@@ -394,7 +394,7 @@ static func batch_city_forest(stage: Node3D, group: Node3D, entries: Array, fell
 
 
 # ---------------------------------------------------------------------------------------- world map
-## The world map's trees (landscape.build_world_scenery): per species a near batch (LOD3), a far batch
+## The world map's trees (landscape.build_world_scenery): per species a near batch (LOD2/3), a far batch
 ## (crossed cards, no shadows) and, for the trees that had one, an overview silhouette batch.
 ## items: data.environment entries whose id is in WORLD_TREES; specs: data.environmentModels.
 static func batch_world_trees(stage: Node3D, parent: Node3D, items: Array, specs: Dictionary, tilt: float, slice_started := -1) -> int:
@@ -427,7 +427,8 @@ static func batch_world_trees(stage: Node3D, parent: Node3D, items: Array, specs
 		if slice_started >= 0:
 			slice_started = await stage.setup_slice(slice_started)
 		stage.batch_mesh(parent, meshes[3], Transform3D.IDENTITY, cells, transforms.size(), lit_material(species),
-			{"far": false, "tree": true, "detail": false, "resource": false, "canopy": silhouette, "owner_tree": species})
+			{"far": false, "tree": true, "detail": false, "resource": false, "canopy": silhouette, "owner_tree": species,
+			"close_mesh": meshes[2], "wide_mesh": meshes[3]})
 		if slice_started >= 0:
 			slice_started = await stage.setup_slice(slice_started)
 		stage.batch_mesh(parent, card_mesh(species), Transform3D.IDENTITY, cells, transforms.size(), card_material(),

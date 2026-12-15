@@ -609,7 +609,7 @@ func animate_site(site: Dictionary, progress: float, now_ms: float) -> void:
 static func timber() -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color("#6b4f31")
-	material.roughness = 0.92
+	preload("res://src/weathered_surfaces.gd").apply(material, "oak")
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return material
 

@@ -47,7 +47,7 @@ func settle() -> void:
 
 func idle() -> void:
 	var deadline := Time.get_ticks_msec() + 40000
-	while (forest.acting or forest.client.in_flight or forest.mech.sending or not forest.mech.recovery.is_empty()) and Time.get_ticks_msec() < deadline:
+	while (forest.acting or forest.client.in_flight or forest.mech.sending or not forest.mech.symbol_queue.is_empty() or not forest.mech.recovery.is_empty()) and Time.get_ticks_msec() < deadline:
 		await process_frame
 	check(Time.get_ticks_msec() < deadline, "idle")
 
@@ -103,12 +103,12 @@ func run() -> void:
 			if failures > 0:
 				break
 		if failures == 0:
-			await collect("lf_site_04")
+			await collect("lf_site_04", "timeout")
 	check(pickups == ["lf_site_01", "lf_site_02", "lf_site_03", "lf_site_04"], "one event per seal")
 	check(network_states.count("retrying") + int(transport_retry) == 2 and not network_states.has("offline"), "two silent retries without false disconnection")
 	var history: Array = await fixture("/qa/requests")
 	var faults := history.filter(func(e): return e.has("fault"))
-	check(faults.size() == 2, "two controlled faults")
+	check(faults.size() == 3, "drop, HTML 503 and a silent socket")
 	for lost in faults:
 		var same := history.filter(func(e): return e.receipt == lost.receipt)
 		check(same.size() == 2 and same[1].status == 200 and same[1].action == lost.action, "two tries with one receipt")
@@ -147,6 +147,10 @@ func collect(site: String, fault := "") -> void:
 		await settle()
 	var solution: Array = forest.content.site(site).artifact.puzzle.solution
 	for value in solution:
+		if ui.kind == "rune_lock" or ui.kind == "winch_sequence":
+			# All three taps in one frame, before the first HTTP response.
+			ui.send_symbol(str(value))
+			continue
 		await ui.send_symbol(str(value))
 		if not ui.pending_landmark.is_empty():
 			await settle()
@@ -199,6 +203,7 @@ func collect(site: String, fault := "") -> void:
 			return
 		button = buttons[0]
 	var retries_before := int(game.api.fresh_retries)
+	var wins_before := int(game.api.hedge_wins)
 	var log_start := int(forest.client.sent_log.size())
 	var node := str(forest.client.squad().node)
 	var started := Time.get_ticks_usec()
@@ -222,7 +227,10 @@ func collect(site: String, fault := "") -> void:
 	elif fault == "503":
 		wanted = ["move", "move", "attempt_task"]
 	check(actions == wanted, "only required actions")
-	if not fault.is_empty():
+	if fault == "timeout":
+		check(int(game.api.hedge_wins) == wins_before + 1, "fresh socket won the stalled move")
+		check(Time.get_ticks_usec() - started < 3400000, "recovered before the old silent socket timeout")
+	elif not fault.is_empty():
 		if logs.size() == 1:
 			check(transport_retry and fault == "drop", "confirmed transport-layer retry")
 		elif logs.size() >= 2:

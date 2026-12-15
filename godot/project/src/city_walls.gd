@@ -35,7 +35,6 @@ const BAND_OUTSIDE := 8.0
 const TOWER_SPACING := 24.0
 const GATE_HALF := 2
 const WALL_FROM_HALL := 2
-const TEXTURES := "res://assets/city/premium/surfaces07/"
 
 var center := Vector2.ZERO
 var radii := PackedFloat32Array()
@@ -337,17 +336,10 @@ func gate_blocked(i: int, obstacles: Array, district: Variant) -> bool:
 
 func material(key: String, tint: Color, scale: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = load(TEXTURES + key + "-albedo.jpg")
-	m.normal_scale = 0.7
-	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
-	m.normal_enabled = true
-	m.normal_texture = load(TEXTURES + key + "-normal.png")
-	m.roughness_texture = load(TEXTURES + key + "-roughness.png")
 	m.albedo_color = tint
-	m.uv1_triplanar = true
+	preload("res://src/weathered_surfaces.gd").apply(m, key)
 	m.uv1_world_triplanar = true
 	m.uv1_scale = Vector3.ONE * scale
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
 
 func flat(color: Color) -> StandardMaterial3D:
@@ -631,6 +623,8 @@ func collect(parts: Dictionary, xform := Transform3D.IDENTITY) -> void:
 				for k in merlons:
 					var p := a.lerp(b, (k + 0.5) / merlons)
 					put(parts, "merlons", "box", "stone_wall", piece(flat, inward, Vector3(0.62, 0.95, 0.45), p + outer + Vector3.UP * (top + 0.18 + 0.47)), xform)
+					# Overhanging, slightly uneven coping stones in the existing stone batch.
+					put(parts, "stone_course", "box", "stone", piece(flat, inward, Vector3(0.71, 0.13 + 0.035 * noise(i, k), 0.56), p + outer + Vector3.UP * (top + 1.17)), xform)
 				# The outer posts are shorter: both meet the underside of the
 				# pitched roof, which also follows the longitudinal ground slope.
 				for inset: float in [-thick * 0.5 - 0.3, thick * 0.5 + 0.2]:
@@ -668,7 +662,7 @@ func surfaces() -> Dictionary:
 			"logs": material("dark_oak", Color(1.3, 1.12, 0.92), 0.6),
 			"dark": material("dark_oak", Color(0.82, 0.78, 0.76), 0.5),
 			"timber": material("oak", Color(1.0, 0.9, 0.78), 0.5),
-			"roof": material("oak", Color(0.8, 0.74, 0.74), 0.9),
+			"roof": material("shingle", Color(0.8, 0.74, 0.74), 0.35),
 			"banner": flat(Color("#2f4f8f")),
 			"trim": flat(Color("#d9b45c")),
 		}
@@ -784,8 +778,13 @@ func collect_towers(parts: Dictionary, xform: Transform3D, points: Array, level:
 		# a tower on each side, a covered bridge and open leaves.
 		if gi == 0 and custom_main_gate:
 			continue
-		tower_at(parts, xform, left, out, size + 0.6, tower_height + 1.2, level)
-		tower_at(parts, xform, right, out, size + 0.6, tower_height + 1.2, level)
+		# On a tight bend two full foundations can leave less than the
+		# width of a horse. Keep the gate centre and wall anchors fixed.
+		# Match v6/city-route.mjs wallTowers, including the 0.8 m plinth.
+		var across_gate := absf((right - left).dot(Vector3(out.z, 0.0, -out.x)))
+		var tower_size := clampf(across_gate - 2.2 - 0.8, 2.5, size + 0.6)
+		tower_at(parts, xform, left, out, tower_size, tower_height + 1.2, level)
+		tower_at(parts, xform, right, out, tower_size, tower_height + 1.2, level)
 		count += 2
 		var y := maxf(left.y, right.y)
 		var a := Vector3(left.x, y, left.z)
@@ -797,7 +796,7 @@ func collect_towers(parts: Dictionary, xform: Transform3D, points: Array, level:
 		var width := along.length()
 		along = along.normalized()
 		var inward := -out
-		var opening := width - (size + 0.6)
+		var opening := width - tower_size
 		var leaf := opening * 0.5
 		for side in [-1.0, 1.0]:
 			var hinge: Vector3 = mid + along * side * (opening * 0.5)

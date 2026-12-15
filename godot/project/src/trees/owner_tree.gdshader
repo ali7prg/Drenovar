@@ -17,11 +17,17 @@ global uniform vec4 battle_focus_core;
 global uniform sampler2D march_clear : filter_linear, repeat_disable;
 global uniform vec4 march_clear_area;
 varying vec3 tree_origin;
+varying flat vec3 leaf_tint;
 varying float height_share;
 
 void vertex() {
 	tree_origin = MODEL_MATRIX[3].xyz;
+	float seed = fract(dot(tree_origin.xz, vec2(0.7548777, 0.5698403)));
+	leaf_tint = mix(vec3(0.76, 0.88, 0.87), vec3(1.08, 1.01, 0.82), seed);
 	height_share = clamp(VERTEX.y, 0.0, 1.0);
+	// Smooth broad facets toward the crown envelope, retaining branch relief.
+	vec3 radial = vec3(VERTEX.x, VERTEX.y * 0.55 - 0.18, VERTEX.z);
+	NORMAL = normalize(NORMAL + radial * (1.55 * smoothstep(0.14, 0.54, VERTEX.y)));
 }
 
 void fragment() {
@@ -51,7 +57,8 @@ void fragment() {
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}
-	ALBEDO = c;
-	ROUGHNESS = 0.92;
+	ALBEDO = c * leaf_tint;
+	AO = 0.74 + 0.26 * smoothstep(0.05, 0.67, height_share);
+	ROUGHNESS = clamp(0.92 - l * 0.43, 0.67, 0.94);
 	SPECULAR = 0.2;
 }

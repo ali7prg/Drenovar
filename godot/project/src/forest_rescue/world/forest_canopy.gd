@@ -23,6 +23,8 @@ var mesh_index_by_key: Dictionary = {}
 var cell_buffers: Dictionary = {}     # cell -> {mesh_index -> PackedFloat32Array}
 var cell_low: Dictionary = {}         # cell -> Vector3
 var cell_high: Dictionary = {}
+# Fixed atlas membership, independent of visibility, player and map state.
+var cell_chunks := {}
 var nodes: Dictionary = {}            # Vector2i(mesh, lod) -> MultiMeshInstance3D
 var selection: Dictionary = {}        # Vector2i(mesh, lod) -> PackedInt32Array (cells)
 var capacity: Dictionary = {}
@@ -51,6 +53,8 @@ func clear_instances() -> void:
 	shown_impostor.clear()
 	cell_low.clear()
 	cell_high.clear()
+	cell_chunks.clear()
+	_cull_cache.clear()
 	for key in selection.keys():
 		selection[key] = PackedInt32Array([-1])
 
@@ -81,6 +85,7 @@ func add_instance(mesh_index: int, transform: Transform3D, custom := Color(0, 1,
 	var cell := cell_of(transform.origin.x, transform.origin.z)
 	if not cell_buffers.has(cell):
 		cell_buffers[cell] = {}
+		cell_chunks[cell] = chunk_for_cell(cell)
 		cell_low[cell] = Vector3(INF, INF, INF)
 		cell_high[cell] = Vector3(-INF, -INF, -INF)
 	var buffers: Dictionary = cell_buffers[cell]
@@ -291,6 +296,8 @@ func lod_for(kind: int, cls: String, zoom: float, distance: float) -> int:
 					return 0
 				return 1 if z <= 48.0 and distance <= 6.0 else 2
 			if kind == KIND_ROCK:
+				if z <= 24.0 and distance <= 3.0:
+					return 0
 				if z <= 34.0 and distance <= 16.0:
 					return 1
 				return 2 if z <= 100.0 else -1
@@ -325,8 +332,11 @@ func update_view(camera: Camera3D, target: Vector3, zoom: float) -> void:
 	var wanted: Dictionary = {}
 	var tris := 0
 	var instances := [0, 0, 0]
-	for cell in cell_buffers:
-		var chunk := chunk_for_cell(cell)
+	# Completely fog-culled cells have neither geometry nor impostors.
+	var displayed := shown_buffers if cull_fn.is_valid() else cell_buffers
+	var focus := Vector2(target.x, target.z)
+	for cell in displayed:
+		var chunk: String = cell_chunks[cell]
 		var cls: String = chunk_class.get(chunk, "fogOnly")
 		if cls == "unloaded":
 			continue
@@ -335,9 +345,11 @@ func update_view(camera: Camera3D, target: Vector3, zoom: float) -> void:
 		if not _box_visible(planes, low, high):
 			continue
 		var center := cell_center(cell)
-		var distance := Vector2(target.x, target.z).distance_to(center) - CELL * 0.7
-		var buffers: Dictionary = _buffers(cell)
-		var tree_lod := lod_for(KIND_TREE, cls, zoom, maxf(distance, 0.0))
+		var distance := maxf(0.0, focus.distance_to(center) - CELL * 0.7)
+		var buffers: Dictionary = displayed[cell]
+		var tree_lod := lod_for(KIND_TREE, cls, zoom, distance)
+		var under_lod := -2
+		var rock_lod := -2
 		var use_impostor: bool = tree_lod == 2 and impostors != null and impostors.available and cell_impostor.has(cell)
 		if use_impostor and not _impostor_buffer(cell).is_empty():
 			if not wanted.has(IMPOSTOR_KEY):
@@ -348,7 +360,19 @@ func update_view(camera: Camera3D, target: Vector3, zoom: float) -> void:
 			tris += count_i * 2
 		for mesh_index in buffers:
 			var spec: Dictionary = meshes[mesh_index]
-			var lod := lod_for(spec.kind, cls, zoom, maxf(distance, 0.0))
+			# Many variants share one cell. Compute each distance band once.
+			var lod := tree_lod
+			match int(spec.kind):
+				KIND_UNDER:
+					if under_lod == -2:
+						under_lod = lod_for(KIND_UNDER, cls, zoom, distance)
+					lod = under_lod
+				KIND_ROCK:
+					if rock_lod == -2:
+						rock_lod = lod_for(KIND_ROCK, cls, zoom, distance)
+					lod = rock_lod
+				KIND_STUMP:
+					lod = lod_for(KIND_STUMP, cls, zoom, distance)
 			if lod < 0 or (use_impostor and spec.kind == KIND_TREE):
 				continue
 			var key := Vector2i(mesh_index, lod)
@@ -434,10 +458,9 @@ func _make_node(key: Vector2i) -> MultiMeshInstance3D:
 
 
 func _box_visible(planes: Array[Plane], low: Vector3, high: Vector3) -> bool:
-	var extent := high - low
 	for plane in planes:
 		var n := plane.normal
-		var nearest := low + Vector3(extent.x if n.x < 0 else 0.0, extent.y if n.y < 0 else 0.0, extent.z if n.z < 0 else 0.0)
+		var nearest := Vector3(high.x if n.x < 0 else low.x, high.y if n.y < 0 else low.y, high.z if n.z < 0 else low.z)
 		if n.dot(nearest) > plane.d + 0.0001:
 			return false
 	return true

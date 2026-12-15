@@ -7,7 +7,7 @@ extends RefCounted
 ##   COLOR  .rg the current's direction (xz, 0.5 + 0.5 v), .b the beach of the nearest bank (0 steep .. 1
 ##          the low sandy far bank of the upper reach), .a 1.
 ## river_water.gdshader paints it (deep slate teal in the middle, lighter and sandy towards the banks,
-## calm drifting ripples, sparse whitecaps and glints, a broken foam line): opaque, unshaded, no screen
+## calm drifting ripples, sparse whitecaps and glints, a broken foam line): opaque, sunlit, no screen
 ## reads (cheap on mobile). The ripple normal map ships baked (assets/river/ripple_normal.res, made by
 ## src/river/tools/make_ripple_normal.gd); the noise is generated once (C++ image calls); the mesh is built
 ## once per run (~40 ms) and shared by later city scenes.

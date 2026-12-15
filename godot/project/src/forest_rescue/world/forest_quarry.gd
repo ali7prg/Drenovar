@@ -72,39 +72,46 @@ func build(center: Vector2, axis: float, mine: Vector2, glade: Vector2, glade_r:
 			var a1 := axis - half + 2.0 * half * (i + 1) / n
 			var e0 := 0.55 * sin(a0 * 7.0 + k * 1.7) + 0.3 * sin(a0 * 17.0 + k)       # irregular ledge edge
 			var e1 := 0.55 * sin(a1 * 7.0 + k * 1.7) + 0.3 * sin(a1 * 17.0 + k)
-			var top := top_base + 0.28 * sin(float(i) * 1.37 + k * 2.1)              # uneven ledge heights
+			# Adjacent cuts share endpoints, including the chipped lip.
+			var top := top_base + 0.28 * sin(float(i) * 1.37 + k * 2.1)
+			var end := top_base + 0.28 * sin(float(i + 1) * 1.37 + k * 2.1)
 			var d0 := Vector2(cos(a0), sin(a0))
 			var d1 := Vector2(cos(a1), sin(a1))
 			var i0 := center + d0 * (r_in + e0)
 			var i1 := center + d1 * (r_in + e1)
 			var o0 := center + d0 * r_out
 			var o1 := center + d1 * r_out
-			# flat lit top
-			_quad(st, Vector3(i0.x, top, i0.y), Vector3(o0.x, top, o0.y), Vector3(o1.x, top, o1.y), Vector3(i1.x, top, i1.y),
-				Vector3.UP, 1.0, true)
-			# vertical face toward the pit (down into the ground)
+			var lip0 := i0 + d0 * (0.29 + 0.18 * e0)
+			var lip1 := i1 + d1 * (0.29 + 0.18 * e1)
+			var a := Vector3(lip0.x, top, lip0.y)
+			var b := Vector3(lip1.x, end, lip1.y)
+			var c := Vector3(i0.x, top - 0.22 + 0.11 * e0, i0.y)
+			var d := Vector3(i1.x, end - 0.22 + 0.11 * e1, i1.y)
+			var nrm := -Vector3(cos((a0 + a1) * 0.5), 0.0, sin((a0 + a1) * 0.5))
+			_quad(st, a, Vector3(o0.x, top, o0.y), Vector3(o1.x, end, o1.y), b, Vector3.UP, 1.0, true)
+			_quad(st, c, a, b, d, (nrm + Vector3.UP * 1.2).normalized(), 0.93, true)
 			var b0: float = float(height_fn.call(i0.x, i0.y)) - 0.4
 			var b1: float = float(height_fn.call(i1.x, i1.y)) - 0.4
-			var nrm := -Vector3(cos((a0 + a1) * 0.5), 0.0, sin((a0 + a1) * 0.5))
-			_quad(st, Vector3(i0.x, b0, i0.y), Vector3(i0.x, top, i0.y), Vector3(i1.x, top, i1.y), Vector3(i1.x, b1, i1.y),
-				nrm, 0.62, false)
-			# side caps where the ledge ends
+			_quad(st, Vector3(i0.x, b0, i0.y), c, d, Vector3(i1.x, b1, i1.y), nrm, 0.62, false)
 			if i == 0 or not kept[i - 1]:
-				_side(st, i0, o0, top, height_fn, Vector3(sin(a0), 0, -cos(a0)))
+				_side(st, c, a, o0, height_fn, Vector3(sin(a0), 0, -cos(a0)))
 			if i == n - 1 or not kept[i + 1]:
-				_side(st, i1, o1, top, height_fn, Vector3(-sin(a1), 0, cos(a1)))
+				_side(st, d, b, o1, height_fn, Vector3(-sin(a1), 0, cos(a1)))
 			# the last ledge slopes back down into the ground
 			if k == TIERS - 1:
 				var g0 := center + d0 * (r_out + 3.2)
 				var g1 := center + d1 * (r_out + 3.2)
 				var y0: float = float(height_fn.call(g0.x, g0.y)) - 0.3
 				var y1: float = float(height_fn.call(g1.x, g1.y)) - 0.3
-				_quad(st, Vector3(o0.x, top, o0.y), Vector3(g0.x, y0, g0.y), Vector3(g1.x, y1, g1.y), Vector3(o1.x, top, o1.y),
+				_quad(st, Vector3(o0.x, top, o0.y), Vector3(g0.x, y0, g0.y), Vector3(g1.x, y1, g1.y), Vector3(o1.x, end, o1.y),
 					(Vector3(d0.x, 1.2, d0.y)).normalized(), 0.85, true)
+	st.generate_tangents()
 	var mesh := st.commit()
 	var base := StandardMaterial3D.new()
 	base.resource_name = "lf_rock_quarry_terrace"
-	base.albedo_texture = load(ROCK_TEX) if ResourceLoader.exists(ROCK_TEX) else null
+	base.albedo_texture = load(ROCK_TEX)
+	base.normal_texture = load("res://assets/forest_rescue/forest/lf_rock_limestone_n.png")
+	base.roughness_texture = load("res://assets/forest_rescue/forest/lf_rock_limestone_r.png")
 	var material := ForestKit.painted_material(base, true, LIGHT_MIX, false)
 	if material is ShaderMaterial:
 		# Terrace elevation belongs to this layout. Keep the shared painted base untouched.
@@ -129,15 +136,16 @@ func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: V
 		if top:
 			st.set_uv(Vector2(v.x, v.z) / 3.6)
 		else:
-			st.set_uv(Vector2(v.x + v.z, v.y) / 3.6)
+			st.set_uv(Vector2(v.x if absf(n.z) > absf(n.x) else v.z, v.y) / 3.6)
 		st.add_vertex(v)
 
 
-func _side(st: SurfaceTool, inner: Vector2, outer: Vector2, top: float, height_fn: Callable, n: Vector3) -> void:
-	var bi: float = float(height_fn.call(inner.x, inner.y)) - 0.4
-	var bo: float = float(height_fn.call(outer.x, outer.y)) - 0.4
-	_quad(st, Vector3(inner.x, bi, inner.y), Vector3(inner.x, top, inner.y), Vector3(outer.x, top, outer.y),
-		Vector3(outer.x, bo, outer.y), n, 0.7, false)
+func _side(st: SurfaceTool, inner: Vector3, lip: Vector3, outer: Vector2, height_fn: Callable, n: Vector3) -> void:
+	var bi := Vector3(inner.x, float(height_fn.call(inner.x, inner.z)) - 0.4, inner.z)
+	var bl := Vector3(lip.x, float(height_fn.call(lip.x, lip.z)) - 0.4, lip.z)
+	var bo := Vector3(outer.x, float(height_fn.call(outer.x, outer.y)) - 0.4, outer.y)
+	_quad(st, bi, inner, lip, bl, n, 0.7, false)
+	_quad(st, bl, lip, Vector3(outer.x, lip.y, outer.y), bo, n, 0.7, false)
 
 
 ## Timber crane (art/01: a tall frame with a boom over the pit): an A-frame mast with braces and a back
@@ -180,19 +188,25 @@ func _build_crane(center: Vector2, axis: float, mine: Vector2, r0: float, h0: fl
 	_beam(st, Vector3(0, 8.7, 0.0), Vector3(0, 7.95, 7.1), 0.06)            # boom stay rope
 	_beam(st, Vector3(0, 7.8, 7.2), Vector3(0, 2.4, 7.2), 0.05)             # load rope
 	_beam(st, Vector3(-0.5, 0.6, -1.2), Vector3(0.5, 0.6, -1.2), 0.5)       # winch drum
+	st.generate_tangents()
 	var wood := st.commit()
 	var base := StandardMaterial3D.new()
 	base.resource_name = "lf_proc_crane_wood"
-	base.albedo_texture = load(WOOD_TEX) if ResourceLoader.exists(WOOD_TEX) else null
+	base.albedo_texture = load(WOOD_TEX)
+	base.normal_texture = load("res://assets/forest_rescue/landmarks/lm_wood_n.png")
+	base.roughness_texture = load("res://assets/forest_rescue/landmarks/lm_wood_r.png")
 	base.albedo_color = Color(0.86, 0.72, 0.55)
 	wood.surface_set_material(0, ForestKit.painted_material(base, false, LIGHT_MIX, false))
 	var st2 := SurfaceTool.new()
 	st2.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_beam(st2, Vector3(-0.5, 1.75, 7.2), Vector3(0.5, 1.75, 7.2), 0.75)    # limestone block on the hook
+	st2.generate_tangents()
 	st2.commit(wood)
 	var stone := StandardMaterial3D.new()
 	stone.resource_name = "lf_rock_crane_block"
-	stone.albedo_texture = load(ROCK_TEX) if ResourceLoader.exists(ROCK_TEX) else null
+	stone.albedo_texture = load(ROCK_TEX)
+	stone.normal_texture = load("res://assets/forest_rescue/forest/lf_rock_limestone_n.png")
+	stone.roughness_texture = load("res://assets/forest_rescue/forest/lf_rock_limestone_r.png")
 	var stone_mat := ForestKit.painted_material(stone, false, LIGHT_MIX, false)
 	if stone_mat is ShaderMaterial:
 		stone_mat.set_shader_parameter("limestone", 0.9)

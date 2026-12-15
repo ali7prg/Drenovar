@@ -690,6 +690,7 @@ func _proc_mesh(kind: String) -> Mesh:
 			_beam(wood, Vector3(-1.15, -0.1, 0.55), Vector3(-1.1, 1.55, 0.5), 0.11, 0.11)
 			_beam(wood, Vector3(1.15, -0.1, 0.55), Vector3(1.1, 1.5, 0.5), 0.11, 0.11)
 			_beam(wood, Vector3(-1.4, 1.5, 0.5), Vector3(1.4, 1.46, 0.5), 0.1, 0.1)
+	wood.generate_tangents()
 	var mesh := wood.commit()
 	mesh.surface_set_material(0, _material("wood"))
 	if has_hide:
@@ -746,17 +747,21 @@ func _roof_mesh(half: float, height: float) -> ArrayMesh:
 		var a: Vector3 = corners[i]
 		var b: Vector3 = corners[(i + 1) % 4]
 		var n := (b - a).cross(apex - a).normalized() * -1.0
-		for tri in [[a, apex, b], [a, b, apex]]:       # both windings: no culling surprises
-			for v in tri:
-				st.set_normal(n)
-				st.set_uv(Vector2(v.x * 0.5 + 0.5, v.y / height))
-				st.add_vertex(v)
+		# Double-sided shader. A single face per slope with its own grain.
+		for v: Vector3 in [a, b, apex]:
+			st.set_normal(n)
+			st.set_uv(Vector2((v - a).dot((b - a).normalized()) / 2.1, v.y / height))
+			st.add_vertex(v)
+	st.generate_tangents()
 	var mesh := st.commit()
 	var base := StandardMaterial3D.new()
 	base.resource_name = "lf_proc_bridge_roof"
-	var texture: Variant = load(LANDMARK_DIR + "lm_wood_c.jpg") if ResourceLoader.exists(LANDMARK_DIR + "lm_wood_c.jpg") else null
-	base.albedo_texture = texture
-	base.albedo_color = Color(0.62, 0.26, 0.18)
+	base.albedo_texture = load("res://assets/city/surfaces/shakes-albedo.png")
+	base.normal_texture = load("res://assets/city/surfaces/shakes-normal.png")
+	base.roughness_texture = load("res://assets/city/surfaces/shakes-orm.png")
+	base.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	base.ao_texture = base.roughness_texture
+	base.albedo_color = Color(0.85, 0.6, 0.48)
 	mesh.surface_set_material(0, ForestKit.painted_material(base, false, LIGHT_MIX, false))
 	_roof_cache = mesh
 	return mesh
@@ -770,6 +775,8 @@ static func _material(kind: String) -> Material:
 	if kind == "wood":
 		var texture: Variant = load(LANDMARK_DIR + "lm_wood_c.jpg") if ResourceLoader.exists(LANDMARK_DIR + "lm_wood_c.jpg") else null
 		base.albedo_texture = texture
+		base.normal_texture = load(LANDMARK_DIR + "lm_wood_n.png")
+		base.roughness_texture = load(LANDMARK_DIR + "lm_wood_r.png")
 		base.albedo_color = Color(0.92, 0.86, 0.78) if texture != null else Color(0.42, 0.3, 0.2)
 	else:
 		base.albedo_color = Color(0.68, 0.52, 0.35)

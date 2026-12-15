@@ -677,7 +677,7 @@ func _apply_forest_ground(part: MeshInstance3D) -> void:
 		_ground_material = ShaderMaterial.new()
 		_ground_material.shader = GROUND_SHADER
 		for name in ["grass", "earth", "rock", "normal_texture", "roughness_texture", "soil_normal", "soil_roughness",
-				"stone_normal", "stone_roughness", "settlement"]:
+				"stone_normal", "stone_roughness", "settlement", "weather"]:
 			_ground_material.set_shader_parameter(name, (source as ShaderMaterial).get_shader_parameter(name))
 		_ground_material.set_shader_parameter("detail_noise", _noise_texture())
 		var pads := PackedVector4Array()
@@ -702,6 +702,7 @@ func _restyle_river() -> void:
 	var material := ShaderMaterial.new()
 	material.shader = RIVER_SHADER
 	material.set_shader_parameter("noise_tex", _noise_texture())
+	material.set_shader_parameter("ripple_tex", preload("res://src/river/river_water.gd").ripple_texture())
 	var deck: Rect2 = atlas.bridge_deck_rect()
 	material.set_shader_parameter("bridge_rect", Vector4(deck.position.x, deck.position.y, deck.size.x, deck.size.y))
 	for feature in atlas.water_features:
@@ -1249,6 +1250,10 @@ func _emit_ready_once() -> void:
 # ============================================================================================
 # Camera / streaming
 
+# Only select_chunks writes per-frame scores. Reuse the fixed atlas bounds here.
+var _chunk_bounds := ForestMasks.all_chunks()
+
+
 func on_camera_changed() -> void:
 	if canopy == null or stage == null or _holding_view:
 		return
@@ -1273,7 +1278,7 @@ func on_camera_changed() -> void:
 			classes[id] = cls
 	# Budget overflow inside the view (zoomed-out ortho camera sees all 16 chunks): instead of
 	# bare ground these chunks draw tree impostors only (2 triangles per tree, no understory).
-	for chunk in ForestMasks.all_chunks():
+	for chunk: Dictionary in _chunk_bounds:
 		if classes.get(chunk.id, "") == "unloaded":
 			var nearest := Vector2(clampf(target.x, chunk.minX, chunk.maxX), clampf(target.z, chunk.minZ, chunk.maxZ))
 			if nearest.distance_to(Vector2(target.x, target.z)) <= view_radius + 20.0:

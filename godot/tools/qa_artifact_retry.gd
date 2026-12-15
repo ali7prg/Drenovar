@@ -52,6 +52,13 @@ func run() -> void:
 	reply = await client.retry_pending()
 	check(reply.ok and host.calls.size() == 2 and host.calls[0] == host.calls[1], "same body and key")
 	check(not client.has_pending_retry(), "confirmed claim is final")
+	for partial in [{"transportFailure":true, "linkActive":true, "retryAfter":60},
+			{"transportFailure":true, "httpStatus":200, "retryAfter":60}]:
+		host.replies = [partial, {"city":{}, "world":{}}]
+		reply = await client.send("attempt_task", CLAIM)
+		check(reply.get("error") == "SERVER_BUSY" and reply.message != content.text("network.offline"), "active link without a usable reply")
+		reply = await client.retry_pending()
+		check(reply.ok and host.calls[-1] == host.calls[-2], "retry confirms original order")
 	host.replies = [{"transportFailure":true, "retryAfter":60}]
 	reply = await client.send("attempt_task", CLAIM)
 	check(reply.get("error") == "OFFLINE" and reply.message == content.text("network.offline"), "actual transport loss is reported")

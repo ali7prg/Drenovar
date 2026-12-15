@@ -41,7 +41,7 @@ const TILE_DEPTH := 1.55
 ## the view must hold (metres above the tile).
 const TILE_SHARE := 0.9
 const ART_DIR := "res://assets/ui/buildings/v6/"
-const GRASS := "res://assets/city/premium/surfaces07/grass20-albedo.webp"
+const GRASS := "res://assets/city/surfaces/sward-albedo.png"
 const SOIL := "res://assets/city/premium/surfaces07/soil-albedo.webp"
 const STONE := "res://assets/city/premium/surfaces07/stone-albedo.jpg"
 
@@ -184,7 +184,7 @@ static func tile_materials() -> Dictionary:
 	grass.vertex_color_use_as_albedo = true
 	grass.uv1_triplanar = true
 	grass.uv1_scale = Vector3.ONE * 0.62
-	grass.roughness = 0.97
+	preload("res://src/weathered_surfaces.gd").apply(grass, "grass")
 	grass.metallic_specular = 0.12
 	grass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	var soil := StandardMaterial3D.new()
@@ -573,7 +573,7 @@ static func place_building(parent: Node3D, scene: PackedScene, scale: float, glo
 		for index in part.mesh.get_surface_count():
 			var material := part.get_active_material(index)
 			if material is BaseMaterial3D:
-				material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				preload("res://src/weathered_surfaces.gd").prepare(material)
 		if glow_new and part.mesh is ArrayMesh and (part.mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_TEX_UV2) != 0:
 			part.material_overlay = new_parts_material()
 	return model

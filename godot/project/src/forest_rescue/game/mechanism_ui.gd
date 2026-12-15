@@ -29,6 +29,9 @@ var flash := 0.0
 var flash_color := Color.TRANSPARENT
 var reset_spin := 0.0
 var sending := false
+# Only buffer the rest of this puzzle. A new panel or profile cannot inherit taps.
+var symbol_queue: Array[String] = []
+var panel_serial := 0
 var plates_occupied := false
 var last_progress := 0
 var symbols: Array = []
@@ -224,6 +227,10 @@ func open(target_site: String) -> void:
 	refresh()
 
 func close() -> void:
+	panel_serial += 1
+	symbol_queue.clear()
+	sending = false
+	end_checking()
 	recovery = {}
 	pending_landmark = ""
 	open_flag = false
@@ -294,6 +301,7 @@ func refresh() -> void:
 		# stays shut until both plates are held.
 		(child as Button).disabled = kind == "paired_latch" and not plates_occupied
 	if solved:
+		symbol_queue.clear()
 		if recovery.is_empty():
 			feedback.text = game.content.text("artifact.bound")
 		elif recovery.seconds < 0:
@@ -328,6 +336,7 @@ func on_progress(target_site: String, ok: bool) -> void:
 			game.fx.burst_hud(widget.get_global_rect().get_center())
 			game.audio.play_cue("fr_gate_creak" if kind == "winch_sequence" else "fr_artifact_discovery")
 	else:
+		symbol_queue.clear()
 		shake = 1.0
 		flash = 1.0
 		reset_spin = 1.0
@@ -338,39 +347,37 @@ func on_progress(target_site: String, ok: bool) -> void:
 	refresh()
 
 func send_symbol(symbol: String) -> void:
-	if sending or bool(mechanism().get("solved", false)):
+	if not open_flag or not recovery.is_empty() or bool(mechanism().get("solved", false)):
 		return
+	if sending or not pending_landmark.is_empty() or not symbol_queue.is_empty():
+		# Never redirect a walk to an unobserved landmark. Apply the next tap
+		# only after the server confirms the previous symbol.
+		var last := symbol_queue.back() as String if not symbol_queue.is_empty() else checking_symbol
+		var remaining := int(mechanism().get("length", 3)) - int(mechanism().get("progress", 0))
+		if symbol != last and symbol_queue.size() < remaining - int(not checking_symbol.is_empty()):
+			symbol_queue.append(symbol)
+		return
+	await dispatch_symbol(symbol)
+
+func dispatch_symbol(symbol: String) -> void:
 	game.button_pressed.emit("mechanism_input")
+	if kind != "trail_cache" or observed(symbol):
+		await send_input_now(symbol)
+		return
+	var serial := panel_serial
 	checking_symbol = symbol
 	checking_since = Time.get_ticks_msec()
-	if kind == "trail_cache" and not observed(symbol):
-		# The squad must really reach the landmark first (server records it as observed); the input is
-		# sent as soon as the walk's arrival time passes (tick) — the server settles the walk first.
-		pending_landmark = symbol
-		sending = true
-		refresh()
-		await game.request_action("move", {"targetId":site_id + ":landmark:" + symbol})
-		sending = false
-		refresh()
-		return
+	pending_landmark = symbol
 	sending = true
 	refresh()
-	var before := int(mechanism().get("progress", 0))
-	# The 3D device animates from the authoritative state change; it needs the chosen symbol
-	# (a wrong rune turns the active ring to it before the rings spin back).
-	game.actors.mechanism_feedback(site_id, symbol, true)
-	var result: Dictionary = await game.request_action("mechanism_input", {"siteId":site_id, "symbol":symbol})
+	var reply: Dictionary = await game.request_action("move", {"targetId":site_id + ":landmark:" + symbol})
+	if panel_serial != serial:
+		return
 	sending = false
-	end_checking()
-	if bool(result.get("ok", false)):
-		var announced := false
-		for event in result.get("events", []):
-			if String(event.get("type", "")) == "mechanism_progress":
-				announced = true
-		if not announced:
-			var after := int(mechanism().get("progress", 0))
-			var last := String(mechanism().get("lastResult", ""))
-			on_progress(site_id, last == "ok" or after > before or bool(mechanism().get("solved", false)))
+	if not reply.get("ok", false):
+		pending_landmark = ""
+		symbol_queue.clear()
+		end_checking()
 	refresh()
 
 ## The pressed card dips at once (≤ 1 frame) — the press is seen before anything else happens.
@@ -392,12 +399,12 @@ func landmark_reached(symbol: String) -> bool:
 	var move: Variant = game.client.squad().get("move")
 	return move is Dictionary and String(move.get("targetId", "")) == site_id + ":landmark:" + symbol and game.arrived_locally(move)
 
-## Trail cache: the input for a landmark the squad has just reached (no extra state read first).
+## All four puzzles use the same serial command path, including reached landmarks.
 func send_input_now(symbol: String) -> void:
 	if sending:
 		return
 	var profile: int = game.client.profile_serial
-	var original_site := site_id
+	var serial := panel_serial
 	checking_symbol = symbol
 	checking_since = Time.get_ticks_msec()
 	sending = true
@@ -405,13 +412,19 @@ func send_input_now(symbol: String) -> void:
 	var before := int(mechanism().get("progress", 0))
 	game.actors.mechanism_feedback(site_id, symbol, true)
 	var result: Dictionary = await game.request_action("mechanism_input", {"siteId":site_id, "symbol":symbol})
-	if not bool(result.get("ok", false)) and String(result.get("error", "")) in ["MECHANISM_NOT_READY", "LANDMARK_NOT_REACHED"]:
+	if panel_serial != serial:
+		return
+	if kind == "trail_cache" and String(result.get("error", "")) in ["MECHANISM_NOT_READY", "LANDMARK_NOT_REACHED"]:
 		# The walk had not settled yet on the server (clock skew): once more, a moment later.
 		await get_tree().create_timer(0.35).timeout
-		if open_flag and original_site == site_id and profile == game.client.profile_serial:
+		if panel_serial == serial and profile == game.client.profile_serial:
 			result = await game.request_action("mechanism_input", {"siteId":site_id, "symbol":symbol})
+	if panel_serial != serial:
+		return
 	sending = false
 	end_checking()
+	if not result.get("ok", false) or int(mechanism().get("progress", 0)) <= before:
+		symbol_queue.clear()
 	if bool(result.get("ok", false)):
 		var announced := false
 		for event in result.get("events", []):
@@ -427,11 +440,14 @@ func landmark_tapped(symbol: String) -> void:
 		send_symbol(symbol)
 
 func occupy() -> void:
-	if sending:
+	if sending or not open_flag:
 		return
+	var serial := panel_serial
 	sending = true
 	refresh()
 	var result: Dictionary = await game.request_action("occupy_plates", {"siteId":site_id})
+	if serial != panel_serial:
+		return
 	sending = false
 	if bool(result.get("ok", false)):
 		plates_occupied = plates_state() == "held"
@@ -491,10 +507,20 @@ func tick(delta: float) -> void:
 		return
 	if not recovery.is_empty():
 		advance_recovery()
-	if not pending_landmark.is_empty() and not sending and not game.acting and landmark_reached(pending_landmark):
-		var symbol := pending_landmark
-		pending_landmark = ""
-		send_input_now(symbol)
+	if not sending and not game.acting and not game.client.in_flight and recovery.is_empty():
+		if not pending_landmark.is_empty():
+			if landmark_reached(pending_landmark):
+				var symbol := pending_landmark
+				pending_landmark = ""
+				send_input_now(symbol)
+			else:
+				var move: Variant = game.client.squad().get("move")
+				if not move is Dictionary or move.get("targetId") != site_id + ":landmark:" + pending_landmark:
+					pending_landmark = ""
+					symbol_queue.clear()
+					end_checking()
+		elif not symbol_queue.is_empty() and not mechanism().get("solved", false):
+			dispatch_symbol(symbol_queue.pop_front())
 	if not checking_symbol.is_empty():
 		# Neutral «checking» beat on the pressed card: a soft warm pulse while the server decides.
 		var card := inputs.get_node_or_null("Symbol_" + checking_symbol) as Control

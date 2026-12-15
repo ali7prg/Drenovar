@@ -1,18 +1,17 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled;
+render_mode cull_disabled;
 
 // «Лес потерянных» river (world layer override of the city water strip, flag ON only).
 // art/01 east river: deep blue-teal channel, lighter shallows along the banks, subtle flow
-// streaks along the current and foam where the water meets the bank rocks. Painted (unshaded,
-// like the kit) so the colours read as the painting after the city's FILMIC tonemap.
+// streaks along the current and foam where the water meets the bank rocks.
 // Bank geometry is analytic (same river as landscape.gd / ForestAtlas.river_center_analytic).
 
+uniform sampler2D ripple_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform vec3 deep_color : source_color = vec3(0.16, 0.29, 0.34);
 uniform vec3 mid_color : source_color = vec3(0.24, 0.40, 0.45);
 uniform vec3 shallow_color : source_color = vec3(0.39, 0.55, 0.57);
 uniform vec3 foam_color : source_color = vec3(0.86, 0.90, 0.88);
-uniform vec3 light_dir_world = vec3(0.45, 0.74, 0.5);
 uniform vec4 bridge_rect = vec4(76.982, 18.0, 27.0, 4.0);   // shade under the deck (x, z, w, d)
 uniform float flow_speed = 1.1;
 uniform vec4 lake_circle = vec4(0.0, 0.0, 0.0, 0.0);   // atlas v2 reedy lake (x, z, semi-major, on): no bank foam/rim inside
@@ -54,8 +53,6 @@ void fragment() {
 	depth = max(depth, lake_circle.w * smoothstep(0.0, 1.0, pow(clamp((1.0 - ld) / 0.55, 0.0, 1.0), 0.8)));
 	vec3 col = mix(shallow_color, mix(mid_color, deep_color, smoothstep(0.35, 1.0, depth)), smoothstep(0.0, 0.45, depth));
 	col *= 0.93 + 0.14 * streak;
-	// sun glints on ripple crests (sparse, soft)
-	col += vec3(0.10, 0.12, 0.12) * smoothstep(0.74, 0.92, ripple * 0.6 + streak * 0.4) * depth;
 	// foam where the water meets the bank / bank rocks, broken and drifting
 	float foam_n = texture(noise_tex, vec2(q.x / 2.2, (q.y - t * 0.6) / 4.0)).b;
 	float foam_patch = texture(noise_tex, vec2(p.x / 19.0, p.y / 23.0)).r;   // rocky stretches
@@ -70,5 +67,14 @@ void fragment() {
 	// (smoothstep needs edge0 < edge1 in GLSL: equal edges are undefined)
 	vec2 inside = smoothstep(b0 - vec2(0.5, 1.5), b0 + vec2(0.5, 0.5), p) * (1.0 - smoothstep(b1 - vec2(0.5, 0.5), b1 + vec2(0.5, 1.5), p));
 	col *= 1.0 - 0.35 * inside.x * inside.y;
-	ALBEDO = col;
+	float cover = foam;
+	vec2 movement = flow * t * -0.05;
+	vec2 slope = texture(ripple_tex, p / 5.87 + movement).rg * 2.0 - 1.0;
+	slope *= (0.24 + depth * 0.27) * (1.0 - cover);
+	NORMAL = normalize(mat3(VIEW_MATRIX) * vec3(slope.x, 1.0, slope.y));
+	float facing = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	ALBEDO = col * vec3(0.76, 0.72, 0.68);
+	EMISSION = vec3(0.09, 0.135, 0.15) * facing * facing * (1.0 - cover);
+	ROUGHNESS = mix(0.22, 0.72, cover);
+	SPECULAR = 0.34;
 }

@@ -274,8 +274,11 @@ func _deliver() -> Dictionary:
 				var detail: String = content.text("network.offline")
 				if status > 0:
 					detail = Lang.t("Сервер временно перегружен. Повторите попытку.") if status >= 400 else Lang.t("Ответ сервера не удалось прочитать.")
-				network_status.emit("error" if status > 0 else "offline", detail)
-				last_result = {"ok":false, "error":"SERVER_BUSY" if status > 0 else "OFFLINE", "httpStatus":status, "retry":true, "message":detail}
+				elif response.get("linkActive", false):
+					detail = Lang.t("Сервер не ответил вовремя. Проверь соединение и повтори.")
+				var reachable := status > 0 or bool(response.get("linkActive", false))
+				network_status.emit("error" if reachable else "offline", detail)
+				last_result = {"ok":false, "error":"SERVER_BUSY" if reachable else "OFFLINE", "httpStatus":status, "retry":true, "message":detail}
 				return last_result
 			network_status.emit("retrying", content.text("network.pending"))
 			await host.get_tree().create_timer(pause).timeout

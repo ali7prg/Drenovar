@@ -32,8 +32,11 @@ var near_lots: Array = []
 static func ground_material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = SHADER
-	m.set_shader_parameter("earth_tex", load("res://assets/city/premium/surfaces07/soil-albedo.webp"))
+	m.set_shader_parameter("earth_tex", load("res://assets/city/surfaces/loam-albedo.png"))
 	m.set_shader_parameter("stone_tex", load("res://assets/city/premium/surfaces07/stone-albedo.jpg"))
+	m.set_shader_parameter("weather", load("res://assets/city/surfaces/terrain.png"))
+	m.set_shader_parameter("soil_normal", load("res://assets/city/surfaces/loam-normal.png"))
+	m.set_shader_parameter("stone_normal", load("res://assets/city/premium/surfaces07/stone-normal.png"))
 	m.set_shader_parameter("area", Vector4(-TownPlan.HALF, -TownPlan.HALF, TownPlan.HALF * 2.0, TownPlan.HALF * 2.0))
 	return m
 
@@ -176,6 +179,7 @@ func build_dressing(plan: TownPlan, height: Callable) -> void:
 		var node := MeshInstance3D.new()
 		node.mesh = mesh
 		node.material_override = load(MATERIALS + looks[st] + ".tres")
+		preload("res://src/weathered_surfaces.gd").prepare(node.material_override)
 		node.name = "Town_" + looks[st]
 		add_child(node)
 		dressing.append(node)

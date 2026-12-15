@@ -5,8 +5,8 @@ extends Node3D
 ## * <id>.meta.json gives clip lengths, loop flags, ground speed, stride, markers, sockets.
 ## * Clips crossfade; locomotion is speed-matched to the authoritative path speed
 ##   (speed_scale = path speed / authored groundSpeed_mps), never root motion.
-## * Painted look: every forest-rescue actor/prop uses the kit painted material
-##   (albedo * mix(1, lambert, paintedLightMix)); materials named *_glow keep their emission.
+## * Actors retain their painted lighting. Physical props share the forest surface
+##   shader. *_glow keeps per-actor emission and the original animation cues.
 ##   Guardians (original creature models) keep their original materials (painted = false).
 ## * Exactly one LOD mesh set is visible (set_lod); the director picks the level by zoom.
 ## * Animation markers fire at clip start (t = 0), while playing, and at the clip end
@@ -326,6 +326,22 @@ func apply_look() -> void:
 			if material_name.ends_with("_glow"):
 				var glow := material.duplicate() as Material
 				if glow is BaseMaterial3D:
+					if material_name.begins_with("lf_artifact_"):
+						# Keep the original animated energy and the individual stone
+						# colours. A textured inset keeps its detail at peak brightness.
+						var inset := "forge" if "bronze" in material_name else "lime"
+						var path := "res://assets/city/surfaces/" + inset
+						glow.albedo_texture = load(path + "-albedo.png")
+						glow.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+						glow.emission_texture = glow.albedo_texture
+						glow.albedo_color *= Color(0.63, 0.61, 0.57)
+						glow.emission *= Color(0.39, 0.36, 0.33)
+						glow.normal_enabled = true
+						glow.normal_texture = load(path + "-normal.png")
+						glow.normal_scale = 0.47
+						glow.uv1_triplanar = true
+						glow.uv1_scale = Vector3.ONE * 6.0
+						glow.roughness = 0.36
 					glow_materials.append(glow)
 				mesh.set_surface_override_material(s, glow)
 				mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

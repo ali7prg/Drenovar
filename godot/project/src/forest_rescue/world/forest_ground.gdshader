@@ -1,40 +1,13 @@
 shader_type spatial;
-
-// «Лес потерянных» ground (layout pass 4): the city ground shader (src/biome.gdshader, settlement branch)
-// unchanged inside the base square — the code path is identical there, so the city ground renders the same —
-// plus painted detail on the forest ring outside ±56: art/01 meadow colour with light / dark patches, grass
-// strokes, moss and flower patches, scattered stones, a dark mossy floor with needles under the pines, and
-// crisp warm-sand camp pads with a darker rim at every glade (pads[]). Set on the forest-touched ground
-// tiles by ForestWorld only.
-
-uniform sampler2D grass : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D earth : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D rock : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D normal_texture : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D roughness_texture : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D soil_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D soil_roughness : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D stone_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D stone_roughness : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform bool settlement = true;
+#define ADVENTURE
 
 uniform sampler2D detail_noise : filter_linear_mipmap, repeat_enable;   // RGBA tileable noise (ForestWorld)
 uniform vec4 pads[16];               // camp pads: xz centre, radius, seed
 uniform int pad_count = 0;
-uniform vec3 meadow_mul = vec3(0.7, 0.45, 0.32);   // art/01 meadow (H≈49-58, S≈.5-.57, V≈.49-.56; pad_metrics / forest_metrics_v3)
-uniform vec3 pad_color : source_color = vec3(0.66, 0.53, 0.37);   // renders ≈ warm sand (185, 150, 105) (pad_metrics.py)
-uniform vec3 meadow_grade = vec3(0.85, 0.72, 0.8);   // linear; ≈ sRGB x(0.93, 0.86, 0.90)
+uniform vec3 meadow_mul = vec3(0.59, 0.57, 0.41);   // art/01 meadow (H≈49-58, S≈.5-.57, V≈.49-.56; pad_metrics / forest_metrics_v3)
+uniform vec3 pad_color : source_color = vec3(0.42, 0.33, 0.25);
+uniform vec3 meadow_grade = vec3(0.90, 0.86, 0.88);   // linear; ≈ sRGB x(0.93, 0.86, 0.90)
 uniform float detail_on = 1.0;
-
-varying vec3 terrain_position;
-varying vec3 terrain_normal;
-varying vec3 world_pos;
-
-void vertex() {
-	terrain_position = VERTEX;
-	terrain_normal = NORMAL;
-	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
 
 float hash12(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -48,7 +21,7 @@ vec2 hash22(vec2 p) {
 	return fract((p3.xx + p3.yz) * p3.zy);
 }
 
-vec3 forest_detail(vec3 albedo, vec3 grass_tex, vec2 p, float ring, vec2 uv, vec2 uv2, vec3 tint) {
+vec3 forest_detail(vec3 albedo, vec3 grass_tex, vec2 p, float ring, vec3 earth_tex, vec2 uv2, vec3 tint) {
 	float earth_w = uv2.x;
 	float rock_w = uv2.y;
 	float tint_l = dot(tint, vec3(0.299, 0.587, 0.114));
@@ -64,8 +37,8 @@ vec3 forest_detail(vec3 albedo, vec3 grass_tex, vec2 p, float ring, vec2 uv, vec
 	m *= 1.0 + 0.2 * patch;
 	m = mix(m, m * vec3(1.06, 1.0, 0.82), smoothstep(0.1, 0.4, patch));          // sunlit patches: warmer
 	m = mix(m, m * vec3(0.86, 0.95, 0.9), 1.0 - smoothstep(-0.4, -0.1, patch));        // shaded patches: cooler
-	float ang = n_lo.b * 3.1416;
-	vec2 sp = mat2(vec2(cos(ang), sin(ang)), vec2(-sin(ang), cos(ang))) * p;
+	float ang = n_lo.b * 1.7;
+	vec2 sp = vec2(p.x + 0.41 * p.y, p.y - 0.41 * p.x) + ang * 0.18;
 	float stroke = texture(detail_noise, sp * vec2(2.4, 0.42)).a;
 	m *= 1.0 + 0.14 * (smoothstep(0.58, 0.82, stroke) - (1.0 - smoothstep(0.18, 0.42, stroke)));
 	// moss patches (darker, greener)
@@ -77,10 +50,10 @@ vec3 forest_detail(vec3 albedo, vec3 grass_tex, vec2 p, float ring, vec2 uv, vec
 	float h = hash12(cell + 17.3);
 	float cluster = smoothstep(0.56, 0.78, n_lo.g);
 	float flower_d = length(p - (cell + 0.2 + 0.6 * jit) * 0.62);
-	float flower = step(h, 0.22 * cluster) * (1.0 - smoothstep(0.06, 0.1, flower_d)) * (1.0 - pine_floor);
+	float flower = step(h, 0.22 * cluster) * (1.0 - smoothstep(0.025, 0.075, flower_d)) * (1.0 - pine_floor);
 	float hc = hash12(cell + 3.1);
 	vec3 fcol = hc < 0.42 ? vec3(0.92, 0.9, 0.8) : (hc < 0.78 ? vec3(0.95, 0.78, 0.22) : vec3(0.72, 0.6, 0.86));
-	m = mix(m, fcol, flower * 0.9);
+	m = mix(m, fcol, flower * 0.59);
 	// needles under the pines: fine reddish-brown strokes over a dark moss floor
 	float needles = smoothstep(0.55, 0.8, texture(detail_noise, sp * vec2(5.5, 0.9)).r);
 	vec3 floor_col = mix(tint * grass_tex * vec3(0.62, 0.7, 0.62), vec3(0.2, 0.13, 0.08), needles * 0.45);
@@ -106,54 +79,23 @@ vec3 forest_detail(vec3 albedo, vec3 grass_tex, vec2 p, float ring, vec2 uv, vec
 		}
 		vec4 pd = pads[i];
 		vec2 d = p - pd.xy;
-		float dist = length(d);
-		if (dist > pd.z + 3.0) {
+		float radius = pd.z + 3.0;
+		if (dot(d, d) > radius * radius) {
 			continue;
 		}
+		float dist = length(d);
 		float a = atan(d.y, d.x);
 		float edge = pd.z + 0.75 * sin(a * 5.0 + pd.w) + 0.45 * sin(a * 9.0 + pd.w * 1.7) + (n_mid.r - 0.5) * 0.8;
 		float pad = 1.0 - smoothstep(edge - 0.35, edge + 0.1, dist);
-		float soil = dot(texture(earth, uv * 0.85).rgb, vec3(0.333));
-		vec3 sand = pad_color * (0.82 + 0.4 * soil) * (0.94 + 0.12 * n_hi.g);
+		float soil = dot(albedo, vec3(0.333));
+		vec3 sand = mix(pad_color, earth_tex * vec3(0.81, 0.71, 0.59), 0.61);
+		sand *= (0.56 + 1.34 * soil) * (0.79 + 0.42 * n_hi.g);
 		sand = mix(sand, sand * vec3(0.78, 0.72, 0.66), smoothstep(0.62, 0.8, n_hi.b) * 0.5);   // trampled darker spots
 		float rim = smoothstep(edge - 1.05, edge - 0.45, dist) * (1.0 - smoothstep(edge - 0.2, edge + 0.25, dist));
 		out_col = mix(out_col, sand, pad);
-		out_col *= 1.0 - 0.28 * rim;
+		out_col *= 1.0 - 0.15 * rim;
 	}
 	return mix(albedo, out_col, ring * detail_on);
 }
 
-void fragment() {
-	vec3 land = texture(grass, UV).rgb;
-	vec3 grass_tex = land;
-	if (settlement) {
-		land = mix(land, texture(earth, UV).rgb, UV2.x);
-		land = mix(land, texture(rock, UV).rgb, UV2.y);
-	} else {
-		vec3 axis = pow(abs(normalize(terrain_normal)), vec3(4.0));
-		axis /= max(0.001, axis.x + axis.y + axis.z);
-		vec3 stone = texture(rock, terrain_position.yz / 5.0).rgb * axis.x
-			+ texture(rock, terrain_position.xz / 5.0).rgb * axis.y
-			+ texture(rock, terrain_position.xy / 5.0).rgb * axis.z;
-		vec3 tint = vec3(0.96 + 0.045 * sin(terrain_position.x * 0.19 + sin(terrain_position.z * 0.11)), 0.985, 0.96);
-		land = mix(land * tint, texture(earth, UV * 0.85).rgb, UV2.x * 0.8);
-		land = mix(land, stone, UV2.y);
-		land = mix(land, vec3(0.79, 0.82, 0.8), clamp((terrain_position.y - 25.0) / 4.0, 0.0, 1.0));
-	}
-	vec3 albedo = land * COLOR.rgb;
-	float ring = smoothstep(56.5, 59.0, max(abs(world_pos.x), abs(world_pos.z)));
-	if (ring > 0.0) {
-		albedo = forest_detail(albedo, grass_tex, world_pos.xz, ring, UV, UV2, COLOR.rgb);
-	}
-	ALBEDO = albedo;
-	NORMAL_MAP = texture(normal_texture, UV).rgb;
-	NORMAL_MAP_DEPTH = settlement ? 0.51 : 0.24;
-	ROUGHNESS = texture(roughness_texture, UV).r;
-	if (settlement) {
-		vec3 detail = mix(NORMAL_MAP * 2.0 - 1.0, texture(soil_normal, UV).rgb * 2.0 - 1.0, UV2.x);
-		detail = mix(detail, texture(stone_normal, UV).rgb * 2.0 - 1.0, UV2.y);
-		NORMAL_MAP = normalize(detail) * 0.5 + 0.5;
-		ROUGHNESS = mix(ROUGHNESS, texture(soil_roughness, UV).r, UV2.x);
-		ROUGHNESS = mix(ROUGHNESS, texture(stone_roughness, UV).r, UV2.y);
-	}
-}
+#include "res://src/terrain.gdshaderinc"

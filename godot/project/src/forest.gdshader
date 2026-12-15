@@ -18,14 +18,17 @@ global uniform vec4 battle_focus_core;
 global uniform sampler2D march_clear : filter_linear, repeat_disable;
 global uniform vec4 march_clear_area; // x0, z0, size (m); w > 0 when the mask is in use
 varying vec3 tree_origin;
+varying flat vec3 leaf_tint;
 
 void vertex() {
 	tree_origin = MODEL_MATRIX[3].xyz;
+	float seed = fract(dot(tree_origin.xz, vec2(0.7548777, 0.5698403)));
+	leaf_tint = mix(vec3(0.76, 0.88, 0.87), vec3(1.08, 1.01, 0.82), seed);
 }
 
 void fragment() {
 	vec4 texel = texture(albedo_tex, UV);
-	ALBEDO = texel.rgb * COLOR.rgb;
+	ALBEDO = texel.rgb * COLOR.rgb * leaf_tint;
 	float alpha = texel.a;
 	float keep = 1.0;
 	if (battle_focus.w > 0.0) {

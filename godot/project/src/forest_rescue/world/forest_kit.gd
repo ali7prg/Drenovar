@@ -4,7 +4,7 @@ extends RefCounted
 ##   res://assets/forest_rescue/forest/<asset_id>*.glb   (fallback discovery by file name)
 ## Inside a GLB, meshes named *_LOD0/_LOD1/_LOD2 (optionally *_v1.._v3_*) give variants/LODs.
 ## Vertex colours (COLOR_0): A = ambient occlusion (R/G/B were wind channels; build 1035: nothing sways).
-## Kit v2: every surface gets the painted-light material (forest_painted.gdshaderinc) with k from
+## Solid props retain normal/roughness maps. Foliage and actors keep painted light with k from
 ## <asset>.meta.json paintedLightMix (lf_foliage_vol 0.5); meshes keep their authored real-metre
 ## size (meta heightM/footprintM) — the world layer scales instances, it never normalises.
 ## A species that is missing falls back to a clearly logged legacy stand-in so the layout is
@@ -16,13 +16,14 @@ const KIT_JSON := KIT_DIR + "forest_kit.json"
 ## painted bark / moss from the trunk's own painted side, tiled along the log without mirroring (the vendor
 ## file stays unchanged; forest_rescue/qa/ingame/integration: look_trunk12).
 const FALLEN_BARK_V2 := KIT_DIR + "lf_bark_fallen_v2_c.jpg"
+const SURFACE := preload("res://src/forest_rescue/world/forest_surface.gdshader")
 const WIND_SHADER := preload("res://src/forest_rescue/world/forest_wind.gdshader")
 const CUTOUT_SHADER := preload("res://src/forest_rescue/world/forest_wind_cutout.gdshader")
 const VOLUME_LIGHT_MIX := 0.5            # lf_foliage_vol (forest_kit.json "shading")
 ## Close-zoom foliage (zoom 24–30: mechanism UI, battles): the leaf-card atlas is never sampled finer than this
 ## mip (forest_painted.gdshaderinc foliage_min_lod), so bushes and young crowns read as clean painted clusters;
 ## zoom 68 / 120 already sample coarser mips (unchanged).
-const FOLIAGE_MIN_LOD := 1.6
+const FOLIAGE_MIN_LOD := 0.65
 const DEFAULT_LIGHT_MIX := 0.3
 
 ## Legacy stand-ins (game.json model keys / cityDetails keys), used only when a kit asset is absent.
@@ -400,9 +401,20 @@ func _wind_mesh(mesh: Mesh, transform: Transform3D, k := DEFAULT_LIGHT_MIX) -> M
 			arrays[Mesh.ARRAY_VERTEX] = vertices
 			if arrays[Mesh.ARRAY_NORMAL] != null:
 				var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+				var normal_basis := transform.basis.inverse().transposed()
 				for i in normals.size():
-					normals[i] = (transform.basis * normals[i]).normalized()
+					normals[i] = (normal_basis * normals[i]).normalized()
 				arrays[Mesh.ARRAY_NORMAL] = normals
+			if arrays[Mesh.ARRAY_TANGENT] != null:
+				var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+				var sign_w := signf(transform.basis.determinant())
+				for i in range(0, tangents.size(), 4):
+					var dir := (transform.basis * Vector3(tangents[i], tangents[i+1], tangents[i+2])).normalized()
+					tangents[i] = dir.x
+					tangents[i+1] = dir.y
+					tangents[i+2] = dir.z
+					tangents[i+3] *= sign_w
+				arrays[Mesh.ARRAY_TANGENT] = tangents
 		copy.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		var original := source.surface_get_material(s)
 		copy.surface_set_material(s, painted_material(original, arrays[Mesh.ARRAY_COLOR] != null, k))
@@ -420,13 +432,15 @@ static func painted_material(original: Material, has_colors: bool, k: float, _no
 		return original
 	var base := original as BaseMaterial3D
 	var key := [base.resource_name, base.albedo_texture, base.albedo_color, base.transparency,
-		base.alpha_scissor_threshold, has_colors, k, fade, light_dir, crown_light_dir]
+		base.alpha_scissor_threshold, has_colors, k, fade, light_dir, crown_light_dir,
+		base.normal_texture, base.normal_scale, base.roughness_texture, base.roughness, base.metallic, base.metallic_texture, base.ao_texture, base.roughness_texture_channel]
 	if _painted.has(key) and is_instance_valid(_painted[key]):
 		return _painted[key]
 	var name := String(base.resource_name).to_lower()
 	var cutout := base.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
 	var material := ShaderMaterial.new()
-	material.shader = CUTOUT_SHADER if cutout else WIND_SHADER
+	var solid := not cutout and use_surface(name)
+	material.shader = SURFACE if solid else (CUTOUT_SHADER if cutout else WIND_SHADER)
 	material.resource_name = base.resource_name
 	var albedo: Texture2D = base.albedo_texture
 	if name.begins_with("lf_civilian_") and name.ends_with("_portrait"):
@@ -437,13 +451,10 @@ static func painted_material(original: Material, has_colors: bool, k: float, _no
 	material.set_shader_parameter("albedo_texture", albedo)
 	material.set_shader_parameter("albedo_color", base.albedo_color)
 	material.set_shader_parameter("use_albedo_texture", base.albedo_texture != null)
-	material.set_shader_parameter("alpha_cut", base.alpha_scissor_threshold if base.alpha_scissor_threshold > 0.0 else 0.5)
-	if cutout and name.begins_with("lf_foliage") and not OS.get_cmdline_user_args().has("--no-foliage-min-lod"):
-		material.set_shader_parameter("foliage_min_lod", FOLIAGE_MIN_LOD)
-	material.set_shader_parameter("painted_light_mix", VOLUME_LIGHT_MIX if name.contains("_vol") else k)
-	var crown := crown_light_dir != Vector3.ZERO and CROWN_LIGHT_PREFIXES.any(func(prefix): return name.begins_with(prefix))
-	material.set_shader_parameter("light_dir_world", (crown_light_dir if crown else light_dir).normalized())
-	material.set_shader_parameter("wrap_light", crown)       # pass 4: lit top-left without black backs
+	if solid:
+		set_relief(material, base, name)
+	else:
+		set_painted_light(material, base, name, cutout, k)
 	material.set_shader_parameter("use_ao", has_colors)
 	material.set_shader_parameter("grade_regions", is_forest_material(name))
 	if fade:
@@ -452,6 +463,53 @@ static func painted_material(original: Material, has_colors: bool, k: float, _no
 	_painted[key] = material
 	return material
 
+
+static func use_surface(name: String) -> bool:
+	# Keep the silhouettes and lit colours of the three shipped tree
+	# impostors, skinned actors, emissive inserts and opacity copies.
+	if name.begins_with("owner_tree") or name.contains("_glow") or name.begins_with("lf_foliage"):
+		return false
+	return is_forest_material(name) or name.begins_with("lf_artifact_") or name.begins_with("lf_mechanism_") or name.begins_with("lf_cage_")
+
+
+static func set_relief(m: ShaderMaterial, base: BaseMaterial3D, name: String) -> void:
+	if base.normal_texture != null:
+		m.set_shader_parameter("relief", base.normal_texture)
+		m.set_shader_parameter("relief_depth", base.normal_scale * 0.88)
+	var alloy := name.contains("_iron") or name.contains("_brass") or name.contains("_metal")
+	var rough := base.roughness_texture
+	var packed := rough != null and base.metallic_texture == rough and base.metallic > 0.0
+	var packed_ao := rough != null and base.ao_texture == rough
+	var single := base.roughness_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_RED
+	# Small props whose atlas has only colour or colour and relief: supply
+	# fine wear separately, never overwrite their authored colour or UV set.
+	if rough == null and not name.contains("_lod") and (name.begins_with("lf_mechanism_") or name.begins_with("lf_cage_")):
+		var family := "forge" if alloy else ("loam" if name.ends_with("_ground") else "oak")
+		var path := "res://assets/city/surfaces/" + family
+		rough = load(path + "-orm.png")
+		packed_ao = true
+		single = false
+		m.set_shader_parameter("wear", true)
+		if base.normal_texture == null:
+			m.set_shader_parameter("relief", load(path + "-normal.png"))
+			m.set_shader_parameter("relief_depth", 0.43)
+	m.set_shader_parameter("packed_metal", packed)
+	m.set_shader_parameter("packed_ao", packed_ao)
+	m.set_shader_parameter("red_roughness", single)
+	m.set_shader_parameter("metal", 0.53 if alloy else base.metallic)
+	m.set_shader_parameter("base_roughness", 0.99 if packed_ao else (0.58 if alloy else minf(1.0, base.roughness)))
+	if rough != null:
+		m.set_shader_parameter("surface_data", rough)
+
+
+static func set_painted_light(material: ShaderMaterial, base: BaseMaterial3D, name: String, cutout: bool, k: float) -> void:
+	material.set_shader_parameter("alpha_cut", base.alpha_scissor_threshold if base.alpha_scissor_threshold > 0.0 else 0.5)
+	if cutout and name.begins_with("lf_foliage") and not OS.get_cmdline_user_args().has("--no-foliage-min-lod"):
+		material.set_shader_parameter("foliage_min_lod", FOLIAGE_MIN_LOD)
+	material.set_shader_parameter("painted_light_mix", VOLUME_LIGHT_MIX if name.contains("_vol") else k)
+	var crown := crown_light_dir != Vector3.ZERO and CROWN_LIGHT_PREFIXES.any(func(prefix): return name.begins_with(prefix))
+	material.set_shader_parameter("light_dir_world", (crown_light_dir if crown else light_dir).normalized())
+	material.set_shader_parameter("wrap_light", crown)       # pass 4: lit top-left without black backs
 
 ## Pass 2: the art/01 region colour grade applies to the forest's own materials only (kit
 ## vegetation, rocks, logs, landmark / arena / camp materials) — never actors, cages, mechanisms,

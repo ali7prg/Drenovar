@@ -151,7 +151,7 @@ func configure(base_url: String) -> void:
 
 ## parse_json (1024): the body is parsed as JSON on the worker thread; the parsed value (or null when
 ## the body is not JSON) is the fifth element of the result.
-func request(method: HTTPClient.Method, path: String, headers: PackedStringArray, body: String, timeout_seconds: float, body_limit: int, foreground := true, is_current := Callable(), parse_json := false) -> Array:
+func request(method: HTTPClient.Method, path: String, headers: PackedStringArray, body: String, timeout_seconds: float, body_limit: int, foreground := true, is_current := Callable(), parse_json := false, probe_after_usec := 0) -> Array:
 	if host.is_empty() or shutting_down:
 		return [HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray(), null]
 	var deadline := Time.get_ticks_usec() + int(timeout_seconds * 1000000.0)
@@ -189,7 +189,7 @@ func request(method: HTTPClient.Method, path: String, headers: PackedStringArray
 		"method": method, "path": path, "headers": headers, "body": body,
 		"deadline": deadline, "limit": body_limit, "cancel": Cancellation.new(),
 		"proxy_host": proxy_host, "proxy_port": proxy_port, "ca": trusted_ca,
-		"stale_probe": timeout_seconds <= STALE_PROBE_MAX_TIMEOUT, "parse_json": parse_json, "started_ms": Time.get_ticks_msec(),
+		"probe_after": probe_after_usec, "stale_probe": timeout_seconds <= STALE_PROBE_MAX_TIMEOUT, "parse_json": parse_json, "started_ms": Time.get_ticks_msec(),
 		# Written by the worker only (the keys exist before it starts; the main thread reads
 		# nothing but "cancel" and "target" while it runs).
 		"tick": 0,
@@ -448,7 +448,10 @@ func _run(id: int, job: Dictionary) -> void:
 	# with a short timeout of their own (polls, commands), never the long catalogue and quote reads.
 	var hedge_at := 0
 	if job.stale_probe:
-		hedge_at = int(job.tick) + (REUSED_ANSWER_USEC if job.reused else FRESH_ANSWER_USEC)
+		var delay := REUSED_ANSWER_USEC if job.reused else FRESH_ANSWER_USEC
+		if job.probe_after > 0:
+			delay = mini(delay, int(job.probe_after))
+		hedge_at = int(job.tick) + delay
 	var winner: Attempt = null
 	var outcome: Array = []
 	while true:

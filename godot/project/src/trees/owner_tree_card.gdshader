@@ -23,9 +23,12 @@ global uniform vec4 battle_focus_core;
 global uniform sampler2D march_clear : filter_linear, repeat_disable;
 global uniform vec4 march_clear_area;
 varying vec3 tree_origin;
+varying flat vec3 leaf_tint;
 
 void vertex() {
 	tree_origin = MODEL_MATRIX[3].xyz;
+	float seed = fract(dot(tree_origin.xz, vec2(0.7548777, 0.5698403)));
+	leaf_tint = mix(vec3(0.76, 0.88, 0.87), vec3(1.08, 1.01, 0.82), seed);
 }
 
 void fragment() {
@@ -55,7 +58,7 @@ void fragment() {
 	vec3 tint = row == 0 ? tint_evergreen : (row == 1 ? tint_oak : tint_leafy);
 	vec3 c = texel.rgb * tint * mix(1.0, 1.0 - card_ao, smoothstep(0.15, 1.0, down));
 	float l = dot(c, vec3(0.299, 0.587, 0.114));
-	ALBEDO = max(mix(vec3(l), c, row_saturation[row]), vec3(0.0));
+	ALBEDO = leaf_tint * max(mix(vec3(l), c, row_saturation[row]), vec3(0.0));
 	ALPHA = texel.a;
 	ALPHA_SCISSOR_THRESHOLD = cutoff;
 	ROUGHNESS = 0.95;

@@ -125,6 +125,7 @@ func _build_body(body: Dictionary, noise: Texture2D) -> void:
 	material.shader = WATER_SHADER
 	material.render_priority = -3
 	material.set_shader_parameter("noise_tex", noise)
+	material.set_shader_parameter("ripple_tex", preload("res://src/river/river_water.gd").ripple_texture())
 	material.set_shader_parameter("murk", float(body.murk))
 	material.set_shader_parameter("lily_density", float(body.lily))
 	material.set_shader_parameter("river_blend", float(body.river))

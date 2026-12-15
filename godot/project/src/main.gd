@@ -7241,10 +7241,18 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 	# profile (account_flow.gd) is dropped here, before anything applies it.
 	var sent_profile := profile_generation
 	var started_us := Time.get_ticks_usec()
+	# A silent reused socket can cost several seconds after a handoff. Probe
+	# only keyed forest orders, once, and allow slower links their normal RTT.
+	var probe_after_usec := 0
+	if host.is_empty() and not idempotency_key.is_empty() and payload is Dictionary and payload.get("kind") == "adventure":
+		var slow_ms := 0.0
+		for ms in latency_samples:
+			slow_ms = maxf(slow_ms, ms)
+		probe_after_usec = clampi(ceili(slow_ms * 3000.0), 1400000, 5000000)
 	# The answer is parsed on the pool's worker thread (1024): a state or the building catalogue
 	# (670 KB) no longer costs its JSON parse on the frame it arrives in.
 	var result: Array = await pool.request(HTTPClient.METHOD_GET if payload == null else HTTPClient.METHOD_POST, "/api/" + path,
-		headers, "" if payload == null else JSON.stringify(payload), timeout_seconds, 8 * 1024 * 1024, foreground, is_current, true)
+		headers, "" if payload == null else JSON.stringify(payload), timeout_seconds, 8 * 1024 * 1024, foreground, is_current, true, probe_after_usec)
 	if host.is_empty() and sent_profile != profile_generation:
 		if foreground:
 			foreground_in_flight = maxi(0, foreground_in_flight - 1)
@@ -7272,8 +7280,15 @@ func send_request(path: String, payload: Variant = null, foreground := true, tim
 	var transport_ok: bool = result[0] == HTTPRequest.RESULT_SUCCESS and int(result[1]) > 0
 	note_game_response(host, started_us, transport_ok, int(result[1]), int(result[0]))
 	if not transport_ok:
+		# A truncated reply proves reachability but never success. Keep the
+		# status and Retry-After for the adventure client's same-key retry.
+		if probe_after_usec > 0 and int(result[1]) > 0:
+			var pause := header_value(result[2], "retry-after")
+			return {"error":Lang.t("Ответ сервера не удалось прочитать."), "transportFailure":true,
+				"httpStatus":int(result[1]), "retryAfter":float(pause) if pause.is_valid_float() else 0.0}
 		if result[0] == HTTPRequest.RESULT_TIMEOUT:
-			return {"error":Lang.t("Сервер не ответил вовремя. Проверь соединение и повтори."), "transportFailure":true}
+			return {"error":Lang.t("Сервер не ответил вовремя. Проверь соединение и повтори."), "transportFailure":true,
+				"linkActive":probe_after_usec > 0 and not network_silent()}
 		if result[0] == HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR:
 			return {"error":Lang.t("Не удалось установить защищённое соединение с сервером."), "transportFailure":true}
 		return {"error":Lang.t("Сервер недоступен"), "transportFailure":true}
@@ -7853,9 +7868,12 @@ func update_fling(delta: float) -> void:
 	if not fingers.is_empty() or modal.visible or not followed_army.is_empty():
 		fling_velocity = Vector2.ZERO
 		return
-	var step := fling_velocity * delta
+	# Integrate the exponential over the frame. Euler steps overshoot the
+	# release point after a long frame and depend on the refresh rate.
+	var decay := exp(-FLING_FRICTION * delta)
+	var step := fling_velocity * ((1.0 - decay) / FLING_FRICTION)
 	stage.drag_between(fling_point, fling_point + step)
-	fling_velocity *= exp(-FLING_FRICTION * delta)
+	fling_velocity *= decay
 	if fling_velocity.length() < FLING_STOP_SPEED:
 		fling_velocity = Vector2.ZERO
 

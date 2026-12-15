@@ -250,8 +250,8 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#8b9874") if is_city else Color("#8baba7")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#d8e5ee") if is_city else Color("#e5eee1")
-	env.ambient_light_energy = 0.58 if is_city else 0.65
+	env.ambient_light_color = Color("#ccdff2") if is_city else Color("#d4e1eb")
+	env.ambient_light_energy = 0.54 if is_city else 0.59
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
 	env.fog_light_color = env.background_color
@@ -262,8 +262,8 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	WarriorVisual.add_reflections(env, env.background_color)
 	# Grade: a touch more contrast, calmer saturation (the raw palette read as lime).
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.1
-	env.adjustment_saturation = 0.9
+	env.adjustment_contrast = 1.065
+	env.adjustment_saturation = 0.86
 	env.adjustment_brightness = 1.0
 	PcGraphics.tune_environment(env)
 	camera.environment = env
@@ -271,7 +271,9 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	sun.rotation_degrees = Vector3(-48, -32, 0)
 	shadow_direction = -sun.basis.z
 	sun.light_color = Color("#ffe4b8") if is_city else Color("#ffefd0")
-	sun.light_energy = 1.85
+	sun.light_energy = 2.04
+	sun.shadow_blur = 1.18
+	sun.shadow_normal_bias = 0.85
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 150 if is_city else 260
 	if is_city:
@@ -281,13 +283,14 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	var ground_material := ShaderMaterial.new()
 	ground_material.shader = BIOME_SHADER
 	ground_material.set_shader_parameter("settlement", is_city)
-	ground_material.set_shader_parameter("grass", load(SURFACES + "grass20-albedo.webp"))
-	ground_material.set_shader_parameter("earth", load(SURFACES + "soil-albedo.webp"))
+	ground_material.set_shader_parameter("weather", load("res://assets/city/surfaces/terrain.png"))
+	ground_material.set_shader_parameter("grass", load("res://assets/city/surfaces/sward-albedo.png"))
+	ground_material.set_shader_parameter("earth", load("res://assets/city/surfaces/loam-albedo.png"))
 	ground_material.set_shader_parameter("rock", load(data.stoneTexture))
-	ground_material.set_shader_parameter("normal_texture", load(SURFACES + "grass20-normal.png"))
-	ground_material.set_shader_parameter("roughness_texture", load(SURFACES + "grass20-roughness.png"))
-	ground_material.set_shader_parameter("soil_normal", load(SURFACES + "soil-normal.png"))
-	ground_material.set_shader_parameter("soil_roughness", load(SURFACES + "soil-roughness.png"))
+	ground_material.set_shader_parameter("normal_texture", load("res://assets/city/surfaces/sward-normal.png"))
+	ground_material.set_shader_parameter("roughness_texture", load("res://assets/city/surfaces/sward-orm.png"))
+	ground_material.set_shader_parameter("soil_normal", load("res://assets/city/surfaces/loam-normal.png"))
+	ground_material.set_shader_parameter("soil_roughness", load("res://assets/city/surfaces/loam-orm.png"))
 	ground_material.set_shader_parameter("stone_normal", load(SURFACES + "stone-normal.png"))
 	ground_material.set_shader_parameter("stone_roughness", load(SURFACES + "stone-roughness.png"))
 	if is_city:
@@ -895,6 +898,8 @@ func show_route(path: Array) -> void:
 func water_material(color: Color) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = WATER_SHADER
+	material.set_shader_parameter("ripple_tex", River.RiverWater.ripple_texture())
+	material.set_shader_parameter("weather", load("res://assets/city/surfaces/terrain.png"))
 	material.set_shader_parameter("water_color", color)
 	return material
 
@@ -1020,6 +1025,7 @@ func build_world_roads() -> void:
 	# surface("path") StandardMaterial3D with alpha scissor).
 	var road := ShaderMaterial.new()
 	road.shader = WORLD_ROAD_SHADER
+	road.set_shader_parameter("weather", load("res://assets/city/surfaces/terrain.png"))
 	road.set_shader_parameter("albedo_map", load(SURFACES + "path-albedo.webp"))
 	road.set_shader_parameter("normal_map", load(SURFACES + "path-normal.png"))
 	road.set_shader_parameter("roughness_map", load(SURFACES + "path-roughness.png"))
@@ -1086,6 +1092,8 @@ func batch_mesh(parent: Node3D, mesh: Mesh, offset: Transform3D, cells: Dictiona
 	var low_by_cell := PackedVector3Array()
 	var high_by_cell := PackedVector3Array()
 	var mesh_bounds := mesh.get_aabb()
+	if layer.has("close_mesh"):
+		mesh_bounds = mesh_bounds.merge(layer.close_mesh.get_aabb())
 	var silhouette: bool = layer.get("silhouette", false)
 	var casts_shadow: bool = layer.is_empty() or not (layer.far or layer.detail or layer.resource)
 	for placements: Array in cells.values():
@@ -1421,17 +1429,15 @@ func update_visible_batches() -> void:
 	last_cull_zoom = camera_zoom
 	last_cull_yaw = camera_yaw
 	var planes := camera.get_frustum()
-	var normals := PackedVector3Array()
-	var signs := PackedVector3Array()
-	var offsets := PackedFloat32Array()
-	for plane in planes:
-		normals.append(plane.normal)
-		signs.append(Vector3(
-			1.0 if plane.normal.x < 0 else 0.0,
-			1.0 if plane.normal.y < 0 else 0.0,
-			1.0 if plane.normal.z < 0 else 0.0
-		))
-		offsets.append(plane.d)
+	# Signed distance to the nearest corner = normal · centre - |normal| · half-size.
+	# Evaluate three planes at once. Most off-screen cells miss a side before
+	# reaching the second group, in both perspective and orthographic views.
+	var side := Basis(planes[2].normal, planes[3].normal, planes[4].normal).transposed()
+	var side_abs := Basis(side.x.abs(), side.y.abs(), side.z.abs())
+	var side_limit := Vector3(planes[2].d, planes[3].d, planes[4].d) + Vector3.ONE * 0.0001
+	var rest := Basis(planes[5].normal, planes[0].normal, planes[1].normal).transposed()
+	var rest_abs := Basis(rest.x.abs(), rest.y.abs(), rest.z.abs())
+	var rest_limit := Vector3(planes[5].d, planes[0].d, planes[1].d) + Vector3.ONE * 0.0001
 	var overhead_canopies := camera_zoom >= CANOPY_OVERVIEW_ZOOM
 	# Full-detail city trees around the camera focus: 27 m up to zoom 47 on the phone; a PC draws
 	# them further out and at higher zooms (PcGraphics.detail_reach).
@@ -1464,6 +1470,12 @@ func update_visible_batches() -> void:
 			if near_zoom and layer.far and not town and not layer.tree:
 				node.hide()
 				continue
+		if layer.has("close_mesh"):
+			# Same cells, instance buffers and draw count. The zoomed-in world
+			# shows few enough trees for the next denser crown mesh.
+			var wanted_mesh: Mesh = layer.close_mesh if camera_zoom < 39.0 * reach else layer.wide_mesh
+			if node.multimesh.mesh != wanted_mesh:
+				node.multimesh.mesh = wanted_mesh
 		var mask := PackedByteArray()
 		mask.resize(batch.clusters.size())
 		var cell_origins: PackedVector3Array = batch.origins
@@ -1494,17 +1506,17 @@ func update_visible_batches() -> void:
 					near = x * x + z * z < world_radius_squared
 				if near == far:
 					continue
-			var visible_cluster := true
 			var minimum := low[i]
-			var extent := high[i] - minimum
-			for plane_index in normals.size():
-				var nearest := minimum + extent * signs[plane_index]
-				if normals[plane_index].dot(nearest) > offsets[plane_index] + 0.0001:
-					visible_cluster = false
-					break
-			if visible_cluster:
-				mask[i] = 1
-				visible_count += 1
+			var half_size := (high[i] - minimum) * 0.5
+			var centre := minimum + half_size
+			var gap := side * centre - side_abs * half_size - side_limit
+			if gap.x > 0.0 or gap.y > 0.0 or gap.z > 0.0:
+				continue
+			gap = rest * centre - rest_abs * half_size - rest_limit
+			if gap.x > 0.0 or gap.y > 0.0 or gap.z > 0.0:
+				continue
+			mask[i] = 1
+			visible_count += 1
 		node.visible = visible_count > 0
 		if batch.mask == mask:
 			continue
@@ -1630,7 +1642,7 @@ func prepare_model_materials(instance: Node3D) -> void:
 		for index in part.mesh.get_surface_count():
 			var material := part.get_active_material(index)
 			if material is BaseMaterial3D:
-				material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				preload("res://src/weathered_surfaces.gd").prepare(material)
 
 func play_animation(model: Node3D, preferred: String, fallback := "", phase := -1.0, start_fraction := 0.0) -> void:
 	clear_additive_hit(model)
@@ -4195,8 +4207,14 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 			if spread > 0.0:
 				var angle: float = TAU * i / cache.slots.size()
 				place = place.lerp(p + Vector3(cos(angle), 0.0, sin(angle)) * (7.5 if slot.mounted else 4.8) * unit_k, spread)
+			# Resolve a rider's footprint against the heading actually drawn. On
+			# a turn the smoothed model can still be broadside to the route.
+			# Combat, regrouping and field formations choose their own poses later.
+			var march_yaw := INF
+			if slot.mounted and not fighting and not returning and not places.has(key) and not cache.has("field_block"):
+				march_yaw = smooth_yaw(unit, float(row[1]), server_ms)
 			if (packing <= 0.0 or dry_ground(place)) and not cache.has("field_block"):  # [field-march-1035 hook] a block keeps its spacing (relax); [solids-1035 hook] packed for the raft on a bank too
-				place = solid_free(place, float(row[1]), bool(slot.get("mounted", false)))
+				place = solid_free(place, float(row[1]) if march_yaw == INF else march_yaw, bool(slot.get("mounted", false)))
 			var offset := place - p
 			place = ground_point(place)
 			if packing > 0.0:
@@ -4360,7 +4378,7 @@ func present_armies(state: Dictionary, server_ms: float) -> void:
 					place = ground_point(ashore)
 			if melee:
 				cache.member_at[key] = place
-			var shown_yaw := smooth_yaw(unit, facing, server_ms)
+			var shown_yaw := smooth_yaw(unit, facing, server_ms) if march_yaw == INF else march_yaw
 			unit.transform = model_transform(place.x - p.x, place.y - p.y, place.z - p.z, shown_yaw, unit_scale)
 			if engaged and plan.get("supports",{}).has(key):
 				unit.basis = support_basis(plan.supports[key], shown_yaw) * unit_scale

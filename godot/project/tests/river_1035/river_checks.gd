@@ -2,6 +2,7 @@ extends RefCounted
 ## qa_river_1035.gd checks (headless). `qa` is the running SceneTree script (check(), note(), game, world,
 ## server, hall(), frames()). See the header of qa_river_1035.gd for the list.
 
+const TownGrade = preload("res://src/town_grade.gd")
 const RiverShape = preload("res://src/river/river_shape.gd")
 const RiverBanks = preload("res://src/river/river_banks.gd")
 const RiverBridge = preload("res://src/river/river_bridge.gd")
@@ -46,20 +47,31 @@ func geometry() -> void:
 		if RiverShape.plantable(x, z) != (int(g[3]) == 1):
 			plantable_diff += 1
 	# landscape.gd's own ground (single-precision knolls) and the forest's analytic ground
+	# The apron reaches beyond the old 60 m cutoff. Compare the source
+	# height and the visible height independently at every original point.
 	var stage_worst := 0.0
+	var grade_worst := 0.0
+	var shore_worst := 0.0
 	for g: Array in qa.server.ground:
 		var x := float(g[0])
 		var z := float(g[1])
 		if absf(x) < 60.0 and absf(z) < 60.0:
 			continue   # building pads level the town's ground
-		stage_worst = maxf(stage_worst, absf(float(qa.game.stage.raw_city_height(x, z)) - float(g[2])))
-	report.geometry = {"worst": worst, "plantableDifferences": plantable_diff, "stageGroundWorst": stage_worst, "samples": qa.server.samples.size(), "ground": qa.server.ground.size()}
+		var natural: float = qa.game.stage.raw_height_for_lots(x, z, qa.game.data.lots)
+		var visible: float = qa.game.stage.raw_city_height(x, z)
+		stage_worst = maxf(stage_worst, absf(natural - float(g[2])))
+		grade_worst = maxf(grade_worst, absf(visible - TownGrade.project(x, z, float(g[2]))))
+		if RiverShape.town_bank(z) - x <= 5.6:
+			shore_worst = maxf(shore_worst, absf(visible - float(g[2])))
+	report.geometry = {"worst": worst, "plantableDifferences": plantable_diff, "stageGroundWorst": stage_worst, "visibleWorst": grade_worst, "shoreWorst": shore_worst, "samples": qa.server.samples.size(), "ground": qa.server.ground.size()}
 	qa.note("RIVER geometry " + JSON.stringify(report.geometry))
 	qa.check(worst.center < 1e-6 and worst.width < 1e-6 and worst.reach < 1e-6, "river centre/width/reach equal the server's")
 	qa.check(worst.wet < 1e-3, "wet edges equal the server's (%.5f)" % worst.wet)
 	qa.check(worst.ground < 2e-6, "ground equals the server's (%.7f; the samples are rounded to 1e-6)" % worst.ground)
 	qa.check(plantable_diff == 0, "plantable equals the server's (%d differences)" % plantable_diff)
-	qa.check(stage_worst < 1e-4, "landscape.raw_city_height follows the server ground (%.6f)" % stage_worst)
+	qa.check(stage_worst < 1e-4, "ungraded landscape follows server (%.6f)" % stage_worst)
+	qa.check(grade_worst < 1e-4, "visible ground follows settlement grade (%.6f)" % grade_worst)
+	qa.check(shore_worst < 1e-4, "channel and far bank unchanged (%.6f)" % shore_worst)
 
 
 # B. the client draws exactly the server's resource trees

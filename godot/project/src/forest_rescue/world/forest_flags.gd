@@ -68,6 +68,7 @@ const SHARED_LAYER := [
 	"res://src/i18n/loc.gd",
 	"res://src/pc/pc_graphics.gd",
 	"res://src/river/river_shape.gd",
+	"res://src/town_grade.gd",
 	"res://src/trees/yard_rule.gd",
 	"res://src/beasts/beast_glades.gd",
 	"res://src/field_march/field_rules.gd",

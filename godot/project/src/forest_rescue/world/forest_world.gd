@@ -7,6 +7,7 @@ extends Node3D
 signal world_ready
 signal fog_reveal_finished(revision: int)
 
+const TownGrade = preload("res://src/town_grade.gd")
 const ForestFlags = preload("res://src/forest_rescue/world/forest_flags.gd")
 const ForestAtlas = preload("res://src/forest_rescue/world/forest_atlas.gd")
 const WallGuard = preload("res://src/forest_rescue/game/wall_guard.gd")
@@ -259,7 +260,8 @@ func setup(owner: Node3D, ground_meshes: Array) -> bool:
 		terrain.crown_shadows = shadows[0]
 		var source_arrays: Array = []
 		for part: MeshInstance3D in ground_meshes:
-			source_arrays.append(part.mesh.surface_get_arrays(0))
+			# Never cache a previous city's foundations in the shared forest grid.
+			source_arrays.append(TownGrade.source_of(part.mesh).surface_get_arrays(0))
 		# 1022 (iPhone entry): the tile scan is pure array work, on a worker thread.
 		var tiles_task := WorkerThreadPool.add_task(terrain.read_tiles.bind(source_arrays), true, "forest terrain tiles")
 		_tasks.append(tiles_task)
@@ -290,7 +292,7 @@ func setup(owner: Node3D, ground_meshes: Array) -> bool:
 		var tile_key := (part.owner.scene_file_path if part.owner != null else String(part.get_path())) + "/" + String(part.name)
 		var rebuilt: Variant = tiles.get(tile_key)
 		if rebuilt == null:
-			rebuilt = terrain.rebuild_tile(part.mesh)
+			rebuilt = terrain.rebuild_tile(TownGrade.source_of(part.mesh))
 			tiles[tile_key] = rebuilt if rebuilt != null else false
 		if rebuilt is ArrayMesh:
 			if deferred_commit:
@@ -595,7 +597,12 @@ func _build_paths() -> void:
 			var base := vertices.size()
 			for offset in [-(half + fringe), -half, half, half + fringe]:
 				var q: Variant = Vector2(p.x, p.z) + side * offset
-				var y: float = maxf(on_trail, terrain.ground_height(q.x, q.y)) + 0.06
+				# In the settlement the authored trail predates grading.
+				# Use the baked triangle under each edge, including bent paths.
+				var floor_y: float = terrain.ground_height(q.x, q.y)
+				var y: float = floor_y + 0.06
+				if TownGrade.weight(q.x, q.y) == 0.0:
+					y = maxf(on_trail, floor_y) + 0.06
 				vertices.append(Vector3(q.x, y, q.y))
 				normals.append(Vector3.UP)
 				colors.append(Color(1, 1, 1, 0.0 if absf(offset) > half else 1.0))
@@ -1716,7 +1723,7 @@ func is_locked() -> bool:
 
 
 func height_at(x: float, z: float) -> float:
-	return terrain.height_at(x, z) if terrain != null else ForestTerrain.base_height(x, z)
+	return terrain.height_at(x, z) if terrain != null else TownGrade.surface(x, z)
 
 
 func ground_point(x: float, z: float) -> Vector3:

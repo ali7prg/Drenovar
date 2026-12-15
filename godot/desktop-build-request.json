@@ -1,8 +1,8 @@
 {
   "revision": "1",
-  "candidate": 10,
+  "candidate": 11,
   "publish": false,
   "platforms": ["windows"],
-  "note": "Private Windows 1036 PC1 RC10. Build from the same revision as SideStore 1036.5. No public release.",
+  "note": "Private Windows 1036 PC1 RC11. Build from the same revision as SideStore 1036.6. No public release.",
   "qa": "qa/acceptance-1036/windows.py"
 }

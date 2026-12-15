@@ -1,6 +1,7 @@
 extends SceneTree
 # Isolated headless QA, all credentials and player IDs are ephemeral synthetic inputs.
 const OldStore = preload("res://src/session_store.gd")
+const MapProfile = preload("res://src/map_profile.gd")
 const Vault = preload("res://src/pc/account_vault.gd")
 var game
 var flow
@@ -195,6 +196,10 @@ func run() -> void:
 		var saved = Vault.new()
 		saved.load_now()
 		var device: String = saved.active()
+		# The old-server loopback fixture always runs the 1035 map. This
+		# pre-launch probe runs before Main.choose_map() selects its cache.
+		if not check(MapProfile.configure("1036") and OldStore.read_state(device, origin).is_empty(), "no_cross_map_snapshot"): return
+		if not check(MapProfile.configure("1035"), "legacy_cache_selected"): return
 		var cached: Dictionary = OldStore.read_state(device, origin)
 		if not check(not cached.is_empty() and cached.state.playerId == params.a, "cached_active_before_change"): return
 		cached.state.playerId = params.b
@@ -205,6 +210,7 @@ func run() -> void:
 	if not await until(func(): return game.launch_done and not game.scene_loading, "launch", 110.0): return
 	flow = game.account_flow
 	if not check(game.pc_profile == null and flow != null and game.hosted_override and not game.loopback and game.endpoint == origin and game.OLD_SERVER == origin, "mobile_account_flow"): return
+	if not check(MapProfile.legacy, "legacy_map_active"): return
 	if not check(game.login_proof.is_empty(), "obsolete_browser_login_ignored"): return
 	if phase.begins_with("fresh"):
 		if phase == "fresh":

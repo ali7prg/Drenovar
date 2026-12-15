@@ -32,6 +32,7 @@ uniform float fog_edge_out = 3.0;
 uniform float fog_edge_scale = 8.0;
 uniform float fog_wisp_reach = 2.5;
 uniform float fog_town_half = -4.0;
+#include "res://src/forest_rescue/world/forest_yard.gdshaderinc"
 uniform vec3 fog_light_dir = vec3(-0.355, 0.743, 0.567);
 uniform vec3 fog_view_dir = vec3(-0.5414, -0.5991, -0.5414);   // the city camera (fixed)
 uniform float fog_shadow_strength = 0.24;
@@ -106,7 +107,7 @@ float fog_local_reveal(vec2 p) {
 }
 
 float fog_outside_town(vec2 p) {
-	return smoothstep(fog_town_half, fog_town_half + 2.0, max(abs(p.x), abs(p.y)));
+	return yard_outside(p, fog_town_half);
 }
 
 // Coverage at p with a reveal's lobes and front (s = the state there, lt = its local reveal progress,
@@ -156,7 +157,7 @@ float fog_shell_y(vec2 p) {
 // x = fade into the cloud colour, y = 0 (kept for the callers' max(y, x)), z = darkening: the explored dim
 // (0..≈0.09, known forest away from the squad and the mare, plain darkening) and the cloud shadow.
 vec3 fog_receive(vec3 p, float time) {
-	if (!fog_enabled || max(abs(p.x), abs(p.z)) <= fog_town_half) {
+	if (!fog_enabled || fog_outside_town(p.xz) <= 0.0) {
 		return vec3(0.0);
 	}
 	vec4 s = texture(fog_state_tex, fog_uv(p.xz));

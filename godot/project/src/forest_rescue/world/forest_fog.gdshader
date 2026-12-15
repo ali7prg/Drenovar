@@ -85,6 +85,7 @@ uniform float edge_out = 3.0;            // coverage ramp: 0 at sdf ≥ edge_out
 uniform float edge_scale = 8.0;          //   with x = metres past edge_out into the fog (0.9 at ~13.5 m)
 uniform float wisp_reach = 2.5;          // wisps push the fog ≤ this far out over explored ground
 uniform float town_half = -4.0;          // only enabled for a complete, server-visible settlement
+#include "res://src/forest_rescue/world/forest_yard.gdshaderinc"
 uniform float dim_strength = 0.0;        // explored but not in current sight
 uniform vec4 sights[8];
 uniform int sight_count = 0;
@@ -326,7 +327,7 @@ void fragment() {
 	// Clamp on the actual ground seen by the camera, never the raised deck or
 	// the cliff blur. By the first outside cell centre the full ramp is restored.
 	float town_edge = max(abs(surface.x), abs(surface.z));
-	float outside_town = smoothstep(town_half, town_half + 2.0, town_edge);
+	float outside_town = yard_outside(surface.xz, town_half);
 	if (outside_town <= 0.0 && debug_view == 0) {
 		discard;
 	}
@@ -480,7 +481,7 @@ void fragment() {
 		}
 		float outside = smoothstep(56.0, 66.0, town_edge);
 		float explored = smoothstep(0.0, 3.0, sdf_blend(s, reveal_t));
-		float veil = dim_strength * explored * outside * (1.0 - sight);
+		float veil = dim_strength * explored * outside * outside_town * (1.0 - sight);
 		float total = 1.0 - (1.0 - alpha) * (1.0 - veil);
 		color = (color * alpha + (1.0 - alpha) * veil * veil_color) / max(total, 1e-4);
 		alpha = total;

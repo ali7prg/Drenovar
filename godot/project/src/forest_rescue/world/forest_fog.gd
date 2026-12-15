@@ -118,6 +118,9 @@ var _uncapped_tops := PackedFloat32Array()
 var _yard_caps := PackedFloat32Array()
 var _yard_radii := PackedFloat32Array()
 var _yard_center := Vector2.INF
+var _yard_shape: ImageTexture
+var _yard_info := Vector4.ZERO
+var _yard_active := false
 var _town_half := -CELL           # no cutout until the server square is known
 static var _town_bits := default_town_bits()
 var _light_dir := Vector3(-0.355, 0.743, 0.567)
@@ -177,6 +180,7 @@ func build(height_fn: Callable, light_dir: Vector3, own := {}) -> void:
 	material.set_shader_parameter("edge_scale", EDGE_SCALE)
 	material.set_shader_parameter("wisp_reach", WISP_REACH)
 	material.set_shader_parameter("town_half", _town_half)
+	_bind_yard(material)
 	material.set_shader_parameter("quality", quality_level())
 	_light_dir = light_dir.normalized()
 	var shell := MeshInstance3D.new()
@@ -208,6 +212,7 @@ func set_receivers(list: Array) -> void:
 		material.set_shader_parameter("fog_edge_scale", EDGE_SCALE)
 		material.set_shader_parameter("fog_wisp_reach", WISP_REACH)
 		material.set_shader_parameter("fog_town_half", _town_half)
+		_bind_yard(material)
 		material.set_shader_parameter("fog_light_dir", _light_dir)
 		material.set_shader_parameter("fog_silhouette", MIST_COLOR)
 	RenderingServer.global_shader_parameter_set("fog_reveal_t", reveal_t)
@@ -657,12 +662,45 @@ static func _limit_drop(tops: PackedFloat32Array) -> void:
 ## A high deck can cover a tower even if its foot is clear: the ray lands several metres
 ## behind its roof. Lower just the shell at the actual wall (including bulges around a
 ## garrison). Depth testing then puts the wall in front. No map cells are revealed.
+func _bind_yard(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("fog_yard_info", _yard_info)
+	material.set_shader_parameter("fog_yard_tex", _yard_shape)
+
+
+static func _encode_yard(radii: PackedFloat32Array) -> Image:
+	var data := PackedByteArray()
+	var n := radii.size()
+	data.resize(2 * (n + 1))
+	for i in range(n + 1):
+		var r := radii[i % n]
+		data[i * 2] = floori(r)
+		data[i * 2 + 1] = roundi((r - floorf(r)) * 255.0)
+	return Image.create_from_data(n + 1, 1, false, Image.FORMAT_RG8, data)
+
+
 ## The wall can change without a fog revision, or while the new target is still on a worker.
 func set_yard(walls) -> void:
-	if _yard_center == walls.center and _yard_radii == walls.radii:
+	var active: bool = walls.visible and not walls.radii.is_empty()
+	if _yard_active == active and _yard_center == walls.center and _yard_radii == walls.radii:
 		return
 	_yard_center = walls.center
 	_yard_radii = walls.radii.duplicate()
+	_yard_active = active
+	_yard_info = Vector4.ZERO
+	if active:
+		var shape := _encode_yard(_yard_radii)
+		if _yard_shape == null or _yard_shape.get_width() != shape.get_width():
+			_yard_shape = ImageTexture.create_from_image(shape)
+		else:
+			_yard_shape.update(shape)
+		var bound := 0.0
+		for r in _yard_radii:
+			bound = maxf(bound, r)
+		_yard_info = Vector4(_yard_center.x, _yard_center.y, bound + 2.0, _yard_radii.size())
+	for material in materials:
+		_bind_yard(material)
+	for material: ShaderMaterial in receivers:
+		_bind_yard(material)
 	_yard_caps.resize(GRID * GRID)
 	_yard_caps.fill(DECK_MAX)
 	for i in _yard_radii.size():
@@ -976,6 +1014,13 @@ func sdf_at(x: float, z: float) -> float:
 func coverage_range(x: float, z: float) -> Vector3:
 	var d := sdf_at(x, z)
 	var outside := smoothstep(_town_half, _town_half + CELL * 0.5, maxf(absf(x), absf(z)))
+	if outside > 0.0 and _town_half > 0.0 and _yard_active:
+		var delta := Vector2(x, z) - _yard_center
+		var n := _yard_radii.size()
+		var f := fposmod(delta.angle(), TAU) / TAU * n
+		var i := floori(f) % n
+		var radius := lerpf(_yard_radii[i], _yard_radii[(i + 1) % n], f - floorf(f))
+		outside *= smoothstep(0.35, 1.75, delta.length() - radius)
 	return Vector3(edge_cover(d, 0.0), edge_cover(d, 0.5), edge_cover(d, 1.0)) * outside
 
 

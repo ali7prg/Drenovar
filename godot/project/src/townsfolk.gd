@@ -31,6 +31,7 @@ extends Node3D
 const ActorRig = preload("res://src/forest_rescue/game/actor_rig.gd")
 const TownPlan = preload("res://src/town_plan.gd")
 const TownGround = preload("res://src/town_ground.gd")
+const TownGrade = preload("res://src/town_grade.gd")
 ## Ground each building level really takes (tools/measure_town_solids.gd).
 const SOLIDS := "res://assets/city/town_solids.json"
 ## The gate's height spans in the table (tools/measure_town_solids.gd).
@@ -362,8 +363,8 @@ func town_y(x: float, z: float) -> float:
 		h = h11 + (grid_height(ix, iz + 1) - h11) * (1.0 - fx) + (grid_height(ix + 1, iz) - h11) * (1.0 - fz)
 	return h + TownGround.LIFT
 
-## Height of the drawn terrain (the city ground tiles: regular vertex grids with the same
-## diagonal); read from the tile meshes the first time a tile is needed.
+## Height of the drawn terrain. Most cells retain the regular grid and diagonal.
+## Riverside foundations can split a face along the bank without moving the wet edge.
 func terrain_y(x: float, z: float) -> float:
 	if terrain_tiles.is_empty():
 		for mesh in stage.city_ground_meshes:
@@ -391,6 +392,15 @@ func terrain_y(x: float, z: float) -> float:
 	var fz := clampf((z - float(tile.z0)) / step, 0.0, n - 1.001)
 	var i := int(fx)
 	var j := int(fz)
+	if tile.has("cuts"):
+		var faces: Variant = tile.cuts.get(j * n + i)
+		if faces != null:
+			var ray := Vector3(x, tile.top, z)
+			for k in range(0, faces.size(), 3):
+				var hit: Variant = Geometry3D.ray_intersects_triangle(ray, Vector3.DOWN, faces[k], faces[k + 1], faces[k + 2])
+				if hit != null:
+					return (hit as Vector3).y
+			# The other half of a split cell may still be the original triangle.
 	fx -= i
 	fz -= j
 	var h: PackedFloat32Array = tile.h
@@ -402,13 +412,16 @@ func terrain_y(x: float, z: float) -> float:
 
 func read_tile(tile: Dictionary) -> void:
 	var mesh: MeshInstance3D = tile.mesh
-	var vertices: PackedVector3Array = mesh.global_transform * (mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array)
-	var n := roundi(sqrt(float(vertices.size())))
+	var arrays := mesh.mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = mesh.global_transform * (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+	var count: int = TownGrade.source_of(mesh.mesh).surface_get_array_len(0)
+	var n := roundi(sqrt(float(count)))
 	var rect: Rect2 = tile.rect
 	var step := rect.size.x / maxf(1.0, n - 1)
 	var h := PackedFloat32Array()
 	h.resize(n * n)
-	for v in vertices:
+	for k in count:
+		var v := vertices[k]
 		var i := clampi(roundi((v.x - rect.position.x) / step), 0, n - 1)
 		var j := clampi(roundi((v.z - rect.position.y) / step), 0, n - 1)
 		h[j * n + i] = v.y
@@ -417,6 +430,34 @@ func read_tile(tile: Dictionary) -> void:
 	tile.x0 = rect.position.x
 	tile.z0 = rect.position.y
 	tile.h = h
+	if count < vertices.size():
+		tile.top = (mesh.global_transform * mesh.get_aabb()).end.y + 1.0
+		tile.cuts = bank_faces(vertices, arrays[Mesh.ARRAY_INDEX], count, n, rect.position, step)
+
+## Only new faces need an exact test. Index their bounds once, including the
+## neighbouring cell where a quantised grid edge straddles the nominal boundary.
+## ground_changed drops this index with the rest of the tile on a replan.
+static func bank_faces(vertices: PackedVector3Array, indices: PackedInt32Array, count: int, n: int, origin: Vector2, step: float) -> Dictionary:
+	var cells := {}
+	for k in range(0, indices.size(), 3):
+		if indices[k] < count and indices[k + 1] < count and indices[k + 2] < count:
+			continue
+		var a := vertices[indices[k]]
+		var b := vertices[indices[k + 1]]
+		var c := vertices[indices[k + 2]]
+		var lo := a.min(b).min(c)
+		var hi := a.max(b).max(c)
+		var x0 := clampi(floori((lo.x - origin.x) / step), 0, n - 2)
+		var x1 := clampi(floori((hi.x - origin.x) / step), 0, n - 2)
+		var z0 := clampi(floori((lo.z - origin.y) / step), 0, n - 2)
+		var z1 := clampi(floori((hi.z - origin.y) / step), 0, n - 2)
+		for j in range(z0, z1 + 1):
+			for i in range(x0, x1 + 1):
+				var cell := j * n + i
+				if not cells.has(cell):
+					cells[cell] = []
+				cells[cell].append_array([a, b, c])
+	return cells
 
 ## Coverage of the town ground mask at (x, z) as its shader samples it (linear filter); the
 ## town ground is drawn where it is >= 0.5.

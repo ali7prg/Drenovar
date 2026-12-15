@@ -11,6 +11,7 @@ extends Node3D
 ## map from a cached 4 m grid of the 1021 ground); one shell, overdraw 1, uniform-only animation, fragments
 ## over the known land discarded. Freed as soon as a forest layer exists (it draws its own fog).
 
+const TownGrade = preload("res://src/town_grade.gd")
 const SCRIPT_PATH := "res://src/fog/edge_clouds.gd"
 const FOG_PATH := "res://src/forest_rescue/world/forest_fog.gd"
 const CLEAR_HALF := 124.0         # the known land: the 1021 forest reaches ±129 m (its last trees in the wisps)
@@ -113,7 +114,9 @@ static func _build(edge: Node3D, tree: SceneTree) -> void:
 	if not is_instance_valid(edge) or not edge.is_inside_tree() or edge.is_queued_for_deletion():
 		return
 	var lots: Array = edge.stage.data.lots.duplicate(true)
-	var sample := Callable(edge.stage.get_script(), "raw_height_for_lots").bind(lots)
+	var raw := Callable(edge.stage.get_script(), "raw_height_for_lots").bind(lots)
+	var sample := func(x: float, z: float) -> float:
+		return TownGrade.project(x, z, raw.call(x, z))
 	var grid := GroundGrid.new()
 	edge._grid = grid
 	grid.task = WorkerThreadPool.add_task(grid.bake.bind(sample, ForestFog), true, "edge clouds")

@@ -58,6 +58,10 @@ func reached(game, phase: String) -> bool:
 func wait_phase(game, phase: String) -> bool:
 	var deadline := Time.get_ticks_msec() + LIMIT_MS
 	while not reached(game, phase):
+		if phase == "impostors" and is_instance_valid(game.stage):
+			var world = game.stage.get_node_or_null("ForestWorld")
+			if is_instance_valid(world) and world.setup_stage == "fog":
+				return check(false, "missed impostor load before fog: " + world.impostors.shipped_note)
 		if Time.get_ticks_msec() >= deadline:
 			return check(false, "never reached " + phase)
 		await process_frame
@@ -86,7 +90,26 @@ func check_assets(game) -> bool:
 	var landmarks = world.landmarks
 	print("Forest assets ", landmarks.items.size(), "/", landmarks.placements.size(),
 			", missing ", landmarks.missing.size(), ", atlas ", world.impostors.source)
-	check(world.impostors.available and world.impostors.source == "shipped", "shipped atlas unavailable")
+	var trees = world.impostors
+	if check(trees.available and trees.source == "shipped" and trees._atlas != null,
+			"shipped atlas unavailable: " + trees.shipped_note):
+		# The integrated map draws the three owner's models in both terrain profiles.
+		# Earlier iPhone packs shipped a 10 × 10 sheet with 21 legacy variants.
+		var owner: bool = world.has_method("owner_material")
+		var side := 1280 if owner else 3200
+		check(trees._atlas.get_size() == Vector2(side, side) and trees._grid * trees.CELL_PIXELS == side,
+				"unexpected impostor atlas size")
+		check(trees._cells.size() == (3 if owner else 21), "unexpected impostor mesh count")
+		if owner:
+			for kind in ["evergreen", "oak", "leafy"]:
+				check(trees.has_impostor("tree:owner_%s:v1" % kind), "missing owner tree " + kind)
+		var used := {}
+		for cell in trees._cells.values():
+			var first: int = cell.first_cell
+			check(first >= 0 and first % trees.YAWS == 0 and first + trees.YAWS <= trees._grid ** 2
+					and not used.has(first), "overlapping or invalid impostor cell")
+			used[first] = true
+		print("Shipped atlas ", trees._atlas.get_size(), ", meshes ", used.size(), ", views ", used.size() * trees.YAWS)
 	return check(not landmarks.items.is_empty() and landmarks.items.size() == landmarks.placements.size()
 			and landmarks.missing.is_empty(), "incomplete landmark population")
 

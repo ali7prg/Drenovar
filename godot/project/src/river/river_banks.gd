@@ -12,6 +12,7 @@ extends RefCounted
 ##    (walls_changed). No bridge crosses the wide reach: armies cross it by raft.
 ## Deterministic (seeded); a few MultiMesh batches (one per model part / material).
 
+const TownGrade = preload("res://src/town_grade.gd")
 const RiverShape = preload("res://src/river/river_shape.gd")
 const SEED := 1035
 const Z_FROM := -60.0
@@ -46,7 +47,7 @@ static func build(stage: Node3D) -> Dictionary:
 			var cliff := 0.0
 			if far:
 				# the plateau bank by site 10 and the gorge mouth: high and steep
-				cliff = clampf((RiverShape.surface(edge + 4.0, z) - RiverShape.WATER_LEVEL - 2.0) / 3.0, 0.0, 1.0)
+				cliff = clampf((TownGrade.surface(edge + 4.0, z) - RiverShape.WATER_LEVEL - 2.0) / 3.0, 0.0, 1.0)
 			if absf(z - LANDING_Z) < 4.5:
 				continue   # the landing stages and the raft's way
 			var roll := rng.randf()
@@ -62,7 +63,7 @@ static func build(stage: Node3D) -> Dictionary:
 				for k in count:
 					var x: float = edge - side * rng.randf_range(-0.3, 1.3 + beach * 1.5)
 					var zz: float = z + rng.randf_range(-1.4, 1.4)
-					var y := maxf(RiverShape.surface(x, zz), RiverShape.WATER_LEVEL - 0.35)
+					var y := maxf(TownGrade.surface(x, zz), RiverShape.WATER_LEVEL - 0.35)
 					reeds.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.75, 1.25)), Vector3(x, y, zz)))
 		z += rng.randf_range(1.3, 3.0)
 	var rock_model: String = stage.data.cityDetails.get("mossy_rocks", "")
@@ -78,7 +79,7 @@ static func build(stage: Node3D) -> Dictionary:
 
 
 static func placed(x: float, z: float, s: float, yaw: float, sink: float) -> Transform3D:
-	var y := RiverShape.surface(x, z) + sink
+	var y := TownGrade.surface(x, z) + sink
 	return Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s * 0.85, s)), Vector3(x, y, z))
 
 
@@ -112,10 +113,10 @@ static func landing_stages() -> Array:
 		var land: Vector2 = pair[i]
 		var dir := 1.0 if i == 0 else -1.0
 		var foot := land.x
-		while RiverShape.surface(foot, land.y) > DECK_Y and absf(foot - land.x) < 20.0:
+		while TownGrade.surface(foot, land.y) > DECK_Y and absf(foot - land.x) < 20.0:
 			foot += dir * 0.1
 		out.append({"name": "RiverLanding" + ("Town" if i == 0 else "Far"), "land": land, "dir": dir,
-			"top": RiverShape.surface(land.x, land.y), "foot": foot, "head": foot + dir * float(JETTY_LENGTH[i])})
+			"top": TownGrade.surface(land.x, land.y), "foot": foot, "head": foot + dir * float(JETTY_LENGTH[i])})
 	return out
 
 
@@ -181,7 +182,7 @@ static func build_stages(stage: Node3D, group: Node3D, stages: Array) -> int:
 		if high:
 			_planks(boards, plat0, plat1, top + 0.08, z0)
 			for corner in [Vector2(plat0, -1.0), Vector2(plat1, -1.0), Vector2(plat0, 1.0), Vector2(plat1, 1.0)]:
-				_post(posts, Vector2(float(corner.x), z0 + float(corner.y) * (STAGE_WIDTH * 0.5 - 0.1)), top + 0.05, RiverShape.surface(float(corner.x), z0 + float(corner.y)) - 0.3)
+				_post(posts, Vector2(float(corner.x), z0 + float(corner.y) * (STAGE_WIDTH * 0.5 - 0.1)), top + 0.05, TownGrade.surface(float(corner.x), z0 + float(corner.y)) - 0.3)
 		# stairs (high bank) or a plank ramp (low bank) from the platform down to the deck at the bank foot
 		var x0 := plat1 if high else land.x
 		var y0 := top + 0.08
@@ -202,7 +203,7 @@ static func build_stages(stage: Node3D, group: Node3D, stages: Array) -> int:
 				var n := int(ceil(absf(foot - x0) / 1.4))
 				for k in n + 1:
 					var q := a.lerp(b, float(k) / n)
-					_post(posts, Vector2(q.x, q.z), q.y + 1.0, RiverShape.surface(q.x, q.z) - 0.3, 0.09)
+					_post(posts, Vector2(q.x, q.z), q.y + 1.0, TownGrade.surface(q.x, q.z) - 0.3, 0.09)
 		# the jetty over the water: boards across, two stringers, pairs of piles every 1.6 m, a cross beam
 		_planks(boards, foot, head, DECK_Y, z0)
 		for side in [-1.0, 1.0]:
@@ -213,7 +214,7 @@ static func build_stages(stage: Node3D, group: Node3D, stages: Array) -> int:
 			var x := foot + dir * at
 			for side in [-1.0, 1.0]:
 				var tip := at >= span - 0.05
-				_post(posts, Vector2(x, z0 + side * 1.05), DECK_Y + (0.55 if tip else 0.08), minf(RiverShape.surface(x, z0), RiverShape.WATER_LEVEL) - 0.4, 0.12)
+				_post(posts, Vector2(x, z0 + side * 1.05), DECK_Y + (0.55 if tip else 0.08), minf(TownGrade.surface(x, z0), RiverShape.WATER_LEVEL) - 0.4, 0.12)
 			beams.append(Transform3D(along.scaled_local(Vector3(0.18, 0.16, STAGE_WIDTH + 0.3)), Vector3(x, DECK_Y - 0.3, z0)))
 			at += 1.6
 		var node := Node3D.new()

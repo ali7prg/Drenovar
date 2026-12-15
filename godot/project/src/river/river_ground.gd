@@ -7,8 +7,10 @@ extends RefCounted
 ##  * both banks get the bank band: earth on the bank slope, a dark wet band just above the water and,
 ##    on the low far bank of the upper reach, a sandy beach (vertex colour × and the earth weight UV2.x);
 ##    the far bank's rise from that beach to the plateau is earthy too (no pale stone on the new slope).
-## Only the ~10 tiles the river crosses are rebuilt (~10k vertices); the others keep their imported mesh.
+##  * grade the settlement in the same pass, before forest tiles are read.
+## Tiles beyond the river and town apron retain their original meshes.
 
+const TownGrade = preload("res://src/town_grade.gd")
 const RiverShape = preload("res://src/river/river_shape.gd")
 const BAND := 8.0                 # m (x) from the bank line that the bank band can reach
 const WET := Color(0.6, 0.57, 0.52)
@@ -25,7 +27,7 @@ static func carve(tiles: Array) -> Dictionary:
 		var tile: MeshInstance3D = part
 		var xf: Transform3D = tile.global_transform if tile.is_inside_tree() else tile.transform
 		var box: AABB = xf * tile.mesh.get_aabb()
-		if not touches(box):
+		if not touches(box) and not TownGrade.BOUNDS.intersects(Rect2(box.position.x, box.position.z, box.size.x, box.size.z)):
 			continue
 		var rebuilt := carve_mesh(tile.mesh, xf, stats)
 		if rebuilt != null:
@@ -79,6 +81,22 @@ static func carve_mesh(source: Mesh, xf: Transform3D, stats: Dictionary) -> Arra
 						var gx := (RiverShape.surface(w.x + e, w.z) - RiverShape.surface(w.x - e, w.z)) / (2.0 * e)
 						var gz := (RiverShape.surface(w.x, w.z + e) - RiverShape.surface(w.x, w.z - e)) / (2.0 * e)
 						normals[k] = (inverse.basis * Vector3(-gx, 1.0, -gz)).normalized()
+			var weight := TownGrade.weight(w.x, w.z)
+			if weight > 0.0:
+				var natural := w.y
+				w.y = lerpf(natural, TownGrade.LEVEL, weight)
+				vertices[k] = inverse * w
+				moved = true
+				if not normals.is_empty():
+					var n := Vector3.UP
+					if weight < 1.0:
+						# Gradient of the blended surface. Sampling the same field
+						# on adjoining tiles keeps their shared normals continuous.
+						const E := 0.7
+						var gx := (TownGrade.surface(w.x + E, w.z) - TownGrade.surface(w.x - E, w.z)) / (2.0 * E)
+						var gz := (TownGrade.surface(w.x, w.z + E) - TownGrade.surface(w.x, w.z - E)) / (2.0 * E)
+						n = Vector3(-gx, 1.0, -gz).normalized()
+					normals[k] = (inverse.basis * n).normalized()
 			# the far bank's rise from the flood plain to the plateau: an earthy bank, not pale grass/stone
 			var rise := RiverShape.bank_rise(w.x, w.z)
 			if rise > 0.0 and d > BAND:

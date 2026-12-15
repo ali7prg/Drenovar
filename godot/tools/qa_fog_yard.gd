@@ -104,7 +104,21 @@ func run() -> void:
 				wet_after += 1
 	print("TOWN 50625 probes, maximum wind, before=%d after=%d" % [wet_before, wet_after])
 	check(wet_before > 0 and wet_after == 0, "no town ground under white wisps")
+	var outside := 0
+	var changed := 0
+	for r in Fog.ROWS:
+		for c in Fog.COLUMNS:
+			if Fog.bit(bits, c, r):
+				continue
+			var p := Vector2.ONE * Fog.ORIGIN + (Vector2(c, r) + Vector2.ONE * 0.5) * Fog.CELL
+			outside += 1
+			if abs(fog.coverage_range(p.x, p.y).x - Fog.edge_cover(fog.sdf_at(p.x, p.y), 0.0)) > 0.00001:
+				changed += 1
+	check(outside == 2352 and changed == 0, "unknown cell centre density unchanged")
 	var wall := Walls.new()
+	var radial := 0
+	var exterior := 0
+	var beyond_square := 0
 	var durations := []
 	for level in range(1, 6):
 		for spot in DISTRICTS:
@@ -118,6 +132,40 @@ func run() -> void:
 				if data[k] != before[k] or data[k + 1] != before[k + 1]:
 					bad += 1
 			check(bad == 0 and fog.target_bits == bits, "wall plan must preserve both SDF channels")
+			var leaks := 0
+			var changed_outside := 0
+			var encoded := Fog._encode_yard(wall.radii).get_data()
+			var error := 0.0
+			for j in (Walls.SAMPLES * 4):
+				var a := j * TAU / (Walls.SAMPLES * 4.0)
+				var ray := Vector2.from_angle(a)
+				var p: Vector2 = wall.center + ray * 60.0
+				var radius: float = wall.radius_at(p.x, p.y)
+				var idx := floori(j / 4.0) * 2
+				var decoded := lerpf(encoded[idx] + encoded[idx + 1] / 255.0,
+					encoded[idx + 2] + encoded[idx + 3] / 255.0, (j % 4) / 4.0)
+				error = maxf(error, absf(radius - decoded))
+				if not wall.visible:
+					continue
+				for inset in [0.0, 0.25, 1.0, 3.0, 6.0]:
+					var pos: Vector2 = wall.center + ray * (radius - inset)
+					radial += 1
+					if maxf(absf(pos.x), absf(pos.y)) > Fog.TOWN_HALF:
+						beyond_square += 1
+					if fog.coverage_range(pos.x, pos.y).z > 0.0:
+						leaks += 1
+			for row in Fog.ROWS:
+				for col in Fog.COLUMNS:
+					if Fog.bit(bits, col, row):
+						continue
+					var q := Vector2.ONE * Fog.ORIGIN + (Vector2(col, row) + Vector2.ONE * 0.5) * Fog.CELL
+					if wall.visible and wall.inside(q.x, q.y, -1.75):
+						continue
+					exterior += 1
+					if absf(fog.coverage_range(q.x, q.y).x - Fog.edge_cover(fog.sdf_at(q.x, q.y), 0.0)) > 0.00001:
+						changed_outside += 1
+			check(error < 0.0022, "cyclic RG radius error %f" % error)
+			check(leaks == 0 and changed_outside == 0, "yard coverage leaks=%d exterior changes=%d" % [leaks, changed_outside])
 			var was := 0
 			var now := 0
 			var total := 0
@@ -145,19 +193,10 @@ func run() -> void:
 							now += 1
 			print("WALL hall=%d district=%s probes=%d before=%d after=%d" % [level, str(spot), total, was, now])
 			check(now == 0, "wall veiled at hall %d, district %s" % [level, str(spot)])
+	print("PERIMETER ground=%d beyond_square=%d exterior=%d" % [radial, beyond_square, exterior])
+	check(beyond_square > 0 and exterior > 0, "expanded city reaches the fog")
 	durations.sort()
 	print("REPLAN CPU usec median=%d worst=%d" % [durations[durations.size() / 2], durations.back()])
-	var outside := 0
-	var changed := 0
-	for r in Fog.ROWS:
-		for c in Fog.COLUMNS:
-			if Fog.bit(bits, c, r):
-				continue
-			var p := Vector2.ONE * Fog.ORIGIN + (Vector2(c, r) + Vector2.ONE * 0.5) * Fog.CELL
-			outside += 1
-			if abs(fog.coverage_range(p.x, p.y).x - Fog.edge_cover(fog.sdf_at(p.x, p.y), 0.0)) > 0.00001:
-				changed += 1
-	check(outside == 2352 and changed == 0, "unknown cell centre density unchanged")
 	var partial := bits.duplicate()
 	var hole := 28 * Fog.COLUMNS + 14
 	partial[hole >> 3] &= ~(1 << (hole & 7))

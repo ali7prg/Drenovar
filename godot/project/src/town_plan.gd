@@ -224,7 +224,7 @@ func plan(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, o
 # change between launches while no building is built or moved: the last plan is kept
 # on the device and the next launch only paints it (build 1021).
 const CACHE_PATH := "user://town-plan.json"
-const CACHE_VERSION := "town-plan-3"
+const CACHE_VERSION := "town-plan-4"
 
 func save_cached(key: String) -> void:
 	var file := FileAccess.open(CACHE_PATH, FileAccess.WRITE)

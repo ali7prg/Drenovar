@@ -1,5 +1,6 @@
 extends Node3D
 
+const TownGrade = preload("res://src/town_grade.gd")
 const WarriorVisual = preload("res://src/warrior_visual.gd")
 var fallen_bodies: Array = []
 var combat_view = preload("res://src/combat_presentation.gd").new()
@@ -531,7 +532,7 @@ var building_pads: Array = []          # [[Rect2 footprint, Rect2 level area, fl
 var pads_bounds := Rect2()             # every pad's level area grown by PAD_BLEND
 var pads_signature := ""
 var pads_applied := ""                 # signature last written into the ground tiles
-const PAD_SOURCE_META := "drenovar_pad_source"
+const PAD_SOURCE_META := TownGrade.PAD_SOURCE
 
 static func rect_edge(r: Rect2, x: float, z: float) -> float:
 	return maxf(maxf(r.position.x - x, x - r.end.x), maxf(r.position.y - z, z - r.end.y))
@@ -556,6 +557,9 @@ static func padded_height_with(pads: Array, x: float, z: float, y: float) -> flo
 		weighted += w * float(pad[2])
 	if total <= 0.0:
 		return y
+	# A plot near the water may overhang the bank. Its 5.2 m pad and
+	# bevel must never fill the channel or spill onto the opposite bank.
+	reach *= TownGrade.pad_weight(x, z)
 	return lerpf(y, weighted / total, reach)
 
 ## Pads from the town plan's lots (the footprint of the building's current level) and from the
@@ -746,7 +750,7 @@ func apply_pads_to_ground(force := false) -> void:
 		if not is_instance_valid(part) or (part as MeshInstance3D).mesh == null:
 			continue
 		var tile: MeshInstance3D = part
-		var source: Mesh = tile.mesh.get_meta(PAD_SOURCE_META) if tile.mesh.has_meta(PAD_SOURCE_META) else tile.mesh
+		var source: Mesh = TownGrade.source_of(tile.mesh)
 		var box: AABB = tile.global_transform * source.get_aabb()
 		var touched := building_pads.size() > 0 and Rect2(box.position.x, box.position.z, box.size.x, box.size.z).intersects(pads_bounds)
 		if not touched:
@@ -771,6 +775,7 @@ func level_tile(source: Mesh, xform: Transform3D) -> ArrayMesh:
 	var inverse := xform.affine_inverse()
 	for surface in source.get_surface_count():
 		var arrays: Array = source.surface_get_arrays(surface)
+		TownGrade.support_edges(arrays, xform, pads_bounds)
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var moved := PackedByteArray()
 		moved.resize(vertices.size())
@@ -817,9 +822,12 @@ func relit_normals(vertices: PackedVector3Array, normals: PackedVector3Array, in
 			result[i] = n if n.dot(normals[i]) >= 0.0 else -n
 	return result
 
-## The hills and the river of the settlement, before the building pads.
+## Local terrain before the site pads. Keep raw_height_for_lots authoritative.
 func raw_city_height(x: float, z: float) -> float:
-	return raw_height_for_lots(x, z, data.lots)
+	var blend := TownGrade.weight(x, z)
+	if blend == 1.0:
+		return TownGrade.LEVEL
+	return lerpf(raw_height_for_lots(x, z, data.lots), TownGrade.LEVEL, blend)
 
 # The settlement cloud bake can outlive its stage. Give it just the immutable lot snapshot.
 static func raw_height_for_lots(x: float, z: float, lots: Array) -> float:
@@ -2106,7 +2114,12 @@ func sync_parade(army: Dictionary, district: Variant) -> void:
 		child.free()
 	parade_slots = Formations.parade_slots(army, data.englishRoster)
 	if district is Dictionary:
-		parade_center = Vector3(district.x, district.elevation, district.z)
+		# The server stores the natural elevation + the deck's 0.65 m lift.
+		# Preserve the stored district and project only its visible transform.
+		var deck_y := float(district.elevation)
+		if TownGrade.weight(district.x, district.z) > 0.0:
+			deck_y = sample_city(district.x, district.z) + 0.65
+		parade_center = Vector3(district.x, deck_y, district.z)
 		add_model(parade, data.models.garrison27.path, Transform3D(Basis.IDENTITY, parade_center))
 	elif not parade_slots.is_empty():
 		var low := Vector2(INF, INF)

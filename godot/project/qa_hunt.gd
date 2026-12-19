@@ -70,6 +70,8 @@ func outside_body(point: Vector3, beast: Vector3, face: Vector3, body: Vector2) 
 func run() -> void:
 	root.size = Vector2i(1366, 630)
 	var game = load("res://main.tscn").instantiate()
+	game.endpoint = "http://127.0.0.1:9"
+	game.loopback = true
 	root.add_child(game)
 	while game.scene_loading or not is_instance_valid(game.stage):
 		await process_frame
@@ -127,7 +129,7 @@ func run() -> void:
 	var plan: Dictionary = stage.army_routes["army-hunt"].get("engage", {})
 	check(not plan.is_empty(), "No battle plan for the hunt")
 	if plan.is_empty():
-		finish()
+		await finish(game)
 		return
 	var face: Vector3 = plan.face
 	var body: Vector2 = plan.body
@@ -216,7 +218,7 @@ func run() -> void:
 	var gathered := units.filter(func(unit): return unit.global_position.distance_to(leader) < 18.0).size()
 	check(gathered == units.size(), "Soldiers not back in the column: %d of %d" % [gathered, units.size()])
 	await river_bank(stage, state, target, party, events)
-	finish()
+	await finish(game)
 
 # A creature on the river bank (the column comes from the land side): no soldier
 # is placed in the water; places that would be wet turn around the creature.
@@ -259,6 +261,7 @@ func river_bank(stage, state: Dictionary, target: Dictionary, party: Dictionary,
 	check(inside == 0, "River bank: %d soldiers inside the creature" % inside)
 	print("QA_HUNT river_x=", snappedf(x, 0.01), " wet=", wet)
 
-func finish() -> void:
+func finish(game: Node) -> void:
 	print("QA_HUNT checks=", checks, " failures=", failures)
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	quit(0 if failures == 0 else 1)

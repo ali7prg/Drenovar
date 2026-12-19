@@ -6,6 +6,13 @@ extends SceneTree
 
 const Lang = preload("res://src/i18n/loc.gd")
 const FIXTURES := "res://data/forest_rescue/game/fixtures/"
+# The 1036 boss update changed these three client files after the original
+# forest delivery. Pin the local revisions without editing the source ledger.
+const BOSS_CLIENT_HASHES := {
+	"campaign.json": "1e31d92acb210796608d7319c171f3f906bc4139d461cb7448c472fc08a615ba",
+	"dialogue.ru.json": "f4c2ae5d48a30e9ffe46372b155be81a497c5d5e9396d5ac6c720d6ee708fb95",
+	"ui.ru.json": "08c72218251e73bf4b41f8091bbdb6a92b8b2a27c57a44f7256913d84d3e393f"
+}
 const ALLOWED := {
 	"adventure_intro":["kind", "campaignId", "action", "requestId", "attempt", "reducedMotion"],
 	"form_squad":["kind", "campaignId", "action", "units"], "move":["kind", "campaignId", "action", "targetId"],
@@ -99,12 +106,15 @@ func run() -> void:
 	check(await forest.ensure_world(), "world layer attached after the city (lazy path)")
 	var content = forest.content
 	check(content.loaded, "authored content loaded: " + str(content.missing))
-	# Delivered JSON copies are byte-identical to forest_rescue/delivery/data.
+	# Verify the source ledger as well when running from a full checkout.
 	var sums := FileAccess.get_file_as_string("res://data/forest_rescue/game/SOURCE_SHA256SUMS.txt")
 	for line in sums.split("\n", false):
 		var parts := line.split("  ")
 		var actual := FileAccess.get_sha256("res://data/forest_rescue/game/" + parts[1])
-		check(actual == parts[0], "content copy hash " + parts[1])
+		check(actual == BOSS_CLIENT_HASHES.get(parts[1], parts[0]), "client content hash " + parts[1])
+		var original := ProjectSettings.globalize_path("res://").path_join("../../forest_rescue/delivery/data/").path_join(parts[1]).simplify_path()
+		if FileAccess.file_exists(original):
+			check(FileAccess.get_sha256(original) == parts[0], "delivery content hash " + parts[1])
 	stub = StubHost.new()
 	stub.main = game
 	root.add_child(stub)

@@ -53,6 +53,9 @@ func city_stop() -> void:
 	var all: Array = base.encounters.duplicate(true)
 	for row in all:
 		base.encounters = [row]
+		# City targets only appear for a hunt. Exercise the old gait on
+		# approach while the local clock still has a moving patrol sample.
+		base.armies = [{"id":"gait-hunters", "status":"outbound", "target":row.id}]
 		scene.target = scene.ground_point(scene.point(row.patrol[0]))
 		scene.zoom = 38.0
 		scene.update_camera(0, true)

@@ -11,6 +11,8 @@ var next_combat_debug_ms := 0
 
 const SURFACES := "res://assets/city/premium/surfaces07/"
 const CAMERA_RESPONSE := 22.0
+const CITY_CAMERA_OFFSET := Vector3(75, 83, 75)
+const CITY_MAX_ZOOM := 190.0
 const WORLD_CAMERA_TILT := 0.88
 const BATCH_CELL_SIZE := 18.0
 const TOWN_DETAIL_ZOOM := 135.0
@@ -258,25 +260,41 @@ const DEFAULT_BRIGHTNESS := 50
 var daylight_exposure := 1.0
 
 func apply_daylight(env: Environment, sun: DirectionalLight3D, is_city: bool) -> void:
-	# Match the gate and forest clearings in the two renderers. Reusing the
-	# Forward+ settings on Mobile washes out the grass and limestone.
+	if is_city:
+		city_daylight(env, sun)
+		daylight_exposure = env.tonemap_exposure
+		return
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.adjustment_enabled = true
-	if RenderingServer.get_current_rendering_method() == "forward_plus":
-		daylight_exposure = 0.77 if is_city else 0.72
-		sun.light_energy = 1.66 if is_city else 1.57
-		env.ambient_light_energy = 0.57 if is_city else 0.60
-		env.adjustment_contrast = 1.065
-		env.adjustment_saturation = 0.86
-		env.adjustment_brightness = 1.0
-	else:
-		daylight_exposure = 0.475 if is_city else 0.465
-		sun.light_energy = 1.10
-		env.ambient_light_energy = 0.725 if is_city else 0.75
-		env.adjustment_contrast = 1.15
-		env.adjustment_saturation = 1.04
-		env.adjustment_brightness = 0.93
+	var forward_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
+	sun.rotation_degrees = Vector3(-48, -32, 0)
+	sun.light_color = Color("#ffefd0")
+	env.ambient_light_color = Color("#d4e1eb")
+	daylight_exposure = 0.72 if forward_plus else 0.465
+	sun.light_energy = 1.57 if forward_plus else 1.10
+	env.ambient_light_energy = 0.60 if forward_plus else 0.75
+	env.adjustment_contrast = 1.065 if forward_plus else 1.15
+	env.adjustment_saturation = 0.86 if forward_plus else 1.04
+	env.adjustment_brightness = 1.0 if forward_plus else 0.93
 	env.tonemap_exposure = daylight_exposure
+
+static func city_daylight(env: Environment, sun: DirectionalLight3D) -> void:
+	var forward_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 1.0 if forward_plus else 0.93
+	# From upper left in the settlement view. On flat ground a 1 m post
+	# casts a 1.07 m shadow to the lower right. Share this sun with fog.
+	sun.rotation_degrees = Vector3(-43, -65, 0)
+	sun.light_color = Color("#ffe7bf")
+	sun.light_specular = 0.62
+	env.ambient_light_color = Color("#cddff6")
+	# Mobile needs less direct light and more fill under the eaves.
+	env.tonemap_exposure = 0.78 if forward_plus else 0.735
+	sun.light_energy = 1.89 if forward_plus else 1.16
+	env.ambient_light_energy = 0.575 if forward_plus else 0.70
+	env.adjustment_contrast = 1.087 if forward_plus else 1.12
+	env.adjustment_saturation = 0.85 if forward_plus else 1.0
 
 func set_map_brightness(level: int) -> void:
 	if camera.environment == null:
@@ -284,7 +302,21 @@ func set_map_brightness(level: int) -> void:
 	var stops := float(clampi(level, 0, 100) - DEFAULT_BRIGHTNESS) * 0.017
 	camera.environment.tonemap_exposure = daylight_exposure * pow(2.0, stops)
 
-func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_view: Dictionary, latest_state := Callable()) -> void:
+# The world can start warming as the user closes the city. A suspended
+# terrain loop owns its materials, map data and camera environment. Resume
+# it explicitly on exit: there may never be a next process frame.
+signal _terrain_tick(active: bool)
+var _loading_tiles := false
+
+func _resume_tiles() -> void:
+	_terrain_tick.emit(true)
+
+func _exit_tree() -> void:
+	if _loading_tiles and get_tree().process_frame.is_connected(_resume_tiles):
+		get_tree().process_frame.disconnect(_resume_tiles)
+		_terrain_tick.emit(false)
+
+func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_view: Dictionary, latest_state := Callable()) -> bool:
 	data = game_data
 	map_name = scene_name
 	if scene_name == "city":
@@ -296,28 +328,30 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#8b9874") if is_city else Color("#8baba7")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#ccdff2") if is_city else Color("#d4e1eb")
 	var sun := DirectionalLight3D.new()
 	apply_daylight(env, sun, is_city)
 	env.fog_enabled = true
 	env.fog_light_color = env.background_color
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_density = 0.72
-	env.fog_depth_begin = 160.0 if is_city else 340.0
+	# Depth fog uses radial distance. At size 185 and 3:2 the far corners
+	# reach ~303 m. Keep their trees dark. ForestFog handles exploration.
+	env.fog_density = 0.04 if is_city else 0.72
+	env.fog_depth_begin = 260.0 if is_city else 340.0
 	env.fog_depth_end = 300.0 if is_city else 610.0
 	WarriorVisual.add_reflections(env, env.background_color)
 	PcGraphics.tune_environment(env)
 	camera.environment = env
-	sun.rotation_degrees = Vector3(-48, -32, 0)
 	shadow_direction = -sun.basis.z
-	sun.light_color = Color("#ffe4b8") if is_city else Color("#ffefd0")
 	sun.shadow_blur = 1.18
-	sun.shadow_normal_bias = 0.85
+	sun.shadow_normal_bias = 0.66 if is_city and RenderingServer.get_current_rendering_method() == "forward_plus" else 0.85
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 150 if is_city else 260
 	if is_city:
 		# One atlas projection covers the orthographic city without repeating casters across splits.
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		# The default 0.1 is scaled by the entire frustum and PCF radius,
+		# leaving a visible gap at the foot of posts and low branches.
+		sun.shadow_bias = 0.024
 	add_child(sun)
 	var ground_material := ShaderMaterial.new()
 	ground_material.shader = BIOME_SHADER
@@ -347,6 +381,7 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	var ground_paths: Array = data.cityGround if is_city else data.worldGround
 	if not is_city:
 		world_heights = Marshalls.base64_to_raw(data.worldHeights).to_float32_array()
+	_loading_tiles = true
 	var terrain_slice := Time.get_ticks_usec()
 	for path in ground_paths:
 		var ground := scene_resource(path).instantiate()
@@ -358,6 +393,10 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 			var bounds: AABB = mesh.transform * mesh.get_aabb()
 			terrain_bounds = bounds if not terrain_bounds.has_volume() else terrain_bounds.merge(bounds)
 		terrain_slice = await setup_slice(terrain_slice)
+		if terrain_slice < 0:
+			_loading_tiles = false
+			return false
+	_loading_tiles = false
 	if is_city:
 		River.carve_ground(self)  # build 1035: the baked ground tiles follow the wide river
 		settlement_progress.emit(60)
@@ -387,7 +426,9 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if is_city else Camera3D.PROJECTION_PERSPECTIVE
 	camera.fov = 43.0
 	camera.near = 0.5
-	camera.far = 700.0 if is_city else 1100.0
+	# Far edge of the 190 m overview is 301 m from the eye on flat ground.
+	# Leave another 44 m of depth for low banks and elevated focus points.
+	camera.far = 345.0 if is_city else 1100.0
 	await yield_frame()
 	if is_city:
 		zoom = 70.0
@@ -423,6 +464,7 @@ func setup(game_data: Dictionary, state: Dictionary, scene_name: String, saved_v
 		present(state)
 	update_camera(0, true)
 	get_viewport().size_changed.connect(update_visible_batches)
+	return true
 
 # Size of the field soldiers and creatures on this map (see FIELD_UNIT_SCALE).
 # Tools may compare sizes; armies and creatures already drawn keep theirs until rebuilt.
@@ -964,6 +1006,12 @@ func plan_town(town_buildings: Array, plots: Array, district: Variant) -> void:
 	var corners: Array = plots.map(func(p): return Vector2(float(p.x), float(p.z)))
 	var key := JSON.stringify([town_buildings, gates.map(func(g): return [g[0].x, g[0].y, g[1].x, g[1].y]),
 		obstacles.map(func(r: Rect2): return [r.position.x, r.position.y]), corners.map(func(c: Vector2): return [c.x, c.y])])
+	# A rapid move, undo or cached layout must supersede a worker too.
+	# Keep its snapshot alive until joined, but do not install stale streets.
+	if key == town_plan_task_key:
+		return
+	town_plan_task_key = ""
+	_active_plan_task = -1
 	if key == geometries.get("town_signature", ""):
 		return
 	# PC: a new street layout (a building finished or moved; 0.3-0.4 s on a desktop for a large town)
@@ -971,22 +1019,22 @@ func plan_town(town_buildings: Array, plots: Array, district: Variant) -> void:
 	# presented again on it (ground, yards, trees, walkers).
 	if Engine.get_meta("drenovar_pc", false) and not town_plan.lots.is_empty() and \
 			town_plan.needs_layout(town_buildings, town_lots, gates, corners, obstacles):
-		if town_plan_task_key != key:
-			var next := TownPlan.new()
-			town_plan_task_key = key
-			town_plan_serial += 1
-			var task := WorkerThreadPool.add_task(next.plan.bind(town_buildings.duplicate(true), town_lots, gates.duplicate(true),
-				corners.duplicate(), obstacles.duplicate(), threaded_ground_check()), false, "town plan")
-			town_plan_tasks.append(task)
-			plan_town_later(next, task, key, town_plan_serial)
+		var next := TownPlan.new()
+		town_plan_task_key = key
+		_active_plan_task = WorkerThreadPool.add_task(next.plan.bind(town_buildings.duplicate(true), town_lots, gates.duplicate(true),
+			corners.duplicate(), obstacles.duplicate(), threaded_ground_check()), false, "town plan")
+		town_plan_tasks[_active_plan_task] = next
+		var loop := Engine.get_main_loop() as SceneTree
+		if not loop.process_frame.is_connected(plan_town_later):
+			loop.process_frame.connect(plan_town_later)
 		return
 	geometries["town_signature"] = key
 	town_plan.plan(town_buildings, town_lots, gates, corners, obstacles, town_ground_ok)
 	city_streets = town_plan.street_lines()
 
 var town_plan_task_key := ""
-var town_plan_serial := 0
-var town_plan_tasks: Array[int] = []
+var _active_plan_task := -1
+var town_plan_tasks := {}  # worker id -> its private TownPlan
 
 ## The street planner's ground test on a worker thread (PC builds): its own height memo and a copy of
 ## the building pads. static_heights and building_pads belong to the main thread, which reads and
@@ -996,40 +1044,51 @@ func threaded_ground_check() -> Callable:
 	var memo := {}
 	var pads: Array = building_pads.duplicate(true)
 	var bounds := pads_bounds
-	var walled := walls.visible
+	var ring := CityWalls.new()
+	ring.visible = walls.visible
+	ring.center = walls.center
+	ring.radii = walls.radii.duplicate()
+	var lots: Array = data.lots.duplicate(true)
 	return func(x: float, z: float) -> bool:
 		if maxf(absf(x), absf(z)) > 58.0:
 			return false
 		var cell := Vector2(x, z)
 		var height: Variant = memo.get(cell)
 		if height == null:
-			height = raw_city_height(x, z)
+			var blend := TownGrade.weight(x, z)
+			height = TownGrade.LEVEL if blend == 1.0 else lerpf(raw_height_for_lots(x, z, lots), TownGrade.LEVEL, blend)
 			if not pads.is_empty() and x >= bounds.position.x and z >= bounds.position.y and x <= bounds.end.x and z <= bounds.end.y:
 				height = padded_height_with(pads, x, z, height)
 			memo[cell] = height
 		if float(height) < -0.2:
 			return false
-		return not walled or walls.inside(x, z, 1.0)
+		return not ring.visible or ring.inside(x, z, 1.0)
 
 
-func plan_town_later(next: TownPlan, task: int, key: String, serial: int) -> void:
-	# The main loop's frame, not get_tree(): an inactive map waits outside the tree (scene cache).
-	var loop := Engine.get_main_loop() as SceneTree
-	while task in town_plan_tasks and not WorkerThreadPool.is_task_completed(task):
-		await loop.process_frame
-	if not task in town_plan_tasks:
-		return
-	town_plan_tasks.erase(task)
-	WorkerThreadPool.wait_for_task_completion(task)
-	if serial != town_plan_serial or not is_inside_tree():
-		return   # a newer layout was asked for meanwhile
-	town_plan_task_key = ""
-	town_plan = next
-	city_streets = town_plan.street_lines()
-	geometries["town_signature"] = key
-	geometries["city_signature"] = ""
-	if forest_last_state.get("city") is Dictionary:
-		present_city(forest_last_state)
+func plan_town_later() -> void:
+	# Poll once per frame even on a cached map. A bound callback disconnects
+	# when the stage is freed, leaving no suspended coroutine at shutdown.
+	for task: int in town_plan_tasks.keys():
+		if not WorkerThreadPool.is_task_completed(task):
+			continue
+		WorkerThreadPool.wait_for_task_completion(task)
+		var next: TownPlan = town_plan_tasks[task]
+		town_plan_tasks.erase(task)
+		if task != _active_plan_task:
+			continue
+		_active_plan_task = -1
+		var key := town_plan_task_key
+		town_plan_task_key = ""
+		geometries["city_signature"] = ""
+		if not is_inside_tree():
+			continue
+		town_plan = next
+		city_streets = town_plan.street_lines()
+		geometries["town_signature"] = key
+		if forest_last_state.get("city") is Dictionary:
+			present_city(forest_last_state)
+	if town_plan_tasks.is_empty():
+		(Engine.get_main_loop() as SceneTree).process_frame.disconnect(plan_town_later)
 
 func town_ground_ok(x: float, z: float) -> bool:
 	if maxf(absf(x), absf(z)) > 58.0 or static_height(x, z) < -0.2:
@@ -1254,6 +1313,8 @@ func build_forest(city: Dictionary, exclusions: Array, rebuild_ground := true, s
 		forest_world.attach_canopy(group)
 		if staged:
 			await forest_world.build_city_forest(city, exclusions, true, keep_shown)
+			if forest_world.instances_retired:
+				return  # the scene teardown owns the old and new groups now
 			if serial != forest_build_serial:
 				# A newer build took over: it keeps the ground cover on screen until its own is made
 				# (its swap holds these children too); only this build's old tree group goes.
@@ -1437,14 +1498,22 @@ func yield_frame() -> void:
 	while background_gate.is_valid() and not background_gate.call():
 		await get_tree().process_frame
 
+func setup_budget_usec() -> int:
+	return BACKGROUND_SLICE_USEC if background_gate.is_valid() else (LAUNCH_SLICE_USEC if launching and launch_slices else SETUP_SLICE_USEC)
+
 func setup_slice(started: int) -> int:
 	# Yields to the next frame once the current one has spent its setup budget.
-	var budget := BACKGROUND_SLICE_USEC if background_gate.is_valid() else (LAUNCH_SLICE_USEC if launching and launch_slices else SETUP_SLICE_USEC)
-	if Time.get_ticks_usec() - started < budget:
+	if Time.get_ticks_usec() - started < setup_budget_usec():
 		return started
-	await get_tree().process_frame
-	while background_gate.is_valid() and not background_gate.call():
-		await get_tree().process_frame
+	while true:
+		if _loading_tiles:
+			get_tree().process_frame.connect(_resume_tiles, CONNECT_ONE_SHOT)
+			if not await _terrain_tick:
+				return -1
+		else:
+			await get_tree().process_frame
+		if not background_gate.is_valid() or background_gate.call():
+			break
 	return Time.get_ticks_usec()
 
 func build_world_scenery() -> void:
@@ -1754,9 +1823,7 @@ func prepare_model_materials(instance: Node3D) -> void:
 		if part.mesh == null:
 			continue
 		for index in part.mesh.get_surface_count():
-			var material := part.get_active_material(index)
-			if material is BaseMaterial3D:
-				preload("res://src/weathered_surfaces.gd").prepare(material)
+			preload("res://src/weathered_surfaces.gd").prepare_surface(part, index)
 
 func play_animation(model: Node3D, preferred: String, fallback := "", phase := -1.0, start_fraction := 0.0) -> void:
 	clear_additive_hit(model)
@@ -2200,7 +2267,7 @@ func attach_townsfolk() -> bool:
 	var status := ResourceLoader.load_threaded_get_status(TOWNSFOLK_SCRIPT)
 	if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		return false
-	var script: Variant = ResourceLoader.load_threaded_get(TOWNSFOLK_SCRIPT) if status == ResourceLoader.THREAD_LOAD_LOADED else null
+	var script: Variant = ResourceLoader.load_threaded_get(TOWNSFOLK_SCRIPT) if status != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE else null
 	if not script is GDScript:
 		townsfolk_load = "failed"
 		return false
@@ -2315,6 +2382,7 @@ const PARADE_FAR_LOD_BIAS := 0.1
 const PARADE_FAR_LOD_PX := 30.0
 const PARADE_SOLDIER_SCREEN_M := 1.42   # 1.8 m tall, seen from the city camera's 38° elevation
 var parade_lod_bias := 1.0
+var parade_loading := ""
 
 func parade_lod_wanted() -> float:
 	if map_name != "city" or not is_instance_valid(camera) or camera.projection != Camera3D.PROJECTION_ORTHOGONAL:
@@ -2331,6 +2399,11 @@ func apply_parade_lod(actor: Node, bias: float) -> void:
 		(node as GeometryInstance3D).lod_bias = bias
 
 func present_parade() -> void:
+	# The parade is decorative. It must never wait on load() while a player
+	# pans through town. Finish at most one pending model type before asking
+	# for another. Collect it even if the garrison moved or its rank left.
+	if parade_loading != "" and model_ready(parade_loading):
+		parade_loading = ""
 	if parade_slots.is_empty():
 		return
 	var lod := parade_lod_wanted()
@@ -2348,7 +2421,14 @@ func present_parade() -> void:
 			existing.visible = visible_rank
 			existing.process_mode = Node.PROCESS_MODE_INHERIT if visible_rank else Node.PROCESS_MODE_DISABLED
 		elif visible_rank and made < 4 and data.unitModels.has(slot.id):
-			var actor := add_warrior(parade, data.unitModels[slot.id].field, Transform3D(Basis.IDENTITY, slot.position))
+			var path := str(data.unitModels[slot.id].field)
+			if not models.has(path):
+				if not parade_loading.is_empty():
+					continue
+				if not model_ready(path):
+					parade_loading = path
+					continue
+			var actor := add_warrior(parade, path, Transform3D(Basis.IDENTITY, slot.position))
 			actor.name = "rank" + str(i)
 			if parade_lod_bias != 1.0:
 				apply_parade_lod(actor, parade_lod_bias)
@@ -2387,6 +2467,13 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 		if slain and not battles.has(id) and not corpse:
 			continue
 		var species := creature_species(encounter)
+		# The three ambient city Tenerys are not map actors. Leave the
+		# encounter records intact for the hunt panel and server routing.
+		# Only an actual hunt brings its target on stage. Skipping before
+		# 'known' also releases a previous target instead of caching it.
+		if map_name == "city" and species == "tenerys" and not (approaches.has(id) or battles.has(id) or corpse):
+			FieldBeasts.shown.erase(id)
+			continue
 		if species.is_empty():
 			species = "velkor"
 		if not data.creatureModels.has(species):
@@ -2749,7 +2836,13 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 			p.y -= smoothstep(CORPSE_MS - 2400.0, CORPSE_MS, age) * 2.6 * actor.scale.y
 		if v2 and not battles.has(id):
 			CreatureVisuals.set_rage(actor, Color(0, 0, 0, 0))
-		if turning and not battles.has(id) and not approaches.has(id) and not corpse:
+		# A selected Tenerys follows its clock up to the turn towards
+		# the hunters. Easing it a second time caused its feet to slide
+		# through a stop while the party was still on its way.
+		var tracking_hunt: bool = (map_name == "city" and species == "tenerys"
+			and server_ms < float(plan.get("halt_at", INF)) - 900.0)
+		var free_motion: bool = not battles.has(id) and not corpse and (not approaches.has(id) or tracking_hunt)
+		if turning and free_motion:
 			# The patrol's turn-about: the yaw of the turn clip itself, frame for frame.
 			actor.rotation.y = heading + CREATURE_YAW
 		else:
@@ -2759,7 +2852,7 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 			var anchor: Vector3 = actor.get_meta("anchor", actor.position)
 			# (on its patrol the place is already a smooth function of the clock: easing it as well left the
 			# creature gliding ~0.1 m into each stop in its standing clip)
-			anchor = p if on_patrol and not battles.has(id) and not approaches.has(id) and not corpse else anchor.lerp(p, 1.0 - exp(-5.0 * delta))
+			anchor = p if on_patrol and free_motion else anchor.lerp(p, 1.0 - exp(-5.0 * delta))
 			actor.set_meta("anchor", anchor)
 			var yaw := actor.rotation.y - CREATURE_YAW
 			var offset := Vector3(sin(yaw), 0, cos(yaw)) * motion.x + Vector3(-cos(yaw), 0, sin(yaw)) * motion.y
@@ -2834,6 +2927,12 @@ func present_creatures(state: Dictionary, server_ms: float, delta: float) -> voi
 				var row:=event_row(event)
 				if row[1]=="soldier_attack" and float(row[0])<=elapsed:last_hit=float(row[0])
 			additive_hit(actor,(elapsed-last_hit)/320.0)
+	# A completed hunt can disappear from the projection altogether.
+	# Retire its path then, too, including the frame after a corpse expires.
+	if map_name == "city" and not patrol_routes.is_empty():
+		for id in patrol_routes.keys():
+			if not known.has(id):
+				patrol_routes.erase(id)
 	retain_hidden_actors(creatures, known, retained, MAX_HIDDEN_CREATURES)
 	# Clear the canopy around the fight closest to the camera centre.
 	var focus_wanted := 0.0
@@ -5630,10 +5729,16 @@ var arena_angle := 0.0
 func apply_camera_pose() -> void:
 	if map_name == "city":
 		camera.size = camera_zoom
-		var offset := Vector3(75,83,75)
+		var offset := CITY_CAMERA_OFFSET
 		if arena_angle>0.:
 			offset.y -= 22.*arena_angle
 			offset = offset.rotated(Vector3.UP,arena_angle*.39)
+		elif camera_zoom > 120.0:
+			# Keep the bottom edge of the near plane above hills and treetops.
+			# Retreat along the view ray by the extra half-height × cot(pitch).
+			# Orthographic XY projection and cursor anchoring stay unchanged.
+			var cot_pitch := Vector2(offset.x, offset.z).length() / offset.y
+			offset += offset.normalized() * (0.5 * (camera_zoom - 120.0) * cot_pitch)
 		camera.position = camera_target + offset
 		camera.look_at(camera_target, Vector3.UP)
 	else:
@@ -5697,7 +5802,7 @@ func pan(delta: Vector2) -> void:
 	shift_camera_target(horizontal + vertical)
 
 func change_zoom(amount: float) -> void:
-	zoom = clampf(zoom / amount, 15, 500) if map_name == "world" else clampf(zoom / amount, 24, 120)
+	zoom = clampf(zoom / amount, 15, 500) if map_name == "world" else clampf(zoom / amount, 24.0, CITY_MAX_ZOOM)
 
 func zoom_at(amount: float, position: Vector2) -> void:
 	var old_zoom := zoom
@@ -5970,15 +6075,28 @@ func clear_placement() -> void:
 	placement_plate = null
 	placement_rings.clear()
 
-# City-only helpers are constructed with every Landscape, including the world.
-# Unparented helpers are not freed by Node's normal child destruction.
+# Landscape constructs its helpers up front. Closing the game during the
+# first terrain slice can leave all of them detached, including the camera.
+# Node's child destruction only covers helpers already added to the scene.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
+		# A player can leave before the next present_workers(). Balance the
+		# accepted load request even if the city was never shown again.
+		if townsfolk_load == "loading" and ResourceLoader.load_threaded_get_status(TOWNSFOLK_SCRIPT) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			ResourceLoader.load_threaded_get(TOWNSFOLK_SCRIPT)
+		# Match every outstanding request, including a parade that was
+		# hidden before the first soldier could appear.
+		for path: String in model_requests:
+			if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+				ResourceLoader.load_threaded_get(path)
+		model_requests.clear()
 		# A street planner still running when this map is freed finishes first: its task holds this
 		# node's ground test (plan_town_later then has nothing to wait for).
 		for task in town_plan_tasks:
 			WorkerThreadPool.wait_for_task_completion(task)
 		town_plan_tasks.clear()
-		for helper in [works, works2, town]:
+		for helper in [works, works2, town, buildings, actors, creatures, training,
+				scenery, city_ground_detail, parade, workers, effects, march_lines,
+				battle_fx, combat_audio, camera]:
 			if is_instance_valid(helper) and helper.get_parent() == null:
 				helper.free()

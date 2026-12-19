@@ -29,7 +29,13 @@ func run() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--capture="):
 			capture = argument.trim_prefix("--capture=")
+	# Godot 4.6 can flush pending GPU resources even with --disable-render-loop.
+	# Keep those uploads from rendering the whole city in a timing-only run.
+	if capture.is_empty() and not RenderingServer.render_loop_enabled and DisplayServer.get_name() != "headless":
+		RenderingServer.viewport_set_active(root.get_viewport_rid(), false)
+		print("QA_CITY_RESOURCES viewport inactive")
 	var game = load("res://main.tscn").instantiate()
+	game.endpoint = "http://127.0.0.1:9"
 	root.add_child(game)
 	while game.scene_loading or not is_instance_valid(game.stage):
 		await process_frame
@@ -51,7 +57,6 @@ func run() -> void:
 	# Instant order without a server: window closes at once, work starts, then the
 	# failed order is undone with a message.
 	game.loopback = true
-	game.endpoint = "http://127.0.0.1:9"
 	game.player_id = "qa-works"
 	game.open_modal(tree.name)
 	var order := {"kind": "resource", "action": "tree", "id": tree.id}
@@ -84,11 +89,17 @@ func run() -> void:
 	var arms: Array = lumberjack.get_meta("arms", [])
 	check(not arms.is_empty(), "Worker model has no arm nodes")
 	var angles := {}
-	for i in 30:
+	# The animation follows the server clock. Thirty uncapped frames may
+	# cover only a tiny fraction of a swing. Require both samples and time.
+	var swing_start := Time.get_ticks_msec()
+	var samples := 0
+	while samples < 30 or Time.get_ticks_msec() - swing_start < 400:
 		await process_frame
+		samples += 1
 		if not arms.is_empty():
 			angles[snappedf(arms[0].rotation.x, 0.1)] = true
 	check(angles.size() >= 4, "Axe is not swinging")
+	print("QA_CITY_SWING samples=%d elapsed_ms=%d angles=%d" % [samples, Time.get_ticks_msec() - swing_start, angles.size()])
 	if not capture.is_empty():
 		stage.zoom = 30.0
 		await create_timer(0.5).timeout
@@ -213,11 +224,19 @@ func run() -> void:
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(capture.path_join("works_rising.png"))
 	if is_instance_valid(works.site_model):
-		# Build 54: the level scene is put up part by part on the order's build clock
-		var clock: float = works.build_clock(1.0 / 3.0)
+		# The order starts one third complete. Sampling after four frames
+		# (or a capture) can be much later on a software renderer. Check
+		# the material against the time of the last actual presentation.
+		var initial: float = works.build_clock(1.0 / 3.0)
+		var order_start: float = city.kingdom.order.startedAt
+		var duration: float = city.kingdom.order.endsAt - order_start
+		var fraction: float = (works.last_now - order_start) / duration
+		var clock: float = works.build_clock(fraction)
 		var shown: float = float(works.reveal_to[0].get_shader_parameter("build_t")) if not works.reveal_to.is_empty() else -1.0
-		check(not works.reveal_to.is_empty() and absf(shown - clock) < 0.05 and clock > 0.2 and clock < 0.45,
-			"Build clock does not follow the timer (%.2f at one third, expected %.2f)" % [shown, clock])
+		check(initial > 0.2 and initial < 0.45 and fraction >= 0.30 and fraction < 1.0
+			and not works.reveal_to.is_empty() and absf(shown - clock) < 0.05,
+			"Build clock does not follow the timer (%.2f at %.1f %%, expected %.2f)" % [shown, fraction * 100.0, clock])
+		print("QA_CITY_CLOCK fraction=%.4f shown=%.4f expected=%.4f" % [fraction, shown, clock])
 	city.kingdom.erase("order")
 	stage.present(game.state)
 	await frames(2)
@@ -241,12 +260,17 @@ func run() -> void:
 	game.due_poll_streak = 0
 	var asked_before: int = game.api.requests_total
 	var until := Time.get_ticks_msec() + 4600
+	var before_frame := Engine.get_process_frames()
+	var before_draw := Engine.get_frames_drawn()
 	while Time.get_ticks_msec() < until:
 		await process_frame
 	var asked: int = game.api.requests_total - asked_before
 	check(asked >= 4 and asked <= 8, "Requests after zero: %d in 4.6 s (expected ~6)" % asked)
 	check(asked == game.due_poll_streak, "Routine state poll duplicated a timer refresh: %d total, %d due" % [asked, game.due_poll_streak])
 	print("QA_CITY_POLLS requests=%d due=%d" % [asked, game.due_poll_streak])
+	print("QA_CITY_WINDOW elapsed_ms=%d process=%d draws=%d" % [Time.get_ticks_msec() - until + 4600,
+		Engine.get_process_frames() - before_frame, Engine.get_frames_drawn() - before_draw])
 	game.state.city.progress.job = null
 	print("QA_CITY_WORKS checks=%d failures=%d" % [checks, failures])
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	quit(0 if failures == 0 else 1)

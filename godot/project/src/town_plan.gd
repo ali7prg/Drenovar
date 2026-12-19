@@ -40,6 +40,7 @@ var lots: Array = []
 var segments: Array = []
 var plaza := Rect2()
 var mask: Image
+var road_wear := PackedByteArray()
 var coarse := PackedByteArray()
 var x_corridors: Array = []
 var z_corridors: Array = []
@@ -55,7 +56,6 @@ var link_body := PackedInt32Array()
 var link_yard := PackedInt32Array()
 var footprints := PackedInt32Array()
 var ground_cells := PackedByteArray()
-var ground_cache := {}
 var sample_bound := INF
 
 # Inside the rectangle shrunk by `margin` (false when nothing is left of it).
@@ -91,9 +91,15 @@ static func corridors(values: Array) -> Array:
 # all_plots: every plot position (Vector2), for the corridors.
 ## Streets depend only on where buildings stand: an upgrade only restyles the yards.
 static func key_for(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, obstacles: Array) -> String:
+	# The largest footprint drives all five levels. Do not reuse a street
+	# crossing an expanded building after a change to the model catalogue.
+	var extents := {}
+	for b: Dictionary in buildings:
+		if not extents.has(b.type):
+			extents[b.type] = union_of(table, b.type).slice(0, 4)
 	return JSON.stringify([buildings.map(func(b): return [b.id, b.type, b.x, b.z, b.get("hall", false)]),
 		gates.map(func(g): return [g[0].x, g[0].y, g[1].x, g[1].y]), obstacles.map(func(r: Rect2): return [r.position.x, r.position.y, r.size.x, r.size.y]),
-		all_plots.size(), table.size()])
+		all_plots.map(func(p: Vector2): return [p.x, p.y]), extents])
 
 ## True when plan() would lay the streets out anew (not a restyle of the same layout, not the
 ## plan kept on the device): the slow path (0.3-0.4 s on a desktop for a large town).
@@ -101,10 +107,7 @@ func needs_layout(buildings: Array, table: Dictionary, gates: Array, all_plots: 
 	var key := key_for(buildings, table, gates, all_plots, obstacles)
 	if key == layout_key and lots.size() == buildings.size():
 		return false
-	if not FileAccess.file_exists(CACHE_PATH):
-		return true
-	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(CACHE_PATH))
-	return not (saved is Dictionary and saved.get("version") == CACHE_VERSION and saved.get("key") == key)
+	return _read_cached(key, buildings.size()).is_empty()
 
 func plan(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, obstacles: Array, ok: Callable) -> void:
 	var key := key_for(buildings, table, gates, all_plots, obstacles)
@@ -117,7 +120,7 @@ func plan(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, o
 		paint()
 		return
 	layout_key = key
-	ground_cache.clear()
+	road_wear.clear()
 	grids.clear()
 	footprints.clear()
 	ground_cells.resize((GRID_SIZE >> 1) * (GRID_SIZE >> 1))
@@ -224,21 +227,50 @@ func plan(buildings: Array, table: Dictionary, gates: Array, all_plots: Array, o
 # change between launches while no building is built or moved: the last plan is kept
 # on the device and the next launch only paints it (build 1021).
 const CACHE_PATH := "user://town-plan.json"
-const CACHE_VERSION := "town-plan-4"
+# Only the derived street layout is invalidated, never the player's settlement.
+const CACHE_VERSION := "town-plan-10"
+
+# All in-flight plans share this file. Serialize and parse off the lock.
+# A same-directory rename also leaves the previous plan intact if a write
+# is interrupted. A missing, obsolete or damaged cache is a normal miss.
+static var _cache_mutex := Mutex.new()
+
+static func _read_cached(key: String, count: int) -> Dictionary:
+	var text := ""
+	_cache_mutex.lock()
+	var file := FileAccess.open(CACHE_PATH, FileAccess.READ)
+	if file != null:
+		text = file.get_as_text()
+		file.close()
+	_cache_mutex.unlock()
+	var json := JSON.new()
+	if text.is_empty() or json.parse(text) != OK or not json.data is Dictionary:
+		return {}
+	var saved: Dictionary = json.data
+	if saved.get("version") != CACHE_VERSION or saved.get("key") != key:
+		return {}
+	if not saved.get("lots") is Array or saved.lots.size() != count or not saved.get("segments") is Array \
+			or not saved.get("attach") is Array or not saved.get("plaza") is Dictionary:
+		return {}
+	return saved
 
 func save_cached(key: String) -> void:
-	var file := FileAccess.open(CACHE_PATH, FileAccess.WRITE)
-	if file == null:
-		return
-	file.store_string(JSON.stringify({"version": CACHE_VERSION, "key": key, "lots": pack(lots), "segments": pack(segments),
-		"attach": pack(attach), "plaza": pack(plaza)}, "", false, true))
-	file.close()
+	var text := JSON.stringify({"version": CACHE_VERSION, "key": key, "lots": pack(lots), "segments": pack(segments),
+		"attach": pack(attach), "plaza": pack(plaza)}, "", false, true)
+	var path := ProjectSettings.globalize_path(CACHE_PATH)
+	var temp := path + ".%d.tmp" % OS.get_process_id()
+	_cache_mutex.lock()
+	var file := FileAccess.open(temp, FileAccess.WRITE)
+	if file != null:
+		var written := file.store_string(text)
+		file.close()
+		if not written or DirAccess.rename_absolute(temp, path) != OK:
+			DirAccess.remove_absolute(temp)
+	_cache_mutex.unlock()
 
 func load_cached(key: String, count: int) -> bool:
-	if not FileAccess.file_exists(CACHE_PATH):
-		return false
-	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(CACHE_PATH))
-	if not saved is Dictionary or saved.get("version") != CACHE_VERSION or saved.get("key") != key:
+	var saved := _read_cached(key, count)
+	if saved.is_empty():
 		return false
 	var restored: Variant = unpack(saved.get("lots", []))
 	if not restored is Array or restored.size() != count:
@@ -404,7 +436,174 @@ func link_to_network(from: Vector2, width: float, paved: bool, _own: Variant) ->
 	var pairs: Array = network_targets(from).map(func(t): return [from, t, 0.0])
 	var best := cheapest(pairs, width, -1)
 	if not best.is_empty():
+		if width == AVENUE and best[1] and plaza.has_area():
+			var alt := _square_detour(from, best[0])
+			if not alt.is_empty():
+				add_shape(alt.slice(0, 2), AVENUE, true)
+				add_shape(alt.slice(1), LANE, true)
+				return
 		add_shape(best[0], width, paved)
+
+# A square hemmed in on three sides can have a foot passage between
+# actual faces where the largest yard rectangles overlap. Only if the
+# normal street search still crosses a building, try the measured cells.
+# Use the union over levels to keep the connection fixed on upgrade.
+func _square_detour(start: Vector2, direct: Array) -> Array:
+	const SOLIDS := "res://assets/city/town_solids.json"
+	if not FileAccess.file_exists(SOLIDS):
+		return []
+	var source: Variant = JSON.parse_string(FileAccess.get_file_as_string(SOLIDS))
+	if not source is Dictionary or source.get("cell") != CELL or not source.get("types") is Dictionary:
+		return []
+	var entrance := Vector2i((start / CELL).round())
+	var goal := Vector2i((Vector2(plaza.get_center().x, plaza.end.y - CELL) / CELL).round())
+	# The extra space on either side is enough to pass a full plot.
+	var box := Rect2i(entrance.min(goal), (goal - entrance).abs() + Vector2i.ONE).grow(64)
+	var grid := AStarGrid2D.new()
+	grid.region = box.intersection(Rect2i(-(SIZE >> 1), -(SIZE >> 1), SIZE + 1, SIZE + 1))
+	if not grid.region.has_point(entrance) or not grid.region.has_point(goal):
+		return []
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
+	grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
+	grid.update()
+	var runs: Array[Rect2i] = []
+	for lot: Dictionary in lots:
+		if not source.types.has(lot.type):
+			return []
+		# Prefer the existing open lanes. Small weights near a yard
+		# discourage hugging a fence when there is room to step out.
+		var yard: Rect2 = lot.reach.grow(LANE * 0.63)
+		grid.fill_weight_scale_region(Rect2i(Vector2i((yard.position / CELL).floor()), Vector2i((yard.size / CELL).ceil())), 2.5)
+		if not mark_lot(grid, runs, source.types[lot.type], lot.at):
+			return []
+	for rect: Rect2 in blocked:
+		rect = rect.grow(LANE * 0.5)
+		grid.fill_solid_region(Rect2i(Vector2i((rect.position / CELL).floor()), Vector2i((rect.size / CELL).ceil()) + Vector2i.ONE))
+	# Paving blends at the shoulder of a yard. Only reroute a street
+	# when a whole lane length of its centre is inside a building.
+	var obstruction := 0.0
+	var covered_distance := 0.0
+	for i in range(1, direct.size()):
+		var a: Vector2 = direct[i - 1]
+		var b: Vector2 = direct[i]
+		var length := a.distance_to(b)
+		var steps := maxi(1, ceili(length * 2.0 / CELL))
+		for j in steps:
+			var cell := Vector2i((a.lerp(b, (j + 0.5) / steps) / CELL).floor())
+			if grid.region.has_point(cell) and grid.is_point_solid(cell):
+				covered_distance += length / steps
+				obstruction = maxf(obstruction, covered_distance)
+			else:
+				covered_distance = 0.0
+	if obstruction < LANE:
+		return []
+	# Route along cell edges. An occupied square excludes all four
+	# of its corners, reserving one free cell either side of a walker.
+	for run: Rect2i in runs:
+		grid.fill_solid_region(Rect2i(run.position, run.size + Vector2i.ONE))
+	if grid.is_point_solid(entrance) or grid.is_point_solid(goal):
+		return []
+	var cells := grid.get_id_path(entrance, goal)
+	var path := _avenue_bends(grid, cells)
+	if path.size() < 2:
+		return []
+	# Preserve the unrounded anchor and the first right angle.
+	path[0] = start
+	if cells[0].x == roundi(path[1].x / CELL):
+		path[1].x = start.x
+	else:
+		path[1].y = start.y
+	return path
+
+# Remove the cell-sized stairs a Manhattan path can produce beside a
+# slanted fence. Do not introduce a shortcut across a separate plot.
+func _avenue_bends(grid: AStarGrid2D, cells: Array[Vector2i]) -> Array:
+	var corners: Array[Vector2i] = []
+	for i in cells.size():
+		var p := Vector2(cells[i]) * CELL
+		if ground_ok.is_valid() and not ground_ok.call(p.x, p.y):
+			return []
+		if i == 0 or i == cells.size() - 1 or cells[i] - cells[i - 1] != cells[i + 1] - cells[i]:
+			corners.append(cells[i])
+	if corners.size() < 2:
+		return []
+	var x := 0
+	var out := [Vector2(corners[0]) * CELL]
+	while x + 1 < corners.size():
+		var a := corners[x]
+		var candidate := x + 1
+		var bend := a
+		for j in range(corners.size() - 1, x + 1, -1):
+			var b := corners[j]
+			for c: Vector2i in [Vector2i(a.x, b.y), Vector2i(b.x, a.y)]:
+				if _open_lane(grid, a, c) and _open_lane(grid, c, b):
+					candidate = j
+					bend = c
+					break
+			if candidate == j:
+				break
+		if bend != a and bend != corners[candidate]:
+			out.append(Vector2(bend) * CELL)
+		out.append(Vector2(corners[candidate]) * CELL)
+		x = candidate
+	# Drop shared bends and eliminate backtracking along one row.
+	var merged: Array = []
+	for p: Vector2 in out:
+		if merged.size() >= 2 and (p - merged[-1]).cross(merged[-1] - merged[-2]) == 0:
+			merged.pop_back()
+		if merged.is_empty() or p != merged[-1]:
+			merged.append(p)
+	return merged if merged.size() > 1 else []
+
+func _open_lane(grid: AStarGrid2D, a: Vector2i, b: Vector2i) -> bool:
+	var d := (b - a).sign()
+	while a != b:
+		a += d
+		if grid.is_point_solid(a):
+			return false
+		var p := Vector2(a) * CELL
+		if ground_ok.is_valid() and not ground_ok.call(p.x, p.y):
+			return false
+	return true
+
+# As in Townsfolk.solid_at, paving at foot height can be walked.
+# On sloping ground also exclude the low parts of the foundation.
+func mark_lot(grid: AStarGrid2D, runs: Array[Rect2i], levels: Dictionary, at: Vector2) -> bool:
+	const Grade = preload("res://src/town_grade.gd")
+	var flat := true
+	for corner in 4:
+		var p := at + Vector2(10 if corner & 1 else -10, 10 if corner & 2 else -10)
+		if Grade.weight(p.x, p.y) < 1.0:
+			flat = false
+			break
+	for entry: Dictionary in levels.values():
+		if not _stamp_solid(grid, runs, entry, at):
+			return false
+		if not flat and entry.has("base") and not _stamp_solid(grid, runs, entry.base, at):
+			return false
+	return true
+
+func _stamp_solid(grid: AStarGrid2D, runs: Array[Rect2i], footprint: Dictionary, at: Vector2) -> bool:
+	var bits := Marshalls.base64_to_raw(footprint.bits)
+	var width := int(footprint.w)
+	var height := int(footprint.h)
+	if bits.size() * 8 < width * height:
+		return false
+	var origin := Vector2i((at / CELL).round()) + Vector2i(footprint.x0, footprint.z0)
+	for row in height:
+		var run := -1
+		for col in range(width + 1):
+			var k := row * width + col
+			if col < width and bits[k >> 3] & (1 << (k & 7)):
+				if run < 0:
+					run = col
+			elif run >= 0:
+				var rect := Rect2i(origin + Vector2i(run, row), Vector2i(col - run, 1))
+				grid.fill_solid_region(rect)
+				runs.append(rect)
+				run = -1
+	return true
 
 func link(a: Vector2, b: Vector2, width: float, paved: bool, _own: Variant = null) -> void:
 	if a.distance_to(b) < 0.05:
@@ -467,7 +666,7 @@ func cheapest(pairs: Array, width: float, own: int) -> Array:
 				if found[0] + pair[2] < best_cost:
 					best_cost = found[0] + pair[2]
 					best_clean = found[1] + pair[2]
-					best = [shape]
+					best = [shape, best_cost - best_clean >= BODY_COST * 0.5]
 	return best
 
 # The lots a shape crosses (body or yard, not where it may cross).
@@ -738,6 +937,212 @@ func fill_keep(rect: Rect2, color: Color) -> void:
 				data[i + 3] = 255
 		mask.blit_rect(Image.create_from_data(x1 - x0, y1 - y0, false, Image.FORMAT_RGBA8, data), Rect2i(0, 0, x1 - x0, y1 - y0), Vector2i(x0, y0))
 	mark(rect)
+
+# Visual traffic is a separate field. The binary mask, 8 cm surface and exact centrelines
+# must stay identical for walkers, combat slots and upgrades from a saved town.
+# R cartways, G foot traffic, B ash and iron, A pale chips and stone dust.
+func surface_wear() -> Image:
+	if road_wear.is_empty():
+		road_wear.resize(SIZE * SIZE * 4)
+		var cut := 0.0
+		for i in segments.size():
+			var street: Dictionary = segments[i]
+			var half_width := float(street.w) * 0.5
+			var radius := half_width + 0.86
+			var a: Vector2 = street.a.move_toward(street.b, cut)
+			var b: Vector2 = street.b
+			cut = 0.0
+			# Consecutive legs of the same L or Z: round just the wheel
+			# tracks, never the navigable corner or an intersecting lane.
+			if i + 1 < segments.size() and not street.gate:
+				var next: Dictionary = segments[i + 1]
+				if b == next.a and street.w == next.w:
+					cut = minf(half_width * 1.88, 0.46 * minf(street.a.distance_to(b), b.distance_to(next.b)))
+					if cut > 0.17:
+						b = b.move_toward(a, cut)
+						bend_track(road_wear, b, street.b, next.a.move_toward(next.b, cut), radius, 0)
+					else:
+						cut = 0.0
+			# Drift with the terrain over a few cart lengths. Ease to the exact
+			# connection points. Keep the wheel centres inside the reserved strip.
+			var length := a.distance_to(b)
+			# The main entrance takes two cart widths. Flare the worn
+			# shoulders at the jambs without moving the walking corridor.
+			if i == 0 and street.gate:
+				var axis := (b - a).normalized()
+				var centre := a + axis * minf(7.0, length * 0.5)
+				trace(road_wear, centre - axis, centre + axis * 1.9, 5.6, 0)
+			var side := (b - a).normalized().orthogonal()
+			var steps := maxi(1, ceili(length / 2.35))
+			var previous := a
+			for k in range(1, steps + 1):
+				var t := float(k) / steps
+				var p := a.lerp(b, t)
+				if k < steps:
+					var sweep := 0.74 * sin(p.x * 0.32 - p.y * 0.39) + 0.26 * sin(p.x * 0.61 + p.y * 0.46)
+					var end_weight := smoothstep(0.0, 3.1, length * minf(t, 1.0 - t))
+					p += side * sweep * end_weight * half_width * (0.23 if street.gate else 0.65)
+				trace(road_wear, previous, p, radius, 0, false, k > 1)
+				previous = p
+	var data := road_wear.duplicate()
+	for lot: Dictionary in lots:
+		trace_yard(data, lot)
+	return Image.create_from_data(SIZE, SIZE, false, Image.FORMAT_RGBA8, data)
+
+# Slow changes of use at 50 cm per sample. R is a yard's work area,
+# G distinguishes the gate roads and avenue from the smaller lanes.
+func surface_use() -> Image:
+	var data := PackedByteArray()
+	data.resize((SIZE >> 1) * (SIZE >> 1) * 2)
+	for street: Dictionary in segments:
+		if float(street.w) >= STREET:
+			trace(data, street.a, street.b, float(street.w) * 0.5 + 2.75, 1, true)
+	for lot: Dictionary in lots:
+		if own_square(lot):
+			continue
+		var body: Rect2 = lot.body
+		var gate := door_of(lot)
+		var width := clampf(body.size.x * 0.36, 2.4, 5.6)
+		# A swathe across the working front and a fan towards the entrance.
+		# Eaves and outbuildings change size at each upgrade.
+		var front := Vector2(body.get_center().x, minf(gate.y - 1.7, body.end.y - 0.65))
+		var crossbar := Vector2(width * 0.71, 0.64 * sin(front.x + front.y))
+		trace(data, front - crossbar, front + crossbar, width * 1.04, 0, true)
+		trace(data, front, front.lerp(gate, 0.70), width * 0.84, 0, true)
+		# Some workshops open onto the side of a raised floor. Soften its
+		# edge where logs are stacked, ore is loaded or arrows collected.
+		var at: Vector2 = lot.at
+		match str(lot.type):
+			"RES-01":
+				trace(data, at + Vector2(2.9, -4.0), at + Vector2(1.8, 2.0), 3.55, 0, true)
+			"RES-02", "RES-03":
+				trace(data, at + Vector2(5.9, -1.8), at + Vector2(6.3, 5.8), 2.25, 0, true)
+			"RES-04", "RES-05", "ALT-02", "ALT-06", "ALT-08":
+				var sill := body.get_center() + Vector2(0.0, 0.64)
+				trace(data, sill - crossbar, sill + crossbar, width, 0, true)
+			"MIL-02":
+				trace(data, at + Vector2(-2.46, -1.42), at + Vector2(3.57, -1.29), 2.84, 0, true)
+	return Image.create_from_data(SIZE >> 1, SIZE >> 1, false, Image.FORMAT_RG8, data)
+
+# Local X,Z of the low step, ramp foot or open gate of each V2 model.
+# Several yards have a separate entrance for carts alongside the porch.
+static func approaches(lot: Dictionary) -> Array:
+	var level := int(lot.level)
+	match str(lot.type):
+		"ECO-01":
+			var stair := Vector2(-1.6, 2.07)
+			return [stair] if level == 1 else [stair, Vector2(1.95 if level <= 3 else 1.45, 6.7)]
+		"ECO-02":
+			var stair := Vector2(-1.2, 2.15)
+			return [stair] if level <= 3 else [stair, Vector2(3.3, 2.5)]
+		"ECO-03": return [Vector2(0, 1.0 if level == 1 else (2.7 if level == 2 else 7.1))]
+		"ECO-04": return [Vector2(-1.8, 1.65)]
+		"ECO-05": return [Vector2(0, 1.60 if level == 1 else 2.65)]
+		"RES-01":
+			var shed := Vector2(-3.4, 1.28)
+			return [shed] if level <= 2 else [shed, Vector2(1.3, 5.96)]
+		"RES-02", "RES-03": return [Vector2(0, 6.4)]
+		"RES-04": return [Vector2(0, 6.4), Vector2(1, 0.42)]
+		"RES-05": return [Vector2(0, 0.16)]
+		"MIL-01": return [Vector2(-3.8, 0.05), Vector2(0.32, 6.4)]
+		"MIL-02": return [Vector2(-4.8, 2.55), Vector2(0, 6.4)]
+		"MIL-03":
+			var stable := Vector2(-3.17, -0.5)
+			return [stable] if level <= 3 else [stable, Vector2(-0.3, 3)]
+		"MIL-04": return [Vector2(-2.8, 1.06), Vector2(-0.11, 0.8)]
+		"MIL-05": return [Vector2(-3.4, 2.19 if level <= 2 else 2.88), Vector2(0.4, 6.2)]
+		"SUP-01": return [Vector2(0, 3.7 if level < 3 else 4.3)]
+		"SUP-02":
+			var stair := Vector2(-3, 2.04)
+			return [stair] if level < 5 else [stair, Vector2(4.2, 6.6)]
+		"SUP-04": return [Vector2(-0.09, 3.87 if level < 5 else 4.47)]
+		"SUP-05": return [Vector2(0, 1.5 if level < 5 else 2.55)]
+		"ALT-02": return [Vector2(0.91, 1.9) if level == 1 else Vector2(-2.8, 2.15)]
+		"ALT-05": return [Vector2(-5.52, 6.65)]
+		"ALT-06": return [Vector2(-1.6, 2.8)]
+		"ALT-07": return [Vector2(-3.1, 1.6)]
+		"ALT-08": return [Vector2(0, 5.2)]
+		"ALT-09": return [Vector2(1.8, 1.9) if level < 3 else Vector2(-3.5, 2)]
+		"ALT-10": return [Vector2(0, 1.25)]
+	return [Vector2(float(lot.door_x) - lot.at.x, lot.body.end.y - lot.at.y)]
+
+func trace_yard(data: PackedByteArray, lot: Dictionary) -> void:
+	var r: Rect2 = lot.rect
+	var gate := door_of(lot)
+	var exit: Vector2 = lot.get("exit", gate)
+	var gather := gate - Vector2(0, 1.48)
+	var radius := 1.94 if lot.hall else 1.20
+	for local: Vector2 in approaches(lot):
+		var stair: Vector2 = lot.at + local
+		stair = stair.clamp(r.position, r.end)
+		# Leave the threshold along its normal before turning across the yard.
+		# Military yards have a drill ground in the middle, so turn after it.
+		var run := maxf(0.0, gather.y - stair.y)
+		var straight := 0.84 if str(lot.type).begins_with("MIL-") else 0.42
+		var turn := stair + Vector2(0, run * straight)
+		if absf(stair.x - gather.x) > 0.7 and run > 0.6:
+			var lead := stair.lerp(turn, 0.66)
+			trace(data, stair, lead, radius, 1)
+			bend_track(data, lead, turn, gather, radius, 1)
+		else:
+			trace(data, stair, gather, radius, 1)
+	trace(data, gather, gate, radius, 1)
+	if exit != gate:
+		if exit.y <= r.position.y + 0.01:
+			# Back exit: skirt the building on the wider side.
+			var x := r.position.x + 0.45 if lot.body.position.x - r.position.x > r.end.x - lot.body.end.x else r.end.x - 0.45
+			var corner := Vector2(x, gather.y)
+			var far := Vector2(x, exit.y + 0.52)
+			var bend := minf(1.2, minf(gather.distance_to(corner), 0.4 * corner.distance_to(far)))
+			var approach := corner.move_toward(gather, bend)
+			trace(data, gather, approach, radius, 1)
+			bend_track(data, approach, corner, corner.move_toward(far, bend), radius, 1)
+			trace(data, corner.move_toward(far, bend), far.move_toward(corner, bend), radius, 1)
+			bend_track(data, far.move_toward(corner, bend), far, exit, radius, 1)
+		else:
+			# Approach a side exit across the open forecourt.
+			var corner := Vector2(lerpf(gather.x, exit.x, 0.58), gate.y - 0.18)
+			bend_track(data, gather, corner, exit, radius, 1)
+	# Low, broken fans of waste centred on the working floor, not the entire plot.
+	match str(lot.type):
+		"ALT-10", "MIL-04", "RES-03":
+			trace(data, lot.at + Vector2(-1.2, 1.4), lot.at + Vector2(0.65, 2.25), 2.45, 2)
+		"ALT-09", "RES-02", "ALT-02", "RES-01", "SUP-02":
+			trace(data, lot.at + Vector2(-2.5, 2.9), lot.at + Vector2(1.55, 3.6), 2.2, 3)
+
+func bend_track(data: PackedByteArray, a: Vector2, corner: Vector2, b: Vector2, radius: float, channel: int) -> void:
+	var previous := a
+	for k in range(1, 6):
+		var t := k / 5.0
+		var p := a.lerp(corner, t).lerp(corner.lerp(b, t), t)
+		trace(data, previous, p, radius, channel, false, k > 1)
+		previous = p
+
+# Centreline distance survives interpolation at any zoom. Take the union at
+# crossings, so the next street never paints a square end across the first.
+func trace(data: PackedByteArray, a: Vector2, b: Vector2, radius: float, channel: int, broad := false, joined := false) -> void:
+	# On a joined stroke the previous segment has filled the starting
+	# disk. Only the perpendicular cut and the round far end are needed.
+	var direction := (b - a).normalized()
+	var cap := direction.orthogonal().abs() * radius if joined else Vector2.ONE * radius
+	var lo := (a - cap).min(b - Vector2.ONE * radius)
+	var hi := (a + cap).max(b + Vector2.ONE * radius)
+	var lod := 1 if broad else 0
+	var step := CELL * (1 << lod)
+	var stride := 2 if broad else 4
+	var size := SIZE >> lod
+	var x0 := pixel(lo.x) >> lod
+	var x1 := mini(size, (pixel(hi.x) >> lod) + 1)
+	var length := a.distance_to(b)
+	for y in range(pixel(lo.y) >> lod, mini(size, (pixel(hi.y) >> lod) + 1)):
+		var p := Vector2((x0 + 0.5) * step - HALF, (y + 0.5) * step - HALF) - a
+		var idx := (y * size + x0) * stride + channel
+		for x in range(x0, x1):
+			var d := (p - direction * clampf(p.dot(direction), 0.0, length)).length()
+			if d < radius:
+				data[idx] = maxi(data[idx], int(255.0 * (1.0 - d / radius)))
+			p.x += step
+			idx += stride
 
 func covered(x: float, z: float) -> bool:
 	if mask == null:

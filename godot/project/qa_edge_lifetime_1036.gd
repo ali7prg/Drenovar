@@ -57,12 +57,21 @@ func _initialize() -> void:
 	var deadline := Time.get_ticks_msec() + 60000
 	# Retire before the shared noise is ready, then again during the private bake.
 	var city := start_city()
+	# Run each shutdown case separately with --verbose. No resources may be
+	# reported in use after SceneTree.finalize(), even without another frame.
+	if "--quit-noise" in OS.get_cmdline_user_args():
+		check(ForestFog._noise_task >= 0, "quit during shared cloud noise")
+		quit(failures)
+		return
 	city.free()
 	while not ForestFog.noise_ready() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	city = start_city()
 	var grid = city.get_node("EdgeClouds")._grid
 	check(grid != null and grid.task >= 0, "city bake started")
+	if "--quit-grid" in OS.get_cmdline_user_args():
+		quit(failures)
+		return
 	city.data.lots[0].y = 100.0
 	city.data.lots[1].y = 100.0
 	city.free()

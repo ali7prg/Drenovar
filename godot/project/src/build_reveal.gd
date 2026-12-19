@@ -19,8 +19,13 @@ static func has_build_data(mesh: Mesh) -> bool:
 		and (mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_COLOR) != 0
 
 static func reveal_material(source: Material, mode: int, top: float) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = SHADER
+	var m: ShaderMaterial
+	if source is ShaderMaterial and source.shader in [
+			preload("res://src/settlement_finish.gdshader"), preload("res://src/settlement_verge.gdshader")]:
+		m = preload("res://src/weathered_surfaces.gd").construction(source)
+	else:
+		m = ShaderMaterial.new()
+		m.shader = SHADER
 	m.set_shader_parameter("build_mode", mode)
 	m.set_shader_parameter("build_top", top)
 	if source is BaseMaterial3D:

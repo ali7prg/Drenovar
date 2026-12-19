@@ -571,9 +571,7 @@ static func place_building(parent: Node3D, scene: PackedScene, scale: float, glo
 			continue
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		for index in part.mesh.get_surface_count():
-			var material := part.get_active_material(index)
-			if material is BaseMaterial3D:
-				preload("res://src/weathered_surfaces.gd").prepare(material)
+			preload("res://src/weathered_surfaces.gd").prepare_surface(part, index)
 		if glow_new and part.mesh is ArrayMesh and (part.mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_TEX_UV2) != 0:
 			part.material_overlay = new_parts_material()
 	return model
@@ -794,7 +792,10 @@ func framing() -> Dictionary:
 	# have the head room of LIVE_HEIGHT.
 	var usual := extents(7.0)
 	var used := (float(usual.up[1]) - float(usual.up[0])) / view_height
-	bottom = minf(bottom, (bottom + used) * 0.5 + 0.03)
+	# Raising a short pair must not use the space reserved for a high
+	# belfry. Hold the top margin even during the turn from the entrance.
+	var centred := minf(bottom, (bottom + used) * 0.5 + 0.03)
+	bottom = maxf(centred, tall / view_height + 0.02)
 	var centre_up := low + (bottom - 0.5) * view_height
 	return {"view_height": view_height, "view_width": view_width, "right": centre_right, "up": centre_up, "spacing": spacing, "bottom": bottom}
 

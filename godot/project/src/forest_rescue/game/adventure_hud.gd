@@ -67,8 +67,12 @@ var progress_value := 0
 var progress_total := 3
 var sparkle_rect := Rect2()
 var compact := false
+var strip_layout: BoxContainer
 var strip_head: BoxContainer
+var strip_cells: HBoxContainer
 var strip_chest: Control
+var reward_values := {}
+var row_width := 0.0
 var last_nav_edge := -1.0
 var last_safe_revision := -1
 ## Build 1024: «sending» — three small pulsing dots on «Продолжить», shown only when a command has
@@ -108,6 +112,9 @@ func build_bar() -> void:
 	bar.add_theme_constant_override("separation", 8)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bar)
+	# Labels invalidate their container's minimum width after a task or font change.
+	# Reapply the available width when that minimum settles, including after a resize.
+	bar.minimum_size_changed.connect(fit_bar, CONNECT_DEFERRED)
 	task_card = PanelContainer.new()
 	task_card.name = "TaskCard"
 	task_card.add_theme_stylebox_override("panel", Style.parchment())
@@ -160,17 +167,16 @@ func build_bar() -> void:
 	reward_strip.mouse_filter = Control.MOUSE_FILTER_STOP
 	reward_strip.gui_input.connect(_on_card_input.bind("rewards"))
 	bar.add_child(reward_strip)
-	var strip := HBoxContainer.new()
-	strip.add_theme_constant_override("separation", 6)
-	strip.alignment = BoxContainer.ALIGNMENT_CENTER
-	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	reward_strip.add_child(strip)
+	strip_layout = BoxContainer.new()
+	strip_layout.alignment = BoxContainer.ALIGNMENT_CENTER
+	strip_layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	reward_strip.add_child(strip_layout)
 	strip_head = BoxContainer.new()
 	strip_head.name = "RewardHead"
 	strip_head.alignment = BoxContainer.ALIGNMENT_CENTER
 	strip_head.add_theme_constant_override("separation", 2)
 	strip_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	strip.add_child(strip_head)
+	strip_layout.add_child(strip_head)
 	var chest := TextureRect.new()
 	chest.texture = UiKit.tex("kit_emb_chest")
 	chest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -185,6 +191,10 @@ func build_bar() -> void:
 	reward_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	reward_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	strip_head.add_child(reward_caption)
+	strip_cells = HBoxContainer.new()
+	strip_cells.alignment = BoxContainer.ALIGNMENT_CENTER
+	strip_cells.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip_layout.add_child(strip_cells)
 	for index in STRIP_ORDER.size():
 		var key: String = STRIP_ORDER[index]
 		if index > 0:
@@ -193,14 +203,14 @@ func build_bar() -> void:
 			line.custom_minimum_size = Vector2(1, 44)
 			line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			strip.add_child(line)
+			strip_cells.add_child(line)
 		var cell := VBoxContainer.new()
 		cell.name = "Reward_" + key
 		cell.alignment = BoxContainer.ALIGNMENT_CENTER
 		cell.add_theme_constant_override("separation", 0)
 		cell.custom_minimum_size = Vector2(64, 0)
 		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		strip.add_child(cell)
+		strip_cells.add_child(cell)
 		var icon := TextureRect.new()
 		icon.texture = game.main.resource_icons.get(key)
 		icon.custom_minimum_size = Vector2(30, 28)
@@ -327,16 +337,38 @@ func set_task(title: String, value: int, total: int) -> void:
 	progress_value = clampi(value, 0, maxi(1, total))
 	progress_total = maxi(1, total)
 	task_count.text = "%d / %d" % [progress_value, progress_total]
-	task_dots.custom_minimum_size.x = clampf((22.0 if compact else 26.0) * progress_total + 8.0, 64.0, 150.0)
+	task_dots.custom_minimum_size.x = dot_width()
 	task_dots.queue_redraw()
+
+func dot_width() -> float:
+	return clampf(16.0 * progress_total, 64.0, 96.0) if compact else 96.0
 
 func set_reward(caption: String, resources: Dictionary) -> void:
 	reward_caption.text = caption
 	reward_caption.visible = not caption.is_empty()
+	reward_values = resources.duplicate()
+	format_rewards()
+
+func format_rewards(short_numbers := false) -> void:
+	var details: PackedStringArray = []
 	for key in STRIP_ORDER:
-		var amount := int(resources.get(key, 0))
-		reward_amounts[key].text = "+" + game.content.format_amount(amount) if amount > 0 else "—"
+		var amount := int(reward_values.get(key, 0))
+		var full: String = "+" + game.content.format_amount(amount) if amount > 0 else "—"
+		reward_amounts[key].text = "+" + UiKit.compact(amount) if short_numbers and amount >= 10000 else full
+		reward_amounts[key].accessibility_name = full
 		reward_cells[key].modulate.a = 1.0 if amount > 0 else 0.55
+		if amount > 0:
+			details.append("%s %s" % [text("reward.resources." + key), full])
+	reward_strip.tooltip_text = " · ".join(details)
+	reward_strip.accessibility_name = reward_strip.tooltip_text
+
+func fit_bar() -> void:
+	if row_width <= 0.0:
+		return
+	if reward_strip.visible and bar.get_combined_minimum_size().x > row_width:
+		# Only very narrow safe areas or unusually large amounts need abbreviations.
+		format_rewards(true)
+	bar.size = Vector2(row_width, 84.0)
 
 func set_continue(caption: String, enabled: bool) -> void:
 	continue_caption.text = caption
@@ -918,40 +950,38 @@ func layout() -> void:
 	var right_edge := nav_left_edge() - 12.0
 	# The row starts where the HUD's frame starts: 52 units or the safe area (1023).
 	var row_left := SafeArea.left(52.0)
-	var available := right_edge - row_left
-	# One row like art/07: task card, reward strip (fills the rest), three buttons; the existing
-	# DRENOVAR navigation keeps the bottom-right corner, so the row ends where it begins.
-	var buttons_width := 76.0 + 72.0 + 108.0 + 16.0
-	# The carved oak strip keeps 18 units at each end for its gold lozenges.
-	var strip_min := 36.0 + 6.0 + 46.0 * 5.0 + 4.0 * 13.0 + 36.0
-	compact = available < 200.0 + 16.0 + strip_min + 84.0 + buttons_width
-	# 1022: the 1021 navigation starts further left (874 px of 1366); a compact row narrows the task
-	# card and the reward cells so the reward strip and «За спасение:» stay on screen.
-	var cell_width := 40.0 if compact else 46.0
-	var card_width := 184.0 if compact else 200.0
-	strip_min = 30.0 + 6.0 + cell_width * 5.0 + 4.0 * 13.0 + 36.0 if compact else strip_min
-	# «За спасение:» stays visible: inline beside the chest when there is room (art/07),
-	# otherwise stacked under a smaller chest.
+	row_width = maxf(right_edge - row_left, 300.0)
+	# The boss pays two seven-digit amounts. At the standard 810-unit width the
+	# chest and caption fit above all five amounts inside the same 84-unit plate.
+	compact = row_width < 1060.0
+	strip_layout.vertical = compact
+	strip_layout.add_theme_constant_override("separation", 2 if compact else 6)
+	strip_cells.add_theme_constant_override("separation", 3 if compact else 6)
 	reward_caption.visible = not reward_caption.text.is_empty()
-	strip_head.vertical = compact
-	reward_caption.add_theme_font_size_override("font_size", 11 if compact else 13)
-	strip_chest.custom_minimum_size = Vector2(30, 30) if compact else Vector2(36, 40)
-	task_card.custom_minimum_size.x = card_width
+	reward_caption.add_theme_font_size_override("font_size", 12 if compact else 13)
+	strip_chest.custom_minimum_size = Vector2(22, 22) if compact else Vector2(36, 40)
+	# On deeper side insets reclaim the decorative pennant before losing any
+	# of the five resource columns. Keep the title and progress at full size.
+	task_icon.visible = row_width >= 760.0
+	task_card.custom_minimum_size.x = 184.0 if compact else 200.0
+	if not task_icon.visible:
+		task_card.custom_minimum_size.x -= 48.0
 	for key in reward_cells:
-		reward_cells[key].custom_minimum_size.x = cell_width
+		reward_cells[key].custom_minimum_size.x = 36.0 if compact else 46.0
 	route_button.custom_minimum_size.x = 70.0 if compact else 76.0
 	squad_button.custom_minimum_size.x = 66.0 if compact else 72.0
 	continue_button.custom_minimum_size.x = 100.0 if compact else 108.0
-	task_dots.custom_minimum_size.x = 64.0 if compact else 96.0
+	task_dots.custom_minimum_size.x = dot_width()
 	bar.add_theme_constant_override("separation", 6 if compact else 8)
-	if reward_strip.get_child_count() > 0:
-		reward_strip.get_child(0).add_theme_constant_override("separation", 3 if compact else 6)
 	for key in reward_amounts:
 		reward_amounts[key].add_theme_font_size_override("font_size", 12 if compact else 14)
 	reward_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	reward_strip.visible = available >= card_width + 16.0 + strip_min + buttons_width
+	# Even 100-unit insets on both sides of the 1366 canvas leave 714 units.
+	reward_strip.visible = row_width >= 714.0
+	format_rewards()
 	bar.position = Vector2(row_left, view.y - 84 - SafeArea.bottom(8.0))
-	bar.size = Vector2(maxf(available, 300.0), 84)
+	bar.size = Vector2(row_width, 84)
+	fit_bar.call_deferred()
 	layout_hint()
 	if locked_card.visible:
 		locked_card.reset_size()

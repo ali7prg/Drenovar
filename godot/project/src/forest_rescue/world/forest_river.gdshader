@@ -8,10 +8,7 @@ render_mode cull_disabled;
 
 uniform sampler2D ripple_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
-uniform vec3 deep_color : source_color = vec3(0.16, 0.29, 0.34);
-uniform vec3 mid_color : source_color = vec3(0.24, 0.40, 0.45);
-uniform vec3 shallow_color : source_color = vec3(0.39, 0.55, 0.57);
-uniform vec3 foam_color : source_color = vec3(0.86, 0.90, 0.88);
+#include "res://src/river/river_water_shared.gdshaderinc"
 uniform vec4 bridge_rect = vec4(76.982, 18.0, 27.0, 4.0);   // shade under the deck (x, z, w, d)
 uniform float flow_speed = 1.1;
 uniform vec4 lake_circle = vec4(0.0, 0.0, 0.0, 0.0);   // atlas v2 reedy lake (x, z, semi-major, on): no bank foam/rim inside
@@ -38,10 +35,9 @@ void fragment() {
 	// river tangent (dx/dz) -> flow direction in xz
 	float dc = (river_center(p.y + 0.5) - river_center(p.y - 0.5));
 	vec2 flow = normalize(vec2(dc, 1.0));
-	vec2 across = vec2(flow.y, -flow.x);
 	float hw = half_width(p.y);
 	float u = clamp(abs(p.x - c) / hw, 0.0, 1.6);            // 0 centre .. 1 wet edge
-	vec2 q = vec2(dot(p, across), dot(p, flow));
+	vec2 q = vec2((p.x - c) * 0.74, p.y * 1.42 + (p.x - c) * 0.43);
 	float t = TIME * flow_speed;
 	float streak = texture(noise_tex, vec2(q.x / 3.5, (q.y - t) / 21.0)).r;
 	float ripple = texture(noise_tex, vec2(q.x / 7.0 + 0.3, (q.y - t * 1.4) / 9.0)).g;
@@ -51,7 +47,7 @@ void fragment() {
 	vec2 lr = vec2(dot(lq, lake_shape.yz), dot(lq, vec2(-lake_shape.z, lake_shape.y)));
 	float ld = length(vec2(lr.x, lr.y / max(lake_shape.x, 0.05))) / max(lake_circle.z, 0.01);
 	depth = max(depth, lake_circle.w * smoothstep(0.0, 1.0, pow(clamp((1.0 - ld) / 0.55, 0.0, 1.0), 0.8)));
-	vec3 col = mix(shallow_color, mix(mid_color, deep_color, smoothstep(0.35, 1.0, depth)), smoothstep(0.0, 0.45, depth));
+	vec3 col = river_tint(depth);
 	col *= 0.93 + 0.14 * streak;
 	// foam where the water meets the bank / bank rocks, broken and drifting
 	float foam_n = texture(noise_tex, vec2(q.x / 2.2, (q.y - t * 0.6) / 4.0)).b;

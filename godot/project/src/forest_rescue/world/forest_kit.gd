@@ -152,6 +152,25 @@ func tree_asset(asset_id: String) -> Dictionary:
 	return entry
 
 
+## The mossy rock GLB is large enough to stall a pan on the first
+## distant grove. Use the regular kit lookup, keep the scenes through
+## conversion, and match every request even if the player leaves.
+func prepare_understory(kind: String, asset_id: String, next_frame: Callable) -> bool:
+	if _cache.has("under:" + kind):
+		return true
+	var held: Array[Resource] = []
+	for path in _kit_files(asset_id):
+		if ResourceLoader.load_threaded_request(path, "PackedScene") != OK:
+			continue
+		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			if not await next_frame.call():
+				ResourceLoader.load_threaded_get(path)
+				return false
+		held.append(ResourceLoader.load_threaded_get(path))
+	understory_asset(kind, asset_id)
+	return true
+
+
 func understory_asset(kind: String, asset_id: String) -> Dictionary:
 	var key := "under:" + kind
 	if _cache.has(key) and (_cache[key].kit or not _kit_available(asset_id)):
@@ -396,9 +415,11 @@ func _wind_mesh(mesh: Mesh, transform: Transform3D, k := DEFAULT_LIGHT_MIX) -> M
 		var arrays := source.surface_get_arrays(s)
 		if transform != Transform3D.IDENTITY:
 			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-			for i in vertices.size():
-				vertices[i] = transform * vertices[i]
-			arrays[Mesh.ARRAY_VERTEX] = vertices
+			arrays[Mesh.ARRAY_VERTEX] = transform * vertices
+		# Display offsets in kit metadata are rounded to millimetres.
+		# A translation, however small, affects positions only. Preserve
+		# the imported shading frame instead of rebuilding it per vertex.
+		if transform.basis != Basis.IDENTITY:
 			if arrays[Mesh.ARRAY_NORMAL] != null:
 				var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 				var normal_basis := transform.basis.inverse().transposed()

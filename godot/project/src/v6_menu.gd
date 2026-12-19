@@ -183,7 +183,11 @@ func open() -> void:
 	var map := tile_grid(ui.modal_body)
 	map.name = "MenuMap"
 	if city:
-		tile(map, Lang.t("Центрировать город"), "kit_emb_aim", close_then(ui.center_city))
+		# A one-line caption leaves room for the next view on small touch screens.
+		var title: String = ui.next_city_view().get("title", "")
+		var aim := tile(map, Lang.t("Центрировать город"), "kit_emb_aim", ui.center_city.bind(true), title)
+		aim.set("caption", Lang.t("Камера"))
+		aim.disabled = title.is_empty()
 		# Below Town Hall III the tile says when the map opens; pressing it explains (open_world_map).
 		tile(map, Lang.t("Карта мира"), "kit_emb_map", close_then(ui.open_world_map),
 			"" if ui.world_map_open() else Lang.t("с ратушей III"))

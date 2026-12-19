@@ -2,7 +2,7 @@ extends Node3D
 ## Build 1035 «туман как в Viking Rise»: clouds at the edge of the known land for a settlement drawn WITHOUT
 ## the forest adventure layer (the server projects no adventure, or the forest_rescue_v1 rollback flag is
 ## off). Then the 1021 forest reaches ±129 m and bare ground lies beyond it, which the camera shows at its
-## pan limits (zoom 120, target ±147 / ±118). Viking Rise closes the known land with clouds; so does this:
+## pan limits. A fixed bank hides the bare terrain even when zoomed out to 190 m:
 ## the same cloud deck as the forest layer's fog (ForestFog, forest_fog.gdshader) in its edge mode — no
 ## server cells, a fixed rounded square of clear land (ForestFog.set_target_sdf), no receivers, no dim.
 ##
@@ -85,6 +85,21 @@ class GroundGrid:
 	var prepared := {}
 	var task := -1
 
+	# Each pending job can outlive its map. The final window exit wakes the
+	# same waiter as a normal frame so that no suspended stack retains a grid.
+	signal advanced(stopping: bool)
+
+	func step() -> void:
+		advanced.emit(false)
+
+	func stop() -> void:
+		advanced.emit(true)
+
+	func finish() -> void:
+		if task >= 0:
+			WorkerThreadPool.wait_for_task_completion(task)
+			task = -1
+
 	func bake(sample: Callable, fog_script: GDScript) -> void:
 		_heights.resize(_n * _n)
 		for j in _n:
@@ -108,23 +123,28 @@ class GroundGrid:
 ## of that node and always join a started worker, even when its result is obsolete.
 static func _build(edge: Node3D, tree: SceneTree) -> void:
 	var ForestFog: GDScript = load(FOG_PATH)
-	ForestFog.prepare_noise_async()
-	while not ForestFog.noise_ready():
-		await tree.process_frame
-	if not is_instance_valid(edge) or not edge.is_inside_tree() or edge.is_queued_for_deletion():
-		return
-	var lots: Array = edge.stage.data.lots.duplicate(true)
-	var raw := Callable(edge.stage.get_script(), "raw_height_for_lots").bind(lots)
-	var sample := func(x: float, z: float) -> float:
-		return TownGrade.project(x, z, raw.call(x, z))
 	var grid := GroundGrid.new()
-	edge._grid = grid
-	grid.task = WorkerThreadPool.add_task(grid.bake.bind(sample, ForestFog), true, "edge clouds")
-	while not WorkerThreadPool.is_task_completed(grid.task):
-		await tree.process_frame
-	WorkerThreadPool.wait_for_task_completion(grid.task)
-	grid.task = -1
-	if is_instance_valid(edge) and edge.is_inside_tree() and not edge.is_queued_for_deletion():
+	var exiting := tree.root.tree_exiting
+	tree.process_frame.connect(grid.step)
+	exiting.connect(grid.stop)
+	ForestFog.prepare_noise_async()
+	var stopping := false
+	while not stopping and not ForestFog.noise_ready():
+		stopping = await grid.advanced
+	ForestFog._finish_noise_task()
+	if not stopping and is_instance_valid(edge) and edge.is_inside_tree() and not edge.is_queued_for_deletion():
+		var lots: Array = edge.stage.data.lots.duplicate(true)
+		var raw := Callable(edge.stage.get_script(), "raw_height_for_lots").bind(lots)
+		var sample := func(x: float, z: float) -> float:
+			return TownGrade.project(x, z, raw.call(x, z))
+		edge._grid = grid
+		grid.task = WorkerThreadPool.add_task(grid.bake.bind(sample, ForestFog), true, "edge clouds")
+		while not stopping and not WorkerThreadPool.is_task_completed(grid.task):
+			stopping = await grid.advanced
+		grid.finish()
+	tree.process_frame.disconnect(grid.step)
+	exiting.disconnect(grid.stop)
+	if not stopping and is_instance_valid(edge) and edge.is_inside_tree() and not edge.is_queued_for_deletion():
 		edge._install(ForestFog)
 
 
@@ -135,7 +155,7 @@ func _install(ForestFog: GDScript) -> void:
 	fog = ForestFog.new()
 	fog.name = "Fog"
 	add_child(fog)
-	var light: Vector3 = -stage.shadow_direction if stage.shadow_direction != Vector3.ZERO else Vector3(-0.355, 0.743, 0.567)
+	var light: Vector3 = -stage.shadow_direction if stage.shadow_direction != Vector3.ZERO else ForestFog.MORNING_SUN
 	fog.build(_grid.ground, light, _grid.prepared)
 	_grid.prepared.clear()
 	fog.set_dim(0.0)

@@ -14,8 +14,6 @@ extends SceneTree
 # restart), IV stands at the start, the market keeps its plot and marker, scaffolding and
 # workers are gone after the end, the V scene stands and the walks of V are clear.
 
-const BuildReveal = preload("res://src/build_reveal.gd")
-const CityWorks = preload("res://src/city_works.gd")
 const MARKET := "building-market-qa"
 
 var checks := 0
@@ -81,9 +79,12 @@ func shown_clock() -> float:
 	return float((works.reveal_to[0] as ShaderMaterial).get_shader_parameter("build_t"))
 
 func expected_clock(o: Dictionary) -> float:
+	# A SceneTree script is compiled before autoloads (including Sound)
+	# are available. Use the live controller's script once the city exists.
+	var city_works = game.stage.works.get_script()
 	var started := float(o.startedAt)
 	var ends := float(o.endsAt)
-	return CityWorks.build_clock(clampf((game.timer_now() - started) / maxf(ends - started, 1.0), 0.0, 1.0))
+	return city_works.build_clock(clampf((game.timer_now() - started) / maxf(ends - started, 1.0), 0.0, 1.0))
 
 func progress(o: Dictionary) -> float:
 	if o.is_empty():
@@ -123,7 +124,7 @@ func run() -> void:
 	var connected: bool = await wait_until(func(): return not game.scene_loading and is_instance_valid(game.stage) and not game.player_id.is_empty() and game.state.get("city", {}).get("buildings") is Array and not market().is_empty(), 90.0)
 	check(connected, "%s: signed in on the local server v92, market found" % ("restart" if restart else "start"))
 	if not connected:
-		finish()
+		await finish()
 		return
 	note("client version %s" % ProjectSettings.get_setting("application/config/version"))
 	var b := market()
@@ -144,7 +145,7 @@ func run() -> void:
 		var o := order()
 		check(not o.is_empty(), "the server holds the upgrade order")
 		if o.is_empty():
-			finish()
+			await finish()
 			return
 		order_started = float(o.startedAt)
 		note("order startedAt=%d endsAt=%d (%.0f s)" % [int(o.startedAt), int(o.endsAt), (float(o.endsAt) - float(o.startedAt)) / 1000.0])
@@ -157,21 +158,35 @@ func run() -> void:
 		# out to the world map and back
 		var before := progress(order())
 		note("open the world map")
-		game.show_scene("world")
-		await wait_until(func(): return not game.scene_loading and game.map_name == "world", 60.0)
+		# A slow renderer can still be showing the departing town after a
+		# timed wait. Do not count a loading message as the destination.
+		await game.show_scene("world")
+		var opened: bool = not game.scene_loading and game.map_name == "world" and game.stage.map_name == "world"
+		check(opened, "world map is active before taking its picture")
+		if not opened:
+			await finish()
+			return
 		for i in 10:
 			await process_frame
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(out + "/world_map.png")
-		note("world map opened at %.0f %% of the order" % (before * 100.0))
+		note("left the city at %.0f %%, world visible at %.0f %%" % [before * 100.0, progress(order()) * 100.0])
 		await create_timer(4.0).timeout
 		note("back to the city")
-		game.show_scene("city")
-		await wait_until(func(): return not game.scene_loading and game.map_name == "city", 60.0)
+		await game.show_scene("city")
+		var returned: bool = not game.scene_loading and game.map_name == "city" and game.stage.map_name == "city"
+		check(returned, "city is active again")
+		if not returned:
+			await finish()
+			return
 		for i in 8:
 			aim(site_at)
 			await process_frame
 		var o2 := order()
+		check(not o2.is_empty(), "the order is still running after the trip")
+		if o2.is_empty():
+			await finish()
+			return
 		var expect := expected_clock(o2)
 		var got := shown_clock()
 		check(absf(got - expect) < 0.02 and got > 0.2, "after the return the stage of the time left is shown (clock %.3f, order clock %.3f, %.0f %% of the order)" % [got, expect, progress(o2) * 100.0])
@@ -183,7 +198,7 @@ func run() -> void:
 		var f := FileAccess.open(out + "/phase1.json", FileAccess.WRITE)
 		f.store_string(JSON.stringify({"marker": [marker0.x, marker0.y, marker0.z], "plot": plot, "order": order(), "frames": frame_no}))
 		f.close()
-		finish()
+		await finish()
 		return
 	# ---- restart: a new client process
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(out + "/phase1.json"))
@@ -191,6 +206,9 @@ func run() -> void:
 	order_started = float(saved.order.startedAt)
 	check(not o.is_empty() and int(o.startedAt) == int(saved.order.startedAt) and int(o.endsAt) == int(saved.order.endsAt),
 		"after the restart the same order runs (endsAt %s)" % str(o.get("endsAt")))
+	if o.is_empty():
+		await finish()
+		return
 	for i in 10:
 		aim(site_at)
 		await process_frame
@@ -220,11 +238,12 @@ func run() -> void:
 	var v_scene: String = game.stage.level_model_for("ECO-03", 5).path
 	check(scenes.count(v_scene) == 1, "one finished V scene stands (%d)" % scenes.count(v_scene))
 	check(not scenes.has(game.stage.level_model_for("ECO-03", 4).path), "no IV scene is left")
-	finish()
+	await finish()
 
 func finish() -> void:
 	note("QA_MARKET_UPGRADE %s checks=%d failures=%d" % ["restart" if "--restart" in OS.get_cmdline_user_args() else "start", checks, failures])
 	var f := FileAccess.open(out + "/qa_%s.log" % ("restart" if "--restart" in OS.get_cmdline_user_args() else "start"), FileAccess.WRITE)
 	f.store_string("\n".join(log_lines) + "\n")
 	f.close()
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	quit(1 if failures > 0 else 0)

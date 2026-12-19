@@ -1,3 +1,5 @@
+#include "res://src/sward.gdshaderinc"
+
 uniform sampler2D grass : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D earth : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D rock : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -52,16 +54,60 @@ void fragment() {
 	float broad = climate.r;
 	float local = climate.g;
 	vec2 bend = vec2(2.40, 1.60) * (broad - 0.5) + vec2(0.68, -1.02) * (local - 0.5);
-	vec2 detail_uv = UV + bend / 6.0;
+	vec2 detail_uv = (settlement ? world / 6.0 : UV) + bend / 6.0;
 	vec3 tuft = texture(grass, detail_uv).rgb;
-	vec3 land = meadow_variation(tuft, grain.r, broad * 0.65 + local * 0.35);
+	vec3 land;
 	float dirt = clamp(UV2.x + (grain.g - 0.5) * UV2.x * (1.0 - UV2.x) * 2.0, 0.0, 1.0);
 	float stone_weight = UV2.y;
-	vec3 earth_tex = texture(earth, detail_uv).rgb;
+	// The original terrain GLBs carry baked loam on the building plateau
+	// (up to 48% dirt). New streets and yards supply that wear themselves.
+	// Taper out on the banks and slopes. Keep rock and soil in the valley.
+	float yard = 0.0;
 	if (settlement) {
+		vec2 cell = abs(world + vec2(4.0, 0.0));
+		yard = (1.0 - smoothstep(49.0, 63.0, max(cell.x, cell.y)))
+			* smoothstep(1.25, 3.7, terrain_position.y) * smoothstep(0.84, 0.98, terrain_normal.y);
+		dirt *= 1.0 - yard;
+		stone_weight *= 1.0 - yard;
+	}
+	vec3 earth_tex = texture(earth, detail_uv).rgb;
+	float bank = 0.0;
+	if (settlement) {
+		vec2 footprint = fwidth(world);
+		land = sward(tuft, climate, grain, world, max(footprint.x, footprint.y));
 		land = mix(land, earth_tex, dirt);
-		land = mix(land, texture(rock, detail_uv).rgb, UV2.y);
+		land = mix(land, texture(rock, detail_uv).rgb, stone_weight);
+		// The gorge is steeper than the painted bank. Project ledges down
+		// both vertical planes so the texture keeps its size on a cliff.
+		vec3 dp = dFdx(terrain_position);
+		vec3 dq = dFdy(terrain_position);
+		vec3 face = abs(normalize(cross(dp, dq)));
+		vec3 slopes = abs(normalize(terrain_normal));
+		// The river flows at -1.35 m. On its low slopes the grass gives
+		// way to exposed rock well below the level of the bridge deck.
+		float height = terrain_position.y + 1.35 + (grain.g - 0.5) * 0.51;
+		float waterside = 1.0 - smoothstep(1.70, 3.70, height);
+		float incline = mix(slopes.y, face.y, 0.56) + (grain.g - 0.5) * 0.13;
+		float cut = 1.0 - smoothstep(0.34, 0.79, incline);
+		bank = max(cut, waterside * (1.0 - smoothstep(0.66, 0.94, incline))) * (1.0 - yard);
+		if (bank > 0.001) {
+			vec2 weights = slopes.xz * slopes.xz + 0.15 * face.xz;
+			weights /= max(0.001, weights.x + weights.y);
+			vec3 p = (terrain_position + vec3(bend.x, 0.35 * local, bend.y)) / 4.7;
+			vec3 shelf = textureGrad(rock, p.zy, dp.zy / 4.7, dq.zy / 4.7).rgb * weights.x
+					+ textureGrad(rock, p.xy, dp.xy / 4.7, dq.xy / 4.7).rgb * weights.y;
+			// Wavy beds of dark stone exposed by the current. The wet toe
+			// keeps the original vertex tint of the waterline.
+			float bedding = fract(terrain_position.y * 0.64 + 1.32 * broad + 0.42 * grain.g + shelf.g * 0.63);
+			float cleft = 1.0 - smoothstep(0.01, 0.11 + 0.08 * local, min(bedding, 1.0 - bedding));
+			shelf *= (0.79 + 0.47 * grain.r) * (1.0 - 0.37 * cleft + 0.11 * bedding);
+			float wet_toe = 1.0 - smoothstep(0.24, 0.99, height + (shelf.r - 0.25) * 0.54);
+			shelf *= mix(vec3(0.72, 0.76, 0.80), vec3(0.31, 0.40, 0.43), wet_toe);
+			land = mix(land, shelf, bank);
+			stone_weight = max(stone_weight, bank);
+		}
 	} else {
+		land = meadow_variation(tuft, grain.r, broad * 0.65 + local * 0.35);
 		vec3 axis = terrain_normal * terrain_normal;
 		axis *= axis;
 		axis /= max(0.001, axis.x + axis.y + axis.z);
@@ -88,11 +134,12 @@ void fragment() {
 		land = mix(land, vec3(0.79, 0.82, 0.8) * (0.85 + 0.35 * rock_luminance), snow);
 		exposed = max(exposed, snow);
 	}
-	vec3 colour = land * COLOR.rgb;
+	vec3 colour = land * mix(COLOR.rgb, vec3(1.0), yard);
 #ifdef ADVENTURE
-	float ring = smoothstep(56.5, 59.0, max(abs(world.x), abs(world.y)));
+	float extent = max(abs(world.x), abs(world.y));
+	float ring = smoothstep(56.5, 59.0, extent) * (1.0 - smoothstep(136.0, 157.0, extent));
 	if (ring > 0.0) {
-		colour = forest_detail(colour, tuft, world, ring, earth_tex, UV2, COLOR.rgb);
+		colour = forest_detail(colour, tuft, world, ring, earth_tex, vec2(UV2.x, max(UV2.y, bank)), COLOR.rgb);
 	}
 #endif
 	float damp = smoothstep(0.52, 0.84, climate.b + (grain.g - 0.5) * 0.42) * (0.28 + dirt * 0.65);
@@ -116,7 +163,7 @@ void fragment() {
 		ar = mix(ar, vec2(1.0, textureGrad(stone_roughness, detail_uv, dx, dy).r), stone_weight);
 	}
 	NORMAL_MAP = vec3(n, 1.0);
-	NORMAL_MAP_DEPTH = (settlement ? 0.66 : 0.48) + 0.18 * stone_weight;
+	NORMAL_MAP_DEPTH = (settlement ? 0.66 : 0.48) + 0.18 * stone_weight - 0.46 * bank;
 	AO *= ar.r;
 	ROUGHNESS = clamp(ar.g - 0.25 * damp + (grain.b - 0.5) * 0.11, 0.38, 1.0);
 }

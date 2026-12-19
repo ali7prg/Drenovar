@@ -77,6 +77,9 @@ func bake(meshes: Array, sun_rotation: Vector3, environment: Environment, signat
 		material.shader = SHADER
 		material.set_shader_parameter("atlas", _atlas)
 		material.set_shader_parameter("grid", float(_grid))
+		# Only the shipped views have their transparent margins checked by
+		# canopy QA. Runtime bakes keep their full planes and original UVs.
+		material.set_shader_parameter("trim_cards", source == "shipped" and _grid == 4)
 		quad = _make_quad()
 	return true
 
@@ -85,14 +88,38 @@ func has_impostor(key: String) -> bool:
 	return available and _cells.has(key)
 
 
+## Use the same view for the solid mesh, its fade, falling copy and card.
+## Only the rendered yaw is snapped. The server's slots and angles stay intact.
+static func view_yaw(yaw: float) -> float:
+	return roundf(yaw * YAWS / TAU) * TAU / YAWS
+
+
 ## Instance transform + custom (r/g = tree base x/z for the fog cull, a = atlas cell).
-func instance_for(key: String, origin: Vector3, yaw: float, scale: float) -> Array:
-	var info: Dictionary = _cells[key]
+func instance_for(key: String, origin: Vector3, yaw: float, scale: float, spread := 1.0) -> Array:
+	return card_transform(_cells[key], origin, yaw, scale, spread)
+
+
+## Plain metadata for a worker preparing the distant, immutable tree batches.
+func cell_info(key: String) -> Dictionary:
+	return _cells.get(key, {}).duplicate()
+
+
+## Rooted conifers on the ridges vary from slender young spires to broad,
+## older crowns. Both the solid model and its atlas view use this width.
+static func fir_spread(root: Vector2) -> float:
+	var n := fposmod(root.dot(Vector2(0.253083, -0.431598)), 1.0)
+	return 0.72 + 0.42 * smoothstep(0.05, 0.96, n)
+
+
+static func card_transform(info: Dictionary, origin: Vector3, yaw: float, scale: float, spread := 1.0) -> Array:
 	var step := int(roundi(fposmod(yaw, TAU) / TAU * YAWS)) % YAWS
 	var basis := camera_basis()
 	var size: Vector2 = info.size * scale
-	var center: Vector3 = Basis(Vector3.UP, step * TAU / YAWS) * (info.center * scale)
-	var transform := Transform3D(Basis(basis.x * size.x, basis.y * size.y, basis.z), origin + center)
+	size.x *= spread
+	var center: Vector3 = Basis(Vector3.UP, step * TAU / YAWS) * (info.center * scale * Vector3(spread, 1.0, spread))
+	# The zero-thickness quad has a free depth scale. Pass its physical tree
+	# height there for the same crown gradient used on the near mesh.
+	var transform := Transform3D(Basis(basis.x * size.x, basis.y * size.y, basis.z * scale), origin + center)
 	return [transform, Color(origin.x, origin.z, 1.0, float(info.first_cell + step))]
 
 

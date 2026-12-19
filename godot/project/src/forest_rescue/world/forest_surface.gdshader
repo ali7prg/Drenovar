@@ -27,12 +27,16 @@ uniform float limestone_base_y = -100.0;
 uniform float albedo_contrast = 1.0;
 uniform float albedo_gain = 1.0;
 uniform float albedo_sat = 1.0;
+uniform bool forest_outcrop = false;
 varying vec3 world_pos;
 varying float occlusion;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	occlusion = use_ao ? mix(ao_floor, 1.0, COLOR.a * COLOR.a) : 1.0;
+	if (forest_outcrop) {
+		occlusion *= mix(0.48, 1.0, smoothstep(-0.06, 1.28, VERTEX.y));
+	}
 	if (INSTANCE_CUSTOM.r > 0.5) {
 		VERTEX = vec3(0.0);
 	}
@@ -75,6 +79,15 @@ void fragment() {
 	c = mix(vec3(lum), c, albedo_sat * (grade_regions ? 0.89 : 1.0));
 	c = max(c + (lum - 0.32) * (albedo_contrast - 1.0), vec3(0.0)) * albedo_gain;
 	float foot = 1.0;
+	if (forest_outcrop) {
+		// The natural limestone atlas has golden moss on its upper faces.
+		// Keep the fissures, relief and lichen separate from the pale stone.
+		float moss = smoothstep(0.62, 0.93, c.g / max(c.r, 0.01))
+			* smoothstep(0.19, 0.59, (c.g - c.b) / max(c.g, 0.01));
+		vec3 rock = mix(vec3(lum) * vec3(0.97, 0.99, 1.02), c, 0.28);
+		c = mix(rock, vec3(0.73, 0.84, 0.38) * lum, moss);
+		roughness = max(roughness, 0.73);
+	}
 	if (limestone > 0.0) {
 		float seam = sin(world_pos.y * 4.3 + 3.5 * lum + world_pos.x * 0.24);
 		vec3 chalk = vec3(1.03, 0.94, 0.82) * (0.12 + 0.54 * lum + 0.033 * seam);
@@ -89,6 +102,6 @@ void fragment() {
 	ALBEDO = c * ((1.0 - fog.z) * (1.0 - veil));
 	METALLIC = packed_metal ? orm.b : metal;
 	ROUGHNESS = mix(clamp(roughness * base_roughness + 0.06 * (0.38 - lum), 0.24, 0.97), 0.28, wet);
-	SPECULAR = 0.39 * (1.0 - veil);
+	SPECULAR = (forest_outcrop ? 0.21 : 0.39) * (1.0 - veil);
 	EMISSION = fog_silhouette * veil;
 }

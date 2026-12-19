@@ -1053,7 +1053,7 @@ func run() -> void:
 		await frames(1)
 	if not out.is_empty():
 		await shots()
-		finish()
+		await finish()
 		return
 	if not plans.is_empty():
 		# Plan data only (headless): the walked route of the Charcoal Ring escort vs the wall, for plotting.
@@ -1070,7 +1070,7 @@ func run() -> void:
 				server.append(Vector3(float(p.x), 0, float(p.z)))
 			dump_plan("plan_hall%d_%s_%s" % c, Array((progress.route as Dictionary).points), server,
 				forest.target_position(HOME), forest.target_position(ORIGIN))
-		finish()
+		await finish()
 		return
 	var all_sites: Array = []
 	for n in range(1, 13):
@@ -1091,11 +1091,12 @@ func run() -> void:
 		await run_live(4, "all", "west")
 		await run_live(2, "all", "south")
 		await run_live(1, "fixture", "none")
-	finish()
+	await finish()
 
 
 func finish() -> void:
 	note("QA_WALL_ROUTE samples %d, inside %d; checks %d, failures %d" % [totals.samples, totals.hits, checks, failures.size()])
 	for failure in failures:
 		note("  FAIL " + failure)
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	quit(1 if not failures.is_empty() else 0)

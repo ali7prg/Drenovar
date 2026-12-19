@@ -28,39 +28,13 @@ uniform vec3 emission_color : source_color = vec3(0.0);
 uniform float emission_energy = 0.0;
 uniform float alpha_cut = -1.0;
 
-uniform float build_t = 1.0;
-uniform int build_mode = 0;
-uniform float build_top = 6.0;
-uniform float drop = 0.9;
+#include "res://src/build_clock.gdshaderinc"
 
 varying vec3 tri_pos;
 varying vec3 tri_w;
-varying float shown;
 
 void vertex() {
-	float key;
-	bool leaving = build_mode == 2 || build_mode == 4;
-	if (build_mode == 0) {
-		key = COLOR.a;
-	} else if (build_mode == 1) {
-		key = UV2.x <= 0.0001 ? 9.0 : UV2.x;
-	} else if (build_mode == 2) {
-		key = UV2.y;
-	} else if (build_mode == 3) {
-		key = 0.06 + 0.86 * clamp(VERTEX.y / build_top, 0.0, 1.0);
-	} else {
-		key = 0.04 + 0.26 * (1.0 - clamp(VERTEX.y / build_top, 0.0, 1.0));
-	}
-	if (leaving) {
-		shown = build_t < key ? 1.0 : 0.0;
-	} else {
-		shown = build_t >= key ? 1.0 : 0.0;
-		float since = build_t - key;
-		if (since >= 0.0 && since < 0.03) {
-			float s = 1.0 - since / 0.03;
-			VERTEX.y += drop * s * s;
-		}
-	}
+	shown = apply_build_clock(VERTEX, COLOR.a, UV2);
 	tri_w = pow(abs(NORMAL), vec3(4.0));
 	tri_w /= max(dot(tri_w, vec3(1.0)), 0.0001);
 	tri_pos = VERTEX * uv_scale * vec3(1.0, -1.0, 1.0);

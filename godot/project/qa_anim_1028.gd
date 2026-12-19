@@ -183,6 +183,11 @@ func run() -> void:
 		report.checks = checks
 		report.failures = failures
 		FileAccess.open(report_path, FileAccess.WRITE).store_string(JSON.stringify(report, "  "))
+	# Finish the last scene and its audio before leaving the tree. The
+	# synthetic host must remain available until the game has retired.
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
+	stub.queue_free()
+	await process_frame
 	quit(0 if failures.is_empty() else 1)
 
 # ------------------------------------------------------------------ №1 boss

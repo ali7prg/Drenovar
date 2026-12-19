@@ -3,6 +3,8 @@ extends SceneTree
 # Moving a building against the patched server (server-patches/move-building-v1 and
 # city-defence-v1 on
 # a copy of v92, test realm, in memory). Run with: -- --server=http://127.0.0.1:8417
+# A server with just move-building can be tested with --v92-no-defence. The default
+# still requires both patches. Each profile checks its own defence projection.
 #  - the server reports cityFeatures: moveBuilding;
 #  - "Переместить" in the ring of a building starts placement with free cleared plots;
 #  - one confirmation moves the building on the server: same id and level, nothing
@@ -55,13 +57,18 @@ func run() -> void:
 	var connected_ok: bool = await wait_until(func(): return not game.scene_loading and is_instance_valid(game.stage) and not game.player_id.is_empty(), 60.0)
 	check(connected_ok, "Connected to the patched local server")
 	if not connected_ok:
+		await preload("res://qa_scene_shutdown.gd").release(self, game)
 		quit(1)
 		return
 	await fresh_state()
 	check(game.move_supported(), "Server reports cityFeatures moveBuilding")
-	check(game.defence_active(), "Server reports cityFeatures cityDefence")
 	var own: Array = game.state.world.cities.filter(func(c): return c.id == game.player_id)
-	check(not own.is_empty() and own[0].has("wallLevel"), "World city carries wallLevel")
+	if "--v92-no-defence" in OS.get_cmdline_user_args():
+		check(not game.defence_active(), "No cityDefence projection on the move-only v92 server")
+		check(not own.is_empty() and not own[0].has("wallLevel"), "No synthetic wall level on v92")
+	else:
+		check(game.defence_active(), "Server reports cityFeatures cityDefence")
+		check(not own.is_empty() and own[0].has("wallLevel"), "World city carries wallLevel")
 	# A cleared free plot to move onto.
 	check(await game.command({"kind": "kingdom", "action": "clear", "plotId": "v1-4"}), "Plot v1-4 clearing ordered")
 	var order: Dictionary = game.construction_order()
@@ -102,10 +109,22 @@ func run() -> void:
 		if item.get("id") == lumber.id:
 			drawn = Vector2(item.position.x, item.position.z).distance_to(Vector2(target.position.x, target.position.z)) < 0.5
 	check(drawn, "Lumber camp drawn on the new plot")
+	# The relocated level model must survive the next authoritative response.
+	await fresh_state()
+	var reloaded := building_of("RES-01")
+	check(reloaded.id == lumber.id and reloaded.plotId == "v1-4" and int(reloaded.level) == int(lumber.level),
+		"Same building on the new plot after a fresh server response")
+	var model: Dictionary = game.stage.level_model_for(reloaded.type, int(reloaded.level))
+	var matches := 0
+	for node: Node3D in game.stage.buildings.get_children():
+		if node.scene_file_path == model.path and Vector2(node.position.x, node.position.z).distance_to(Vector2(target.position.x,target.position.z)) < 0.5:
+			matches += 1
+	check(matches == 1, "Exactly one matching level scene at the confirmed position")
 	# Without the server feature the move stays off and says why.
 	game.state.erase("cityFeatures")
 	game.start_move(after)
 	check(game.placement_confirm.disabled and game.placement_info.text.contains("обновления сервера"), "Without the feature: confirm off with an explanation")
 	game.cancel_placement()
 	print("checks=%d failures=%d" % [checks, failures])
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	quit(1 if failures > 0 else 0)

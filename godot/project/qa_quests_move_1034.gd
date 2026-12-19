@@ -227,5 +227,6 @@ func run() -> void:
 		await shot("exit_question")
 		game.close_modal()
 
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	print("QA_1034 ", JSON.stringify({"checks": checks, "failures": failures, "language": language}))
 	quit(1 if not failures.is_empty() else 0)

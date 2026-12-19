@@ -8,12 +8,14 @@ extends Node3D
 ##     camera; the fall drops ~5 m into a perched lily pond. (The atlas pond mark (15,-70) lies in
 ##     the river gorge under the arena floor patch, where a fall is edge-on or hidden for the fixed
 ##     camera; the visual pond sits on the plateau rim 8 m east of it, inside the junction's reveal.)
-##   * marsh pools with lily pads among the south pines below glade 07 (art/01 S-G).
+##   * a shallow reed pond among the south pines below glade 07.
 ## The terrain carves every body (ForestTerrain.water_bodies, see bodies()); the layout builder
 ## keeps trunks out and rings the shores with reeds.
 
+const RiverBanks = preload("res://src/river/river_banks.gd")
 const ForestTerrain = preload("res://src/forest_rescue/world/forest_terrain.gd")
 const WATER_SHADER = preload("res://src/forest_rescue/world/forest_water.gdshader")
+const Cascade = preload("res://src/forest_rescue/world/forest_cascade.gd")
 const FALLS_SHADER = preload("res://src/forest_rescue/world/forest_waterfall.gdshader")
 
 const POND_CENTER := Vector2(23.0, -64.3)
@@ -30,19 +32,39 @@ const ROCK_HEIGHT := 5.76               # moss rock v1 LOD0 top (model space)
 ## The fall: lip on the outcrop's south-east face, facing the camera (+X +Z).
 const FALLS_LIP := Vector2(20.7, -66.6)
 const FALLS_FACING := Vector2(0.7071, 0.7071)
-const FALLS_WIDTH := 3.8
-## Pass 2 (art/01 at zoom 68: a wide white cascade, not a stripe): the fall breaks on a ledge at
-## FALLS_LEDGE of its height and drops on in a wider lower sheet into a foaming pond.
-const FALLS_LEDGE := 0.5
-const FALLS_LOWER_WIDTH := 5.0
-## [offset across the lip, width, lip height offset, offset out from the rock, noise seed]
-const FALLS_STREAMS := [[-1.45, 1.05, -0.35, 0.15, 0.13], [0.15, 1.55, 0.15, 0.0, 0.47], [1.65, 0.85, -0.9, 0.25, 0.81]]
-## Pass 2: the marsh pools sit right below glade 07's clearing (art/01 S-G), in the camera's view.
-const MARSH_POOLS := [[Vector2(70.5, 101.8), 4.0], [Vector2(64.6, 99.3), 3.0], [Vector2(63.0, 105.0), 2.5], [Vector2(76.4, 99.6), 2.1]]
+const FALLS_THROW := 1.60
+const FALLS_FOOT := FALLS_LIP + FALLS_FACING * FALLS_THROW
+## [offset across lip, width, lip height offset, projection from rock, noise seed].
+## Leave small gaps over the lip. The fans meet in the plunge pool.
+const FALLS_STREAMS := [[-1.35, 0.84, -0.29, 0.12, 0.13], [0.11, 1.90, 0.14, 0.0, 0.47], [1.74, 1.20, -0.68, 0.21, 0.81]]
+## The four shallow lobes share one shore and water level, clear of the two
+## routes that skirt the pines to the north and east.
+const MARSH_CENTER := Vector2(68.45, 102.65)
+## The sheet begins in the pool, crosses its shallow lip, then falls freely.
+## The heel and fan meet the channel upstream of the two landing stages.
+const OUTLET_HEAD := Vector2(21.55, -63.43)
+const OUTLET_LIP := Vector2(19.45, -62.75)
+const OUTLET_WIDTH := 3.65
+const OUTLET_THROAT := 0.79
+const OUTLET_ROLL := 0.25
+const TAIL := Vector2(16.8, -60.7)
+const PLUME_RADIUS := 4.82
 
 var atlas: RefCounted
-var items: Array = []        # [{node: MeshInstance3D, center: Vector2, radius}]
+var items: Array = []        # [{node, center, radius}] or [{node, stones}]
+var _bank_grid := PackedFloat32Array()
+var _banks_current := false
 var falls_top := 0.0
+var _river_material: ShaderMaterial
+var _outlet: MeshInstance3D
+
+
+## The lower impact shears into a short oval in the river current.
+## Open just this part of the reed bed, leaving the rest of the bank intact.
+static func in_outlet_spray(xz: Vector2) -> bool:
+	var d := xz - TAIL
+	var q := Vector2(d.dot(FALLS_FACING) / 2.58, d.cross(FALLS_FACING) / 1.52)
+	return q.length_squared() <= 1.0
 
 
 ## Water bodies for the terrain carve, the layout builder and the meshes.
@@ -59,12 +81,12 @@ static func bodies(forest_atlas: RefCounted) -> Array:
 	out.append({"id": "pond", "kind": "pond", "center": POND_CENTER, "radius": POND_RADIUS,
 		"level": ForestTerrain.base_height(POND_CENTER.x, POND_CENTER.y) - 0.42, "depth": 0.7, "bank": 1.1,
 		"noise": 0.12, "seed": 4.1, "perched": true, "lily": 0.42, "murk": 0.12, "river": 0.0})
-	for i in MARSH_POOLS.size():
-		var c: Vector2 = MARSH_POOLS[i][0]
-		out.append({"id": "marsh_%d" % i, "kind": "marsh", "center": c, "radius": float(MARSH_POOLS[i][1]),
-			"level": ForestTerrain.base_height(c.x, c.y) - 0.24, "depth": 0.4, "bank": 0.5, "noise": 0.16,
-			"seed": 2.3 + i, "perched": true, "lily": 0.2, "murk": 0.85, "river": 0.0, "depth_gain": 1.3, "edge_soft": 0.6,
-			"murky_color": Color(0.15, 0.21, 0.17)})
+	out.append({"id": "marsh_0", "kind": "marsh", "center": MARSH_CENTER,
+		"radius": 9.85, "minor": 5.15, "rot": -0.15,
+		"level": ForestTerrain.base_height(MARSH_CENTER.x, MARSH_CENTER.y) - 0.25,
+		"depth": 0.52, "bank": 0.47, "noise": 0.18, "seed": 2.3,
+		"perched": true, "lily": 0.48, "murk": 0.26, "river": 0.0, "depth_gain": 0.96, "edge_soft": 0.29,
+		"murky_color": Color(0.25, 0.36, 0.20)})
 	return out
 
 
@@ -72,26 +94,87 @@ static func shore_radius(body: Dictionary, angle: float) -> float:
 	return ForestTerrain.shore_radius(body, angle)
 
 
-func build(forest_atlas: RefCounted, height_fn: Callable, noise: Texture2D) -> void:
+func build(forest_atlas: RefCounted, height_fn: Callable, noise: Texture2D, shore := {}, next_frame := Callable()) -> bool:
 	atlas = forest_atlas
 	for child in get_children():
 		child.free()
 	items.clear()
-	for body in bodies(atlas):
-		_build_body(body, noise)
+	_banks_current = false
+	var water_bodies := bodies(atlas)
+	var started := Time.get_ticks_usec()
+	for body in water_bodies:
+		if body.kind != "lake":
+			_build_body(body, noise)
+		if body.kind == "marsh":
+			_marsh_shore(body, height_fn)
+		if next_frame.is_valid() and Time.get_ticks_usec() - started > 4000:
+			if not await next_frame.call():
+				return false
+			started = Time.get_ticks_usec()
 	_build_falls(height_fn, noise)
+	if next_frame.is_valid() and not await next_frame.call():
+		return false
+	var parent := get_parent()
+	var stage := parent.get("stage") as Node if parent != null else null
+	var river := stage.get_node_or_null("River1035") as MeshInstance3D if stage != null else null
+	_river_material = river.material_override as ShaderMaterial if river != null else null
+	if shore.is_empty():
+		var rocks: Array = river.get_meta("bank_rocks", []) if river != null else []
+		RiverBanks.prepare_cliffs(atlas, height_fn, rocks, shore)
+	for i in shore.reaches.size():
+		var stones: Array = shore.reaches[i]
+		var node := RiverBanks.rock_batch(stones, i)
+		add_child(node)
+		items.append({"node": node, "stones": stones})
+	var face := RiverBanks.ferry_cut(atlas, height_fn)
+	if face != null:
+		add_child(face)
+		var box := face.get_aabb()
+		items.append({"node": face, "center": Vector2(box.get_center().x, box.get_center().z),
+			"radius": 0.5 * Vector2(box.size.x, box.size.z).length(), "rock_face": true})
+	if river != null:
+		RiverBanks.RiverWater.set_rocks(river, shore.rocks, shore.wake)
 	if MIST_ENABLED:
 		_build_mist(noise)
+	return true
+
+
+## Leave open windows across the reed beds towards the trail. Place each root
+## on the finished ground and skip any bank too close to the public path.
+func _marsh_shore(body: Dictionary, height_fn: Callable) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 48126
+	var stones := []
+	var reeds := []
+	for i in 48:
+		var a := TAU * (i + rng.randf() * 0.5) / 48.0
+		var radius := shore_radius(body, a)
+		var p: Vector2 = body.center + Vector2.from_angle(a) * radius
+		if float(atlas.nearest_route(p.x, p.y).get("distance", INF)) < 3.25:
+			continue
+		if cos(a * 3.0 - 0.5) > 0.74 and i % 2 == 0:
+			var r := rng.randf_range(0.67, 1.44)
+			RiverBanks._rock(atlas, height_fn, stones, p, Vector2(r, r * 0.86), body.level + r * 0.87, a)
+		elif sin(a * 5.0) > -0.32:
+			for k in 3:
+				var q: Vector2 = body.center + Vector2.from_angle(a + k * 0.045) * (radius - rng.randf_range(0.0, 0.64))
+				var y: float = height_fn.call(q.x, q.y)
+				reeds.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.5)), Vector3(q.x, y - 0.07, q.y)))
+	var rocks := RiverBanks.rock_batch(stones, 20)
+	add_child(rocks)
+	items.append({"node": rocks, "stones": stones})
+	var rushes := RiverBanks.rushes(reeds)
+	add_child(rushes)
+	items.append({"node": rushes, "center": body.center, "radius": float(body.radius) * 1.21})
 
 
 func _build_body(body: Dictionary, noise: Texture2D) -> void:
 	var rings := [0.0, 0.3, 0.55, 0.75, 0.88, 0.96, 1.0, 1.05]
-	var steps := 56 if body.kind == "lake" else 28
+	var steps := 64 if body.kind == "marsh" else 28
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
-	# build 1035: the lake lies just above the wide river's water strip and wears its palette (no seam)
-	var y: float = float(body.level) + (0.012 if body.kind == "lake" else 0.0)
+	var y: float = body.level
 	var c: Vector2 = body.center
 	vertices.append(Vector3(c.x, y, c.y))
 	colors.append(Color(1, 1, 1, 1))
@@ -128,19 +211,14 @@ func _build_body(body: Dictionary, noise: Texture2D) -> void:
 	material.set_shader_parameter("ripple_tex", preload("res://src/river/river_water.gd").ripple_texture())
 	material.set_shader_parameter("murk", float(body.murk))
 	material.set_shader_parameter("lily_density", float(body.lily))
-	material.set_shader_parameter("river_blend", float(body.river))
+	material.set_shader_parameter("bed_tex", preload("res://src/river/river_water.gd").bed_texture())
 	material.set_shader_parameter("depth_gain", float(body.get("depth_gain", 1.0)))
 	material.set_shader_parameter("edge_soft", float(body.get("edge_soft", 0.16)))
 	if body.has("murky_color"):
 		material.set_shader_parameter("murky_color", body.murky_color)
-	if body.kind == "lake":
-		# build 1035: the wide river's palette (src/river/river_water.gdshader)
-		material.set_shader_parameter("deep_color", Color(0.20, 0.27, 0.285))
-		material.set_shader_parameter("mid_color", Color(0.265, 0.34, 0.345))
-		material.set_shader_parameter("shallow_color", Color(0.36, 0.42, 0.40))
 	if body.kind == "pond":
-		var foot := FALLS_LIP + FALLS_FACING * 1.6
-		material.set_shader_parameter("falls_point", Vector4(foot.x, foot.y, 3.4, 1.0))
+		material.set_shader_parameter("falls_point", Vector4(FALLS_FOOT.x, FALLS_FOOT.y, 2.65, 1.0))
+		material.set_shader_parameter("outlet", Vector4(OUTLET_HEAD.x, OUTLET_HEAD.y, OUTLET_LIP.x, OUTLET_LIP.y))
 	var node := MeshInstance3D.new()
 	node.name = "Water_" + String(body.id)
 	node.mesh = mesh
@@ -150,9 +228,8 @@ func _build_body(body: Dictionary, noise: Texture2D) -> void:
 	items.append({"node": node, "center": c, "radius": float(body.radius) * 1.2})
 
 
-## The cascade (pass 2: readable at zoom 68): a wide main curtain from the outcrop lip down to the
-## pond, a narrower second sheet stepping off a ledge beside it, and a soft foam / spray plume
-## where they hit the water (additive billboard). Curtains bulge slightly out from the rock.
+## Three rock lips feed streaked sheets. Each reaches the same line in the
+## pond as the surface foam, with a soft plume of rising spray in front.
 func _build_falls(height_fn: Callable, noise: Texture2D) -> void:
 	var main: Array = OUTCROP[0]
 	var base_y: float = height_fn.call(float(main[0]), float(main[1])) - 0.2
@@ -160,17 +237,23 @@ func _build_falls(height_fn: Callable, noise: Texture2D) -> void:
 	var pond_level: float = ForestTerrain.base_height(POND_CENTER.x, POND_CENTER.y) - 0.42
 	var bottom := pond_level + 0.02
 	var across := Vector2(-FALLS_FACING.y, FALLS_FACING.x)
-	# pass 4 (art/01: water over a dark rock lip, not a white sheet): three streams of different widths and
-	# lip heights with dark wet rock between them, each a translucent streaked curtain
-	for spec in FALLS_STREAMS:
-		var lip: Vector2 = FALLS_LIP + across * float(spec[0]) + FALLS_FACING * float(spec[3])
-		_add_curtain("Waterfall%d" % FALLS_STREAMS.find(spec), lip, falls_top + float(spec[2]), bottom, float(spec[1]), 0.1,
-			noise, 0.4, float(spec[4]))
+	for i in FALLS_STREAMS.size():
+		var spec: Array = FALLS_STREAMS[i]
+		var lip: Vector2 = FALLS_LIP + across * float(spec[0])
+		_add_curtain("Waterfall%d" % i, lip, falls_top + float(spec[2]), bottom, float(spec[1]),
+			0.08 + float(spec[3]), noise, float(spec[4]))
+	# The outflow rolls over the lower limestone shelf towards the actual river.
+	# The upper contact point stays on the pond. The bank itself is unchanged.
+	_add_curtain("WaterfallOutlet", OUTLET_HEAD, bottom, float(atlas.WATER_LEVEL) - 0.06, OUTLET_WIDTH, 0.0, noise, 0.64, true)
+	_outlet = get_node("WaterfallOutlet")
+	Cascade.shelf(self, items, FALLS_LIP, FALLS_FACING, FALLS_STREAMS.size(), falls_top, bottom)
+	Cascade.spray(self, items, FALLS_FOOT, bottom, false)
+	Cascade.spray(self, items, TAIL, float(atlas.WATER_LEVEL), true)
 	# foam and spray at the foot
 	var plume := MeshInstance3D.new()
 	plume.name = "WaterfallSpray"
 	var quad := QuadMesh.new()
-	quad.size = Vector2(FALLS_LOWER_WIDTH * 1.35, 2.8)
+	quad.size = Vector2(7.4, 2.3)
 	plume.mesh = quad
 	var shader := Shader.new()
 	shader.code = """
@@ -182,11 +265,12 @@ void vertex() {
 }
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
-	float n = texture(noise_tex, UV * vec2(1.5, 1.0) + vec2(TIME * 0.05, -TIME * 0.35)).r;
-	float n2 = texture(noise_tex, UV * vec2(3.0, 2.0) + vec2(-TIME * 0.08, -TIME * 0.6)).g;
-	float body = (1.0 - smoothstep(0.35, 1.0, length(p * vec2(1.0, 1.35)))) * smoothstep(-1.0, -0.2, -p.y * 0.6 - 0.1);
-	ALBEDO = vec3(0.93, 0.96, 0.96);
-	ALPHA = clamp(body * (0.35 + 0.4 * n) * (0.7 + 0.3 * n2), 0.0, 0.62);
+	float n = texture(noise_tex, UV * vec2(1.5, 1.0) + vec2(TIME * 0.07, TIME * 0.64)).r;
+	float n2 = texture(noise_tex, UV * vec2(3.0, 2.0) + vec2(-TIME * 0.19, TIME * 0.91)).g;
+	p.y -= (n - 0.5) * (0.18 + 0.23 * n2);
+	float body = 1.0 - smoothstep(0.24, 1.0, length(p * vec2(1.0, 1.17)) + 0.39 * (n - 0.5));
+	ALBEDO = vec3(0.71, 0.86, 0.9);
+	ALPHA = body * (0.14 + 0.43 * n2);
 }
 """
 	var material := ShaderMaterial.new()
@@ -195,30 +279,79 @@ void fragment() {
 	material.set_shader_parameter("noise_tex", noise)
 	plume.material_override = material
 	plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var foot := FALLS_LIP + FALLS_FACING * 1.9
-	plume.position = Vector3(foot.x, bottom + 0.9, foot.y)
+	var foot := FALLS_FOOT + FALLS_FACING * 0.35
+	plume.position = Vector3(foot.x, bottom + 0.62, foot.y)
 	add_child(plume)
 	items.append({"node": plume, "center": foot, "radius": 3.0})
+	var spray := plume.duplicate() as MeshInstance3D
+	spray.name = "WaterfallTailSpray"
+	var fan := QuadMesh.new()
+	fan.size = Vector2(9.3, 3.56)
+	spray.mesh = fan
+	spray.position = Vector3(TAIL.x, float(atlas.WATER_LEVEL) + 0.76, TAIL.y)
+	add_child(spray)
+	items.append({"node": spray, "center": TAIL, "radius": PLUME_RADIUS})
 
 
-func _add_curtain(node_name: String, lip: Vector2, top: float, bottom: float, width: float, out0: float, noise: Texture2D, spread := 0.35, seed := 0.0) -> void:
+## Roll the pool's surface over the west shoulder of the ledge. The first
+## four rows follow the pool surface. The far edge spills first, the core
+## bends over the high bed and gravity accelerates the sheet into the river.
+## The section turns with the lip so the near and far edges never cross.
+static func _outlet_row(vertices: PackedVector3Array, cols: int, v: float, top: float, bottom: float) -> void:
+	var draw := minf(v / OUTLET_ROLL, 1.0)
+	var t := maxf(0.0, (v - OUTLET_ROLL) / (1.0 - OUTLET_ROLL))
+	var center := OUTLET_HEAD.lerp(OUTLET_LIP, draw).lerp(TAIL, t)
+	var across := Vector2(0.72, 0.69).lerp(Vector2(0.78, 0.62), draw)
+	across = across.lerp(Vector2(1.0, -0.32), t).normalized()
+	var width := OUTLET_WIDTH * (lerpf(1.0, OUTLET_THROAT, draw) + 0.135 * t * t)
+	var roll := sin(PI * v)
+	var drawdown := smoothstep(0.13, 0.36, v) * (1.0 - t)
+	var y := lerpf(top, bottom, t * t) + 0.085 * roll * (1.0 - t)
+	for i in cols + 1:
+		var u := float(i) / cols
+		var core := sin(PI * u)
+		var seam := sin(4.4 * u + 0.62) * core
+		var p := center + across * ((u - 0.5) * width)
+		p += Vector2(-0.17, 0.09) * seam * roll
+		p.x += (0.5 * core * draw - 1.36 * t) * (1.0 - t)
+		var drop := lerpf(0.26, 0.04, u) * drawdown
+		vertices.append(Vector3(p.x, y - drop, p.y))
+
+
+func _add_curtain(node_name: String, lip: Vector2, top: float, bottom: float, width: float, out0: float, noise: Texture2D, seed: float, outlet := false) -> void:
 	var across := Vector2(-FALLS_FACING.y, FALLS_FACING.x)
-	var rows := 12
-	var cols := 8
+	var rows := 16
+	var cols := 12 if outlet else 8
 	var vertices := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	for j in rows + 1:
+		# Rows are equal time intervals. Gravity increases the fall distance
+		# quadratically while the forward velocity stays nearly constant.
 		var v := float(j) / rows
-		var out := out0 + 0.95 * pow(v, 1.5)
-		var y := lerpf(top, bottom, v)
-		var w := width * (0.85 + spread * v)
+		if outlet:
+			_outlet_row(vertices, cols, v, top, bottom)
+		else:
+			var out := lerpf(out0, FALLS_THROW, v)
+			var y := lerpf(top, bottom, v * v)
+			# Unevenly scalloped upper lip, contracting ribbons and a widening fan.
+			var w := width * (1.45 - 0.61 * smoothstep(0.0, 0.55, v) + 0.385 * v * v)
+			# At the foot only the submerged part of the fan stays wet.
+			w += (0.19 + 0.26 * v) * (1.0 - smoothstep(0.55, 1.0, v))
+			for i in cols + 1:
+				var u := float(i) / cols
+				var bulge := (0.14 * sin(u * PI) + 0.039 * sin(u * TAU * 3.0 + seed * TAU)) * (1.0 - v)
+				# Water slips sideways over each shoulder of the rock. The
+				# ribbons spread at different rates before they meet the pool.
+				var bend := 0.25 * sin(v * PI) * (seed - 0.3 + 0.18 * sin(11.0 * u + 2.1 * v))
+				bend += (seed - 0.44) * (1.0 - v)
+				bulge += sin(u * 4.7 + seed * 6.0) * 0.2 * sin(PI * v)
+				var offset := (u - 0.5) * w + bend
+				var p := lip + FALLS_FACING * (out + bulge) + across * offset
+				vertices.append(Vector3(p.x, y, p.y))
 		for i in cols + 1:
 			var u := float(i) / cols
-			var bulge := 0.18 * sin(u * PI) * (1.0 - v)
-			var p := lip + FALLS_FACING * (out + bulge) + across * (u - 0.5) * w
-			vertices.append(Vector3(p.x, y, p.y))
 			uvs.append(Vector2(u, v))
 			colors.append(Color(1, 1, 1, 1.0 - pow(absf(u * 2.0 - 1.0), 3.0)))
 	for j in rows:
@@ -226,6 +359,8 @@ func _add_curtain(node_name: String, lip: Vector2, top: float, bottom: float, wi
 			var a := j * (cols + 1) + i
 			var b := a + cols + 1
 			indices.append_array(PackedInt32Array([a, a + 1, b, a + 1, b + 1, b]))
+	if not outlet:
+		Cascade.feed(vertices, uvs, colors, indices, cols, FALLS_LIP, FALLS_FACING, falls_top)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -243,6 +378,7 @@ func _add_curtain(node_name: String, lip: Vector2, top: float, bottom: float, wi
 	material.render_priority = 2
 	material.set_shader_parameter("noise_tex", noise)
 	material.set_shader_parameter("width_m", width)
+	material.set_shader_parameter("outlet", outlet)
 	material.set_shader_parameter("height_m", maxf(1.0, top - bottom))
 	material.set_shader_parameter("seed", seed)
 	var node := MeshInstance3D.new()
@@ -251,7 +387,10 @@ func _add_curtain(node_name: String, lip: Vector2, top: float, bottom: float, wi
 	node.material_override = material
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
-	items.append({"node": node, "center": lip, "radius": 3.0 + width * 0.5})
+	# Reveal the sheet at its source, keeping the existing fog cells.
+	var source := lip.lerp(OUTLET_LIP, 0.5) if outlet else lip
+	var span := width * OUTLET_THROAT if outlet else width
+	items.append({"node": node, "center": source, "radius": 3.0 + span * 0.5})
 
 
 ## Pass 4 (art/01: thin blue ground mist over the marsh pools, the lake and along the river): low drifting
@@ -332,6 +471,39 @@ static func outcrop_rocks() -> Array:
 
 
 ## Hidden under unexplored fog like every other forest visual (visible_fn: x, z, radius -> bool).
+## A single open cell in a long reach must not expose the other bank.
+## ForestFog replaces its signed-distance grid on each applied reveal.
+## Repack the batches only then, never on an ordinary camera pan.
+func _filter_bank(item: Dictionary, fog: Node, visible_fn: Callable) -> void:
+	var mm: MultiMesh = item.node.multimesh
+	var count := 0
+	for stone: Transform3D in item.stones:
+		var p := stone.origin
+		if fog != null:
+			if fog.sdf_at(p.x, p.z) < 0.0:
+				continue
+		elif visible_fn.is_valid() and not visible_fn.call(p.x, p.z, 0.0):
+			continue
+		RiverBanks.place_rock(mm, count, stone)
+		count += 1
+	mm.visible_instance_count = count
+	item.node.visible = count > 0
+
+
 func update_view(visible_fn: Callable) -> void:
+	var world := visible_fn.get_object() if visible_fn.is_valid() else null
+	var fog: Node = world.get("fog") if world != null and "fog" in world else null
+	var refresh := not _banks_current or fog == null or not is_same(_bank_grid, fog.sdf_grid)
 	for item in items:
-		item.node.visible = visible_fn.call(item.center.x, item.center.y, item.radius) if visible_fn.is_valid() else true
+		if item.has("stones"):
+			if refresh:
+				_filter_bank(item, fog, visible_fn)
+		elif item.has("rock_face") and fog != null:
+			item.node.visible = fog.sdf_at(item.center.x, item.center.y) >= item.radius
+		else:
+			item.node.visible = visible_fn.call(item.center.x, item.center.y, item.radius) if visible_fn.is_valid() else true
+	_banks_current = fog != null
+	if _banks_current:
+		_bank_grid = fog.sdf_grid
+	if _river_material != null and is_instance_valid(_outlet):
+		_river_material.set_shader_parameter("impact", Vector4(TAIL.x, TAIL.y, PLUME_RADIUS, float(_outlet.visible)))

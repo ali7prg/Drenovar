@@ -209,6 +209,5 @@ func run() -> void:
 	for failure in failures:
 		print("  FAIL ", failure)
 	SafeArea.override = Vector4(-1, -1, -1, -1)
-	game.queue_free()
-	await frames(2)
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	quit(0 if failures.is_empty() else 1)

@@ -3299,14 +3299,20 @@ func evaluate(p: Person, t: float) -> void:
 ## to their right (walk_line); people waiting at a stop stand in slots of their own, reached
 ## straight from in front.
 var walkers := PackedInt32Array()
+var walk_at := PackedVector2Array()
 var hold_dt := 0.0
 
 func hold_back(dt: float) -> void:
 	var count := people.size()
+	# The positions are constant during this pass, unlike the staggered
+	# hold and delay updates. Reject distant pairs before accessing the other walker.
 	walkers.resize(0)
+	walk_at.resize(count)
 	for i in count:
-		if people[i].walking and people[i].alpha >= 0.5:
+		var p := people[i]
+		if p.walking and p.alpha >= 0.5:
 			walkers.append(i)
+			walk_at[i] = p.at
 	for i in count:
 		var p := people[i]
 		if not p.walking or p.v < 0.05:
@@ -3320,16 +3326,20 @@ func hold_back(dt: float) -> void:
 		var fz := cos(p.want_yaw)
 		var target := 0.0
 		var own := p.v / maxf(0.05, 1.0 - p.hold)
+		var here := p.at
 		for j in walkers:
 			if j == i:
+				continue
+			var there := walk_at[j]
+			var dx := there.x - here.x
+			if absf(dx) > 1.7:
+				continue
+			var dz := there.y - here.y
+			if absf(dz) > 1.7:
 				continue
 			var q := people[j]
 			# Nobody waits for someone who is already waiting (the earlier one goes on).
 			if j > i and q.hold > 0.6:
-				continue
-			var dx := q.at.x - p.at.x
-			var dz := q.at.y - p.at.y
-			if absf(dx) > 1.7 or absf(dz) > 1.7:
 				continue
 			var ahead := dx * fx + dz * fz
 			var lateral := absf(dz * fx - dx * fz)

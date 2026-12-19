@@ -7,10 +7,10 @@ const Lang = preload("res://src/i18n/loc.gd")
 ## iPhone 12 budget). On a computer the same scenes, models and textures are drawn with the
 ## Forward+ renderer (project setting override for the "drenovar_pc" feature) and this profile:
 ##
-##   «high» (default)  4x MSAA + SMAA on alpha-tested foliage, 16x anisotropic filtering,
-##                     8192 shadow atlas with soft (PCF 13 taps) edges, finer mesh LOD,
+##   «high»            4x MSAA + SMAA, 16x anisotropic filtering,
+##                     8192 shadow atlas, Soft High directional filtering (16 PCF samples), finer mesh LOD,
 ##                     ambient occlusion, wider full-detail radii for trees, forest and creatures;
-##   «balanced»        for integrated graphics: 2x MSAA, 8x anisotropy, 4096 soft-low shadows,
+##   «balanced»        for integrated graphics: 2x MSAA + FXAA, 8x anisotropy, 4096 soft-low shadows,
 ##                     no ambient occlusion, detail radii between the phone's and «high»;
 ##   «light»           a computer drawing without a graphics card (a software rasterizer: Mesa
 ##                     llvmpipe / lavapipe, Microsoft Basic Render Driver, SwiftShader), chosen by
@@ -61,7 +61,19 @@ static var forest_lod_bias := 1.0
 static var creature_lod_scale := 1.0
 ## Ambient occlusion and the environment's extra PC passes.
 static var ambient_occlusion := false
-static var tuned_environments: Array = []
+# Retired maps release their Environments even when the PC switches scenes often.
+# The GPU audit also uses this list, so expose only the still-live resources.
+static var _environment_refs: Array[WeakRef] = []
+static var tuned_environments: Array[Environment]:
+	get:
+		var live: Array[Environment] = []
+		for i in range(_environment_refs.size() - 1, -1, -1):
+			var env := _environment_refs[i].get_ref() as Environment
+			if env == null:
+				_environment_refs.remove_at(i)
+			else:
+				live.append(env)
+		return live
 ## The level was chosen for a software rasterizer (the player picked none).
 static var software := false
 ## No graphics card draws the game (a software rasterizer), known once the window exists.
@@ -242,7 +254,10 @@ func apply() -> void:
 	var light := level == "light"
 	var root := get_viewport()
 	root.msaa_3d = Viewport.MSAA_4X if high else (Viewport.MSAA_DISABLED if light else Viewport.MSAA_2X)
-	root.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if high else Viewport.SCREEN_SPACE_AA_DISABLED
+	# Fine slate, timber grain and leaves still alias within a triangle.
+	# Filter the 3D colour pass before HUD composition at the town zoom.
+	root.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if high else (
+		Viewport.SCREEN_SPACE_AA_DISABLED if light else Viewport.SCREEN_SPACE_AA_FXAA)
 	root.anisotropic_filtering_level = anisotropy()
 	root.mesh_lod_threshold = lod_threshold()
 	root.use_debanding = not light
@@ -261,13 +276,18 @@ func apply() -> void:
 	forest_lod_bias = 0.6 if high else (1.0 if light else 0.8)
 	creature_lod_scale = 1.8 if high else (1.0 if light else 1.3)
 	ambient_occlusion = high
-	for env: Environment in tuned_environments.duplicate():
-		if env == null:
-			tuned_environments.erase(env)
-		else:
-			_tune(env)
-	if ui != null and is_instance_valid(ui.get("stage")):
-		ui.stage.camera_dirty = true
+	for env in tuned_environments:
+		_tune(env)
+	# Existing portraits and model previews do not send node_added again.
+	for view in root.find_children("*", "SubViewport", true, false):
+		_on_node_added(view)
+	if ui != null:
+		# A stationary camera skips culling unless its cached pose is invalid.
+		# Let each map rebuild once on its next update, including a cached map.
+		for scene in ui.scene_cache.values():
+			if is_instance_valid(scene):
+				scene.last_cull_target = Vector3.INF
+				scene.camera_dirty = true
 
 static func anisotropy() -> Viewport.AnisotropicFiltering:
 	return Viewport.ANISOTROPY_16X if level == "high" else (Viewport.ANISOTROPY_4X if level == "light" else Viewport.ANISOTROPY_8X)
@@ -287,7 +307,7 @@ static func tune_environment(env: Environment) -> void:
 	if not active or env == null:
 		return
 	if not tuned_environments.has(env):
-		tuned_environments.append(env)
+		_environment_refs.append(weakref(env))
 	_tune(env)
 
 static func _tune(env: Environment) -> void:

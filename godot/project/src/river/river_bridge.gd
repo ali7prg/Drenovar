@@ -1,72 +1,88 @@
 extends RefCounted
-## Build 1035: the forest adventure's bridge over the river (z 20) rebuilt as a long timber bridge like the
-## Viking Rise reference: a plank deck on three stringers, timber trestle bents (piles, cap beams, cross
-## braces) standing in the water, railings on both sides and tall timber gate posts at both ends (the red
-## banners of art/01 fly from them). Same deck as before: 27 m along x, 4 m wide, its top at y 1.1 (the
-## walkable deck of ForestAtlas.bridge_deck_rect / ForestTerrain.height_at), centred on the atlas bridge.
-## One merged mesh, one material (the forest kit's painted wood): one draw call.
+## The atlas deck stays 27 × 4 m, y = 1.1, centred on the surveyed crossing.
+## Boards project a little beyond both abutments. The handrails stay outside
+## the walking rectangle. One indexed surface, one fog-aware oak material.
 
 const RiverShape = preload("res://src/river/river_shape.gd")
 const HALF_LENGTH := 13.7
 const HALF_WIDTH := 2.0
 const DECK_TOP := 1.1
 const BENTS := [-10.8, -5.4, 0.0, 5.4, 10.8]
-## Gate posts (local x, z) and their top: the banners stand on them.
-const GATE_POSTS := [Vector2(-13.9, -2.35), Vector2(-13.9, 2.35), Vector2(13.9, -2.35), Vector2(13.9, 2.35)]
-const GATE_TOP := 3.9
+const RAIL_Z := HALF_WIDTH + 0.23
+const PILE_Z := 2.02
+const POST_TOP := DECK_TOP + 1.52
 
 
-## The bridge in the landmark holder's space (the holder stands at `origin`, yaw 0, scale 1).
+## In the landmark holder's space (the holder stands at 'origin', yaw 0, scale 1).
 static func build(origin: Vector3, wood: Material) -> MeshInstance3D:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var box := BoxMesh.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1035
-	# deck boards across the deck, a little uneven
-	var x := -HALF_LENGTH + 0.16
-	var k := 0
-	while x < HALF_LENGTH:
-		var length := HALF_WIDTH * 2.0 + 0.1 + (0.18 if k % 4 == 1 else 0.0) - (0.1 if k % 5 == 3 else 0.0)
-		_box(st, box, Vector3(x, DECK_TOP - 0.05 + rng.randf_range(-0.012, 0.012), rng.randf_range(-0.05, 0.05)), Vector3(0.29, 0.1, length), rng.randf_range(-0.015, 0.015))
-		x += 0.33
-		k += 1
-	# stringers
-	for z in [-1.45, 0.0, 1.45]:
-		_box(st, box, Vector3(0.0, DECK_TOP - 0.26, z), Vector3(HALF_LENGTH * 2.0, 0.3, 0.26))
-	# trestle bents: piles to below the river bed, a cap beam, two cross braces
-	for bx: float in BENTS:
-		var bottom := minf(_ground(origin, bx, 0.0), RiverShape.WATER_LEVEL) - 0.6
-		for z in [-1.75, 0.0, 1.75]:
-			var top := DECK_TOP - 0.4
-			_box(st, box, Vector3(bx + (0.08 if z == 0.0 else 0.0), (top + bottom) * 0.5, z), Vector3(0.34, top - bottom, 0.34))
-		_box(st, box, Vector3(bx, DECK_TOP - 0.52, 0.0), Vector3(0.36, 0.3, HALF_WIDTH * 2.0 + 0.7))
-		for sign: float in [-1.0, 1.0]:
-			var low := maxf(bottom + 0.2, RiverShape.WATER_LEVEL - 0.3)
-			var high := DECK_TOP - 0.7
-			var span := Vector2(3.5, high - low)
-			var tilt := sign * (PI * 0.5 - atan2(span.y, span.x))
-			_box(st, box, Vector3(bx + 0.2 * sign, (low + high) * 0.5, 0.0), Vector3(0.16, span.length(), 0.2), 0.0, Vector3(1, 0, 0), tilt)
-	# railings: posts, a top rail and a mid rail on both sides
-	for z in [-HALF_WIDTH - 0.05, HALF_WIDTH + 0.05]:
-		var px := -HALF_LENGTH + 0.3
-		while px <= HALF_LENGTH:
-			_box(st, box, Vector3(px, DECK_TOP + 0.52, z), Vector3(0.17, 1.05, 0.17))
-			px += 2.27
-		_box(st, box, Vector3(0.0, DECK_TOP + 1.02, z), Vector3(HALF_LENGTH * 2.0 - 0.2, 0.13, 0.15))
-		_box(st, box, Vector3(0.0, DECK_TOP + 0.55, z), Vector3(HALF_LENGTH * 2.0 - 0.2, 0.09, 0.1))
-	# gate posts with a cap and a carved head
-	for g: Vector2 in GATE_POSTS:
-		var foot := _ground(origin, g.x, g.y) - 0.3
-		_box(st, box, Vector3(g.x, (GATE_TOP + foot) * 0.5, g.y), Vector3(0.5, GATE_TOP - foot, 0.5))
-		_box(st, box, Vector3(g.x, GATE_TOP + 0.08, g.y), Vector3(0.72, 0.16, 0.72))
-		_box(st, box, Vector3(g.x, GATE_TOP + 0.36, g.y), Vector3(0.38, 0.42, 0.38), PI * 0.25)
-		# a short rail from the post to the deck rail
-		_box(st, box, Vector3(g.x + signf(g.x) * -0.15, DECK_TOP + 1.02, g.y * 0.94), Vector3(0.6, 0.13, 0.15))
-	st.generate_normals()
+	# Each board has two eased top edges. Keep a constant walking height and
+	# vary the cut ends and the grain independently of the collision surface.
+	const BOARDS := 83
+	var pitch := HALF_LENGTH * 2.0 / BOARDS
+	for i in BOARDS:
+		var x := (i + 0.5) * pitch - HALF_LENGTH
+		var y := DECK_TOP - 0.06
+		var left := -RAIL_Z - rng.randf_range(0.01, 0.11)
+		var right := RAIL_Z + rng.randf_range(0.01, 0.11)
+		_timber(st, Vector3(x, y, left), Vector3(x, y, right), pitch - 0.009, 0.12, rng.randf_range(0.69, 1.0), 0.016)
+	# Sink a sill into each bank under the last board to close the seam
+	# where the sides of the sloping approach fall below the deck.
+	for side: float in [-1.0, 1.0]:
+		var x := side * (HALF_LENGTH - 0.15)
+		var y := DECK_TOP - 0.31
+		_timber(st, Vector3(x, y, -RAIL_Z), Vector3(x, y, RAIL_Z), 0.27, 0.38, 0.62)
+	# Stringers rest on the caps of five trestles.
+	for z: float in [-PILE_Z, 0.0, PILE_Z]:
+		var y := DECK_TOP - 0.27
+		_timber(st, Vector3(-HALF_LENGTH, y, z), Vector3(HALF_LENGTH, y, z), 0.37, 0.33, 0.42)
+	for x: float in BENTS:
+		var cap_y := DECK_TOP - 0.57
+		_timber(st, Vector3(x, cap_y, -2.36), Vector3(x, cap_y, 2.36), 0.49, 0.34, 0.65)
+		for z: float in [-PILE_Z, 0.0, PILE_Z]:
+			var bottom := minf(_ground(origin, x, z), RiverShape.WATER_LEVEL) - 0.42
+			var wet := RiverShape.WATER_LEVEL + 0.28
+			_timber(st, Vector3(x, bottom, z), Vector3(x, wet, z), 0.50, 0.50, 0.22)
+			_timber(st, Vector3(x, wet, z), Vector3(x, cap_y, z), 0.48, 0.48, 0.71)
+		for side: float in [-1.0, 1.0]:
+			# Cross-braces sit on opposite faces of the trestle.
+			var bx := x + side * 0.31
+			_timber(st, Vector3(bx, RiverShape.WATER_LEVEL - 0.12, -side * PILE_Z),
+				Vector3(bx, cap_y, side * PILE_Z), 0.18, 0.24, 0.47)
+			# Splayed knees support the long outside stringers, visible from the bank.
+			for z: float in [-PILE_Z, PILE_Z]:
+				_timber(st, Vector3(x, cap_y - 1.35, z), Vector3(x + side * 1.57, cap_y + 0.21, z), 0.26, 0.27, 0.74)
+	for side: float in [-1.0, 1.0]:
+		var z := side * RAIL_Z
+		var last := -HALF_LENGTH
+		for i in 11:
+			var x := (i - 5) * 2.70
+			var end := i == 0 or i == 10
+			var foot := minf(_ground(origin, x, z) - 0.28, DECK_TOP - 0.3) if end else DECK_TOP - 0.26
+			var top := POST_TOP + (0.10 if end else rng.randf_range(-0.025, 0.025))
+			var post := 0.35 if end else 0.32
+			_timber(st, Vector3(x, foot, z), Vector3(x, top, z), post, post, 0.33)
+			_timber(st, Vector3(x, top, z), Vector3(x, top + 0.15, z), post + 0.06, post + 0.06, 1.0)
+			if i > 0:
+				_timber(st, Vector3(last, DECK_TOP + 1.18, z), Vector3(x, DECK_TOP + 1.18, z), 0.24, 0.215, 0.49, 0.032)
+				_timber(st, Vector3(last, DECK_TOP + 0.51, z), Vector3(x, DECK_TOP + 0.51, z), 0.13, 0.135, 0.33)
+			last = x
+	st.index()
+	st.generate_tangents()
 	var node := MeshInstance3D.new()
 	node.name = "TimberBridge"
 	var mesh := st.commit()
+	# Sun-bleached oak. Keep the shared fog receiver on this one-off material.
+	if wood is ShaderMaterial and wood.resource_name == "lf_proc_bridge_oak":
+		# Darker oak on the sides and posts, fresh exposed end grain
+		# on the caps. Keep the compressed vertex alpha as the AO channel.
+		wood.set_shader_parameter("ao_floor", 0.14)
+		wood.set_shader_parameter("albedo_gain", 1.69)
+		wood.set_shader_parameter("albedo_sat", 0.47)
+		wood.set_shader_parameter("albedo_color", Color(1.0, 1.02, 1.04))
 	mesh.surface_set_material(0, wood)
 	node.mesh = mesh
 	return node
@@ -76,9 +92,38 @@ static func _ground(origin: Vector3, lx: float, lz: float) -> float:
 	return RiverShape.surface(origin.x + lx, origin.z + lz)
 
 
-## A unit box scaled to `size`, turned by `yaw` about y (and `tilt` about `axis`), centred at `at`.
-static func _box(st: SurfaceTool, box: BoxMesh, at: Vector3, size: Vector3, yaw := 0.0, axis := Vector3.ZERO, tilt := 0.0) -> void:
-	var basis := Basis(Vector3.UP, yaw)
-	if tilt != 0.0 and axis != Vector3.ZERO:
-		basis = basis * Basis(axis, tilt)
-	st.append_from(box, 0, Transform3D(basis.scaled_local(size), at))
+## Extrude the section in a local frame. V follows the grain in metres. UV
+## offsets select a different cut of the tiled oak on each beam. Alpha is AO.
+static func _timber(st: SurfaceTool, a: Vector3, b: Vector3, width: float, height: float, shade: float, bevel := 0.0) -> void:
+	var axis := (b - a).normalized()
+	var side := axis.cross(Vector3.UP).normalized() if absf(axis.y) < 0.99 else Vector3.RIGHT
+	var up := side.cross(axis)
+	var u := side * width * 0.5
+	var v := up * height * 0.5
+	var profile := PackedVector3Array([-u - v, u - v, u + v - up * bevel])
+	if bevel > 0.0:
+		profile.append(u + v - side * bevel)
+		profile.append(-u + v + side * bevel)
+	profile.append(-u + v - up * bevel)
+	var start := Vector2(a.x * 0.471 + a.y * 0.297, a.z * 0.641 + a.x * 0.183)
+	var length := a.distance_to(b) / 2.15
+	var n := profile.size()
+	st.set_color(Color(1, 1, 1, shade))
+	for i in n:
+		var p := profile[i]
+		var q := profile[(i + 1) % n]
+		var span := p.distance_to(q) / 1.85
+		st.set_normal(axis.cross(q - p).normalized())
+		var quad := [a + p, a + q, b + q, b + p]
+		var uv := [start, start + Vector2(span, 0.0), start + Vector2(span, length), start + Vector2(0.0, length)]
+		for k in [0, 1, 2, 0, 2, 3]:
+			st.set_uv(uv[k])
+			st.add_vertex(quad[k])
+		start.x += span
+	for cap in [false, true]:
+		st.set_normal(axis if cap else -axis)
+		for i in range(1, n - 1):
+			for k in ([0, i, i + 1] if cap else [0, i + 1, i]):
+				var p := profile[k]
+				st.set_uv(start + Vector2(side.dot(p), up.dot(p)) * 0.61)
+				st.add_vertex((b if cap else a) + p)

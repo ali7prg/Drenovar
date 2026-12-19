@@ -61,7 +61,6 @@ func run() -> void:
 	check(not game.busy, "Background restore blocked commands")
 	check(not game.message.text.contains("Нет связи"), "Centre offline message shown")
 	print("QA_INSTANT_START checks=%d failures=%d launch_ms=%d" % [checks, failures, elapsed])
-	game.queue_free()
-	await process_frame
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	SessionStore.forget()
 	quit(0 if failures == 0 else 1)

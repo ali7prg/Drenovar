@@ -17,6 +17,7 @@ extends RefCounted
 ##     the perched lily pond under the waterfall and the south marsh pools — carved after the
 ##     river protection, never under a trail's walking band or a glade pad.
 
+const Horizon = preload("res://src/forest_rescue/world/forest_horizon.gd")
 const TownGrade = preload("res://src/town_grade.gd")
 const RiverShape = preload("res://src/river/river_shape.gd")
 const GRID_N := 187
@@ -109,8 +110,13 @@ static func core_weight(x: float, z: float) -> float:
 # --------------------------------------------------------------------------------------------
 # Grid construction from the real tile meshes
 
+# The loader already supplies the source arrays on its terrain worker.
+# Prepare the distant tiles there, leaving only the Mesh upload on the main thread.
+var outer_tiles := {}
+
 ## Reads the original vertex heights + triangle diagonals from the ground tile meshes.
 func read_tiles(tile_meshes: Array) -> void:
+	outer_tiles.clear()
 	heights0.resize(GRID_N * GRID_N)
 	heights0.fill(NAN)
 	diag.resize((GRID_N - 1) * (GRID_N - 1))
@@ -134,6 +140,11 @@ func read_tiles(tile_meshes: Array) -> void:
 			cells[k] = j * GRID_N + i
 			heights0[j * GRID_N + i] = v.y
 		if not inside:
+			if tile is Array and arrays[Mesh.ARRAY_COLOR] != null and arrays[Mesh.ARRAY_TEX_UV2] != null:
+				var key := hash(vertices)
+				var outer := arrays.duplicate(true)
+				Horizon.new().dress(outer)
+				outer_tiles[key] = outer
 			continue
 		for t in range(0, indices.size(), 3):
 			var a := cells[indices[t]]
@@ -671,9 +682,19 @@ func slope_degrees(x: float, z: float) -> float:
 # --------------------------------------------------------------------------------------------
 # Mesh rewrite
 
-## Returns a new ArrayMesh for a tile (same vertex order and indices), or null if unchanged.
+## The play grid keeps its exact vertex order and indices. The outer tiles
+## are separate GLBs beyond the last walkable vertex.
 func rebuild_tile(mesh: Mesh) -> ArrayMesh:
 	var arrays := mesh.surface_get_arrays(0)
+	var box := mesh.get_aabb()
+	if maxf(maxf(absf(box.position.x), absf(box.position.z)), maxf(absf(box.end.x), absf(box.end.z))) > Horizon.EDGE:
+		var key := hash(arrays[Mesh.ARRAY_VERTEX])
+		if outer_tiles.has(key):
+			arrays = outer_tiles[key]
+			outer_tiles.erase(key)
+		else:
+			Horizon.new().dress(arrays)
+		return _tile_mesh(mesh, arrays)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR] if arrays[Mesh.ARRAY_COLOR] != null else PackedColorArray()
@@ -713,6 +734,10 @@ func rebuild_tile(mesh: Mesh) -> ArrayMesh:
 	if not uv2.is_empty():
 		arrays[Mesh.ARRAY_TEX_UV2] = uv2
 	# Tangents are kept: terrain UV runs along +X, so the original tangent frame stays valid.
+	return _tile_mesh(mesh, arrays)
+
+
+func _tile_mesh(mesh: Mesh, arrays: Array) -> ArrayMesh:
 	var result := ArrayMesh.new()
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var material := mesh.surface_get_material(0)

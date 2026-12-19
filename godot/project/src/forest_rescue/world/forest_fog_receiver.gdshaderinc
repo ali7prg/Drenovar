@@ -6,7 +6,7 @@
 // the alpha-blended shell drawn over it veils it exactly like the ground around it on screen, and nothing
 // here fades it (no flat card on the cloud). Only what stands out above the deck takes a veil here: at the
 // deck's own surface it is the shell's alpha on the same view ray (no seam where a crown leaves the cloud),
-// thinning over 3.5 m to a light haze of the cloud around. This file rebuilds the shell's surface exactly
+// thinning over 5.5 m to a light haze of the cloud around. This file rebuilds the shell's surface exactly
 // (its 4 m triangles: deck at the three corners, interpolated as the GPU does). Trees on or near explored
 // ground take the same cloud shadows as the ground. Instances deeper in fog than ForestWorld.FOG_BAND, and
 // those in dense cloud just in front of explored ground (their crowns would be veiled like that ground),
@@ -31,12 +31,14 @@ uniform vec2 fog_wind = vec2(0.896, -0.443);
 uniform float fog_edge_out = 3.0;
 uniform float fog_edge_scale = 8.0;
 uniform float fog_wisp_reach = 2.5;
+uniform float fog_valley_half = 0.0;
 uniform float fog_town_half = -4.0;
 #include "res://src/forest_rescue/world/forest_yard.gdshaderinc"
-uniform vec3 fog_light_dir = vec3(-0.355, 0.743, 0.567);
-uniform vec3 fog_view_dir = vec3(-0.5414, -0.5991, -0.5414);   // the city camera (fixed)
+#include "res://src/forest_rescue/world/forest_fog_light.gdshaderinc"
+uniform vec3 fog_light_dir = vec3(-0.662832, 0.681998, 0.309083);
+uniform vec3 fog_view_dir = vec3(-0.556871, -0.616271, -0.556871);   // the city camera (fixed)
 uniform float fog_shadow_strength = 0.24;
-uniform vec3 fog_silhouette : source_color = vec3(0.671, 0.676, 0.681);   // the cloud a crown is veiled toward
+uniform vec3 fog_silhouette : source_color = vec3(0.441, 0.487, 0.525);   // the cloud a crown is veiled toward
 
 const float FOG_LOBES = 1.0;             // forest_fog.gdshader LOBES / FRONT
 const float FOG_FRONT = 0.2;
@@ -56,6 +58,10 @@ global uniform int fog_sight_count;
 
 vec2 fog_uv(vec2 p) {
 	return (p - fog_domain.xy) / fog_domain.zw;
+}
+
+vec4 fog_state(vec2 p) {
+	return valley_state(texture(fog_state_tex, fog_uv(p)), p, fog_valley_half, fog_sdf_range, fog_height_range);
 }
 
 vec2 fog_height_uv(vec2 p) {
@@ -120,11 +126,13 @@ float fog_cover_at(vec2 p, vec4 s, float lt, float w) {
 
 // The shell's vertex at a grid corner: its absolute height (fog floor + deck).
 float fog_shell_corner(vec2 p) {
-	vec4 s = texture(fog_state_tex, fog_uv(p));
+	vec4 s = fog_state(p);
 	float deck = max(mix(s.a, s.b, smoothstep(0.6, 1.0, fog_reveal_t)) * fog_height_range, 0.3);   // deck_reveal()
 	vec2 rg = texture(fog_height_tex, fog_height_uv(p)).rg;
 	float floor_value = fog_town_half > 0.0 ? mix(rg.g, rg.r, smoothstep(0.3, 1.5, deck)) : rg.r;
-	return fog_height_lo + floor_value * fog_height_span + deck;
+	float floor_y = fog_height_lo + floor_value * fog_height_span;
+	if (fog_town_half > 0.0 && deck < 1.5) floor_y = max(1.3, floor_y);
+	return max(floor_y + deck, 1.6);
 }
 
 // The shell's surface height over p: the triangle of its 4 m grid holding p, interpolated like the GPU does.
@@ -154,18 +162,63 @@ float fog_shell_y(vec2 p) {
 	return h11 + (h01 - h11) * (1.0 - f.x) + (h10 - h11) * (1.0 - f.y);
 }
 
+// Reconstruct the colour on the very same world ray as the shell.
+// Most foliage is either clear or under the deck and skips this work.
+vec3 fog_leaf_tint(vec3 p, float density, float time, float close) {
+	if (density < 0.003 || !fog_enabled) return fog_silhouette;
+	vec2 q = p.xz + fog_view_dir.xz * (p.y / -fog_view_dir.y);
+	vec2 drift = fog_wind * time * fog_drift_speed;
+	float opening = 0.0;
+	vec2 push = vec2(0.0);
+	if (fog_reveal_curl > 0.001) {
+		vec4 s = fog_state(p.xz);
+		opening = clamp((s.r - s.g) * fog_sdf_range / 12.0, 0.0, 1.0) * fog_reveal_curl;
+		if (opening > 0.001) {
+			vec2 e = vec2(2.0, 0.0);
+			vec2 g = vec2(fog_state(p.xz + e.xy).r - fog_state(p.xz - e.xy).r,
+				fog_state(p.xz + e.yx).r - fog_state(p.xz - e.yx).r);
+			push = -g / max(length(g), 0.0001) * opening * 6.0;
+		}
+	}
+	vec3 col = cloud_light(fog_noise_tex, q - push, fog_wind, drift, time * churn_speed + opening * 0.06,
+		density, close, normalize(fog_light_dir), fog_view_dir);
+	if (density >= 0.94 && opening <= 0.001) return col;
+	return cloud_fringe(col, density, fog_wisp_at(q, drift), opening * 4.0 * density * (1.0 - density));
+}
+
+// After the last real cell clears, only the distant sunlit crowns take
+// this faint, additive light. No material over the valley or the water.
+// The bright bands follow the scene's sun across both tree LODs.
+vec3 forest_airlight(vec3 lit, vec3 p) {
+	if (!fog_enabled || fog_valley_half <= 0.0 || p.x > -85.0) return lit;
+	vec3 v = normalize(fog_view_dir);
+	vec3 side = normalize(cross(v, fog_light_dir));
+	float upstream = dot(p, cross(side, v));
+	float across = dot(p - vec3(-173.0, 0.0, 0.0), side);
+	float band = smoothstep(90.0, 156.0, upstream) * (1.0 - smoothstep(159.0, 198.0, upstream));
+	band *= (1.0 - smoothstep(5.0, 33.0, abs(across))) * smoothstep(85.0, 114.0, -p.x);
+	if (band <= 0.001) return lit;
+	vec2 path = vec2(across / 43.0, upstream / 680.0);
+	vec2 streak = textureLod(fog_noise_tex, path + vec2(0.24, 0.85), 1.15).rg;
+	float rays = smoothstep(0.375, 0.67, 0.44 * streak.x + 0.56 * streak.y);
+	return lit + vec3(0.129, 0.079, 0.036) * band * (0.09 + 0.91 * rays) * fog_reveal_t;
+}
+
 // x = fade into the cloud colour, y = 0 (kept for the callers' max(y, x)), z = darkening: the explored dim
 // (0..≈0.09, known forest away from the squad and the mare, plain darkening) and the cloud shadow.
-vec3 fog_receive(vec3 p, float time) {
-	if (!fog_enabled || fog_outside_town(p.xz) <= 0.0) {
+vec3 fog_receive(vec3 p, float time, float close) {
+	if (!fog_enabled || (fog_valley_half > 0.0 && fog_reveal_t >= 1.0 && fog_dim_strength <= 0.0
+			&& max(abs(p.x), abs(p.z)) < fog_valley_half - 4.0)) {
 		return vec3(0.0);
 	}
 	vec2 uv = fog_uv(p.xz);
-	vec4 s = texture(fog_state_tex, uv);
+	vec4 s = fog_state(p.xz);
 	float local_t = fog_local_reveal(p.xz);
 	float sdf = (mix(s.g, s.r, local_t) - 0.5) * fog_sdf_range;
-	float uncharted = unexplored_weight(fog_state_tex, uv, sdf, local_t, fog_sdf_range);
-	if (uncharted <= 0.0) return vec3(0.0);
+	float uncharted = fog_valley_half > 0.0 && max(abs(p.x), abs(p.z)) > 140.0 ?
+		smoothstep(0.0, 1.75, -sdf) : unexplored_weight(fog_state_tex, uv, sdf, local_t, fog_sdf_range);
+	float bank = bank_mist(p.xz, fog_town_half, sdf);
+	if (bank <= 0.0 && (uncharted <= 0.0 || fog_outside_town(p.xz) <= 0.0)) return vec3(0.0);
 	vec2 heights = texture(fog_height_tex, fog_height_uv(p.xz)).rg;
 	float floor_y = fog_height_lo + heights.r * fog_height_span;
 	float veil = 0.0;
@@ -180,7 +233,7 @@ vec3 fog_receive(vec3 p, float time) {
 		float outside = smoothstep(56.0, 66.0, max(abs(p.x), abs(p.z)));
 		veil = fog_dim_strength * smoothstep(0.0, 3.0, sdf) * outside * (1.0 - sight) * smoothstep(0.6, 1.6, p.y - floor_y);
 	}
-	if (sdf >= fog_wisp_reach + fog_edge_out + 8.0) {
+	if (bank <= 0.0 && sdf >= fog_wisp_reach + fog_edge_out + 8.0) {
 		return vec3(0.0, 0.0, veil);
 	}
 	vec2 drift = fog_wind * time * fog_drift_speed;
@@ -191,33 +244,50 @@ vec3 fog_receive(vec3 p, float time) {
 	float cover = fog_cover_at(p.xz, s, local_t, w) * uncharted;
 	// cloud shadow: the coverage a few metres toward the sun (as the shell's ground shadow; none on a
 	// reveal's opening until it ends)
-	vec2 lxz = normalize(fog_light_dir.xz);
-	vec2 sp = p.xz + lxz * 6.5;
-	vec4 ss = texture(fog_state_tex, fog_uv(sp));
-	float sh = fog_edge_cover((mix(ss.g, ss.r, fog_local_reveal(sp)) - 0.5) * fog_sdf_range, w) * fog_shadow_strength;
-	sh *= uncharted * fog_outside_town(p.xz) * (1.0 - clamp((s.r - s.g) * fog_sdf_range / 6.0, 0.0, 1.0) * (1.0 - fog_reveal_t));
+	float sh = 0.0;
+	if (uncharted > 0.0) {
+		vec2 sp = p.xz + normalize(fog_light_dir.xz) * 6.5;
+		vec4 ss = fog_state(sp);
+		sh = fog_edge_cover((mix(ss.g, ss.r, fog_local_reveal(sp)) - 0.5) * fog_sdf_range, w) * fog_shadow_strength;
+		sh *= uncharted * fog_outside_town(p.xz) * (1.0 - clamp((s.r - s.g) * fog_sdf_range / 6.0, 0.0, 1.0) * (1.0 - fog_reveal_t));
+	}
 	float darken = 1.0 - (1.0 - veil) * (1.0 - sh * (1.0 - cover));
-	if (cover <= 0.002) {
+	if (cover <= 0.002 && bank <= 0.002) {
 		return vec3(0.0, 0.0, darken);
 	}
 	// below the shell's surface the shell itself veils this fragment (nothing to add here)
 	float shell_y = fog_shell_y(p.xz);
-	float above = smoothstep(shell_y - 0.5, shell_y + 0.25, p.y);
+	float above = smoothstep(shell_y - 0.16, shell_y + 0.015, p.y);
 	if (above <= 0.0) {
 		return vec3(0.0, 0.0, darken);
 	}
 	// at the surface: the shell's alpha on this view ray = the coverage of the ground the ray lands on
-	float yt = max(p.y - (fog_height_lo + heights.g * fog_height_span), 0.0);
-	vec2 land = p.xz + fog_view_dir.xz * (yt / -fog_view_dir.y);
-	vec4 sl = texture(fog_state_tex, fog_uv(land));
+	float base_y = fog_height_lo + heights.g * fog_height_span;
+	vec2 slope = fog_view_dir.xz / -fog_view_dir.y;
+	vec2 land = p.xz + slope * max(p.y - base_y, 0.0);
+	// Refine on the bank. A sloping shore can be several metres away
+	// from the ground under the foot of a tall tree.
+	float land_y = fog_height_lo + texture(fog_height_tex, fog_height_uv(land)).g * fog_height_span;
+	float correction = max(p.y - land_y, 0.0) / max(p.y - base_y, 0.01);
+	land = mix(p.xz, land, min(correction, 1.5));
+	vec4 sl = fog_state(land);
 	float t_land = fog_local_reveal(land);
 	float d_land = (mix(sl.g, sl.r, t_land) - 0.5) * fog_sdf_range;
 	float c_land = fog_cover_at(land, sl, t_land, w)
 		* unexplored_weight(fog_state_tex, fog_uv(land), d_land, t_land, fog_sdf_range);
 	// (the shell thins its edge into wisps the same way: forest_fog.gdshader tau)
 	c_land = 1.0 - pow(1.0 - min(c_land, 0.9995), mix(0.6 + 0.8 * w, 1.0, c_land * c_land));
-	// higher up it thins to a light haze of the cloud around this tree
-	float rise = smoothstep(shell_y, shell_y + 3.5, p.y);
-	float mist = mix(c_land, 0.4 * cover, rise);
+	// A crown intersects the real mesh, including where the first hidden
+	// cell cuts across a group of trees. Use the same composite opacity on
+	// both sides of that cell, then let the higher foliage catch sunlight.
+	c_land = mist_coverage(c_land, bank_mist(land, fog_town_half, d_land), w, land_y, close);
+	float local_haze = mist_coverage(cover, bank, w, base_y, close);
+	float rise = smoothstep(shell_y, shell_y + 5.5, p.y) * smoothstep(1.2, 5.4, p.y - base_y);
+	float mist = mix(c_land, 0.41 * max(local_haze, c_land), rise);
 	return vec3(mist * above, 0.0, darken);
+}
+
+// Existing materials that do not pass the camera projection.
+vec3 fog_receive(vec3 p, float time) {
+	return fog_receive(p, time, 0.0);
 }

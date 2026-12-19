@@ -171,9 +171,14 @@ func refresh_cap() -> int:
 	if DisplayServer.get_name() == "headless" or not is_inside_tree():
 		return 0
 	var rate := DisplayServer.screen_get_refresh_rate(get_window().current_screen)
-	if rate < 30.0:
+	return cap_at_refresh_rate(rate, OS.get_environment("DRENOVAR_PC_FPS") == "refresh")
+
+static func cap_at_refresh_rate(rate: float, full_rate: bool) -> int:
+	# A virtual screen can report NaN. Converting ceil(NaN) + 1 to
+	# Engine.max_fps otherwise truncates the result to a 1 fps cap.
+	if not is_finite(rate) or rate < 30.0:
 		return 0
-	if OS.get_environment("DRENOVAR_PC_FPS") == "refresh":
+	if full_rate:
 		return int(ceil(rate)) + 1
 	return int(ceil(rate / beat_divisor(rate))) + 1
 
@@ -290,9 +295,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		match event.keycode:
 			KEY_HOME:
-				# «Home — back to the settlement» (the README and the controls window): from the world map
-				# the town opens and its Town Hall is centred, as in the town itself (QA 1032-pc3: it showed
-				# the whole world instead).
+				# Returning from the world always centres the Town Hall.
+				# Repeating Home in town cycles through the wider views.
 				get_viewport().set_input_as_handled()
 				home_to_settlement()
 		return
@@ -317,11 +321,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func home_to_settlement() -> void:
-	if ui.map_name != "city":
+	var from_city: bool = ui.map_name == "city"
+	if not from_city:
 		await ui.show_scene("city")
 		if ui.map_name != "city":
 			return
-	ui.center_city()
+	ui.center_city(from_city)
 
 func held(keys: Array) -> bool:
 	for key: int in keys:
@@ -376,7 +381,7 @@ static func control_lines() -> Array:
 		[Lang.t("Масштаб"), Lang.t("Колесо мыши, + / − или Page Up / Page Down")],
 		[Lang.t("Поворот карты мира"), Lang.t("Q / E")],
 		[Lang.t("Выбор"), Lang.t("Левая кнопка мыши: здание, отряд, цель; перетаскивание — сдвиг карты")],
-		[Lang.t("К поселению"), Lang.t("Home")],
+		[Lang.t("К поселению"), "%s · %s → %s → %s" % [Lang.t("Home"), Lang.t("Ратуша"), Lang.t("Поселение"), Lang.t("Долина")]],
 		[Lang.t("Закрыть окно"), Lang.t("Esc")],
 		[Lang.t("Полный экран"), Lang.t("F11 или Alt+Enter (на Mac: Cmd+Ctrl+F)")],
 	]

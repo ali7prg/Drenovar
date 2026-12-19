@@ -930,7 +930,37 @@ func write_dump(hall: int, trails: Array) -> void:
 	file.store_string(JSON.stringify(data))
 	file.close()
 
+func neighbour_checks() -> void:
+	var street := Townsfolk.new()
+	var back := Townsfolk.Person.new()
+	var front := Townsfolk.Person.new()
+	for person in [back, front]:
+		person.v = 1.0
+		person.walked = 5.0
+		person.walking = true
+		street.people.append(person)
+	back.at = Vector2(-7.0, -4.0)
+	front.at = back.at + Vector2(0.0, 1.0)
+	street.hold_back(0.1)
+	check(is_equal_approx(back.hold, 0.5) and is_equal_approx(back.delay, 0.05) and front.hold == 0.0,
+		"A walker slows down behind someone going the same way")
+	front.at.x += 8.0
+	street.hold_back(0.1)
+	check(back.hold == 0.0 and is_equal_approx(back.delay, 0.05), "Distant walkers no longer block each other")
+	front.at = back.at + Vector2(0.0, 1.0)
+	front.alpha = 0.49
+	street.hold_back(0.1)
+	check(back.hold == 0.0, "A walker fading into a doorway is not an obstacle")
+	front.alpha = 0.5
+	street.hold_back(0.1)
+	check(is_equal_approx(back.hold, 0.5), "The same walker is considered again at half opacity")
+	street.people.pop_back()
+	street.hold_back(0.1)
+	check(back.hold == 0.0, "A smaller crowd does not inherit a stale neighbour")
+	street.free()
+
 func run() -> void:
+	neighbour_checks()
 	root.size = Vector2i(1366, 630)
 	game = load("res://main.tscn").instantiate()
 	game.endpoint = "http://127.0.0.1:9"
@@ -958,5 +988,6 @@ func run() -> void:
 		file.close()
 	for line in report:
 		print(line)
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	print("QA_TOWNSFOLK checks=%d failures=%d" % [checks, failures])
 	quit(0 if failures == 0 else 1)

@@ -244,4 +244,5 @@ func run() -> void:
 	print("QA_FOREST_V6 steps=%d commands=%d checks=%d failures=%d" % [steps, forest.client.sent_log.size(), checks, failures.size()])
 	for failure in failures:
 		print("  FAIL ", failure)
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	quit(0 if failures.is_empty() else 1)

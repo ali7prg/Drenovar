@@ -518,7 +518,7 @@ func run() -> void:
 	else:
 		var Checks = load("res://tests/river_1035/river_checks.gd")
 		await Checks.new().run(self)
-	finish()
+	await finish()
 
 
 func finish() -> void:
@@ -530,4 +530,5 @@ func finish() -> void:
 	note("QA_RIVER checks %d, failures %d" % [checks, failures.size()])
 	for f in failures.slice(0, 40):
 		note("  FAIL " + f)
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	quit(1 if not failures.is_empty() else 0)

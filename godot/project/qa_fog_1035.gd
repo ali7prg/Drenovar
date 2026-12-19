@@ -823,7 +823,7 @@ func run() -> void:
 	root.disable_3d = true
 	if OS.get_cmdline_user_args().has("--noadv"):
 		await noadv_shots()
-		finish()
+		await finish()
 		return
 	forest = await game.ensure_forest_game()
 	var attached: bool = await forest.ensure_world(900000)
@@ -863,7 +863,7 @@ func run() -> void:
 		await shots()
 	else:
 		await headless_checks()
-	finish()
+	await finish()
 
 
 func finish() -> void:
@@ -875,4 +875,5 @@ func finish() -> void:
 	note("QA_FOG checks %d, failures %d" % [checks, failures.size()])
 	for f in failures.slice(0, 40):
 		note("  FAIL " + f)
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	quit(1 if not failures.is_empty() else 0)

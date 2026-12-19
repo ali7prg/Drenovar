@@ -140,10 +140,11 @@ func query(targets: Array) -> Dictionary:
 						last_query.candidates += 1
 						var axis := Vector3(buffer[o], buffer[o + 4], buffer[o + 8])
 						var scale := axis.length()
+						var height := Vector3(buffer[o + 1], buffer[o + 5], buffer[o + 9]).length()
 						crown_c = Vector2(x, z) + offset.rotated(-atan2(-axis.z, axis.x)) * scale
-						h0 = float(dims[0]) * scale
+						h0 = float(dims[0]) * height
 						r = float(dims[2]) * scale + Rules.UNIT_RADIUS
-						a = crown_c - shift * (float(dims[1]) * scale)
+						a = crown_c - shift * (float(dims[1]) * height)
 					var g := Vector2(feet.x, feet.z)
 					var b := crown_c - shift * maxf(0.0, h0 - float(targets[index][1]))
 					if Geometry2D.get_closest_point_to_segment(g, a, b).distance_squared_to(g) < r * r:
@@ -223,6 +224,10 @@ func _release(key: String) -> void:
 func clear() -> void:
 	for key in faded.keys():
 		var entry: Dictionary = faded[key]
+		# A single felling clears the fade copies but keeps the other tree
+		# batches. Restore those instances even if they shared the same cell.
+		if is_instance_valid(canopy):
+			canopy.set_instance_hidden(entry.cell, entry.mesh, entry.origin, false)
 		(entry.node as Node).queue_free()
 		(entry.shadow as Node).queue_free()
 	faded.clear()

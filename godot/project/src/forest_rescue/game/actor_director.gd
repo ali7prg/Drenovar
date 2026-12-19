@@ -112,6 +112,7 @@ var supplies_signature := ""
 ## 1035: keeps every walk, spot and the reception clear of the city wall (wall_guard.gd).
 var wall_guard := WallGuard.new()
 var wall_guard_builds := -1
+var bridge_deck := Rect2()
 ## Rescued people on their way into the town (may pass a gate opening): id -> true.
 var exiting: Dictionary = {}
 
@@ -177,6 +178,9 @@ func ensure_roots() -> bool:
 	if wanted != root:
 		on_stage_changed()
 		root = wanted
+		var world: Variant = game.get("world")
+		var atlas: Variant = world.get("atlas") if is_instance_valid(world) else null
+		bridge_deck = atlas.bridge_deck_rect() if atlas != null else Rect2()
 		props_parent = game.props_root()
 		telegraphs = Telegraphs.new()
 		telegraphs.scale_factor = 1.52 # Geometry of legacy reports.
@@ -806,7 +810,7 @@ func capture_walk_from(key: String, target_id: String, by_prediction: bool) -> v
 	walk_from = {"key":key, "spots":spots, "target":target_id, "predicted":by_prediction, "at":Time.get_ticks_msec()}
 
 ## Point of the route `station` m from its start (before the start: on its first tangent), `lateral` m to the right.
-static func lane_point(route: Dictionary, station: float, lateral: float) -> Vector3:
+func lane_point(route: Dictionary, station: float, lateral: float) -> Vector3:
 	var sample := PathMotion.sample(route, station)
 	var tangent: Vector3 = sample.tangent
 	var p: Vector3 = sample.position
@@ -819,7 +823,29 @@ static func lane_point(route: Dictionary, station: float, lateral: float) -> Vec
 		chord.y = 0.0
 		if chord.length_squared() > 0.01:
 			tangent = chord.normalized()
-	return p + Vector3(tangent.z, 0, -tangent.x) * lateral
+	# The mare's ordinary 2.1 m lane falls outside the four-metre deck.
+	# Draw in gradually before the rails. At the east landing the trail
+	# turns north right at the last post, so lead the bend past it first.
+	# Only the visible formation changes. Server paths and timers stay intact.
+	if bridge_deck.has_area() and bridge_deck.grow(6.0).has_point(Vector2(p.x, p.z)):
+		var centre := bridge_deck.get_center()
+		var half := bridge_deck.size * 0.5
+		var across := absf(p.z - centre.y)
+		var outside := maxf(absf(p.x - centre.x) - half.x, across - half.y)
+		var bend := smoothstep(half.x - 6.0, half.x, p.x - centre.x) * (1.0 - smoothstep(1.5, 6.0, outside))
+		var lane := lerpf(half.y - 0.85, 0.48, bend)
+		lateral = lerpf(clampf(lateral, -lane, lane), lateral, smoothstep(1.5, 6.0, outside))
+		p.x += 1.45 * bend
+	var right := Vector3(tangent.z, 0, -tangent.x)
+	# Ease the mare towards the path before her outside lane reaches a
+	# trunk or boulder. Pushing the requested pose alone can make the
+	# interpolated body cut through the obstacle while the mare turns.
+	if absf(lateral) > 1.15 and wall_guard.forest_ready:
+		var probe := p + right * signf(lateral) * 0.85
+		var free: float = wall_guard.forest.clearance(Vector2(probe.x, probe.z), 3.2)
+		var room := lerpf(1.03, WALK_SLOTS.horse.x, smoothstep(0.7, 3.2, free))
+		lateral = clampf(lateral, -room, room)
+	return p + right * lateral
 
 ## {station (m along the route of the nearest point), lateral (m to the right of it)} of a ground point.
 static func route_station(route: Dictionary, p: Vector3) -> Dictionary:
@@ -892,6 +918,14 @@ func walk_point(plan: Dictionary, route: Dictionary, d: float) -> Vector3:
 		lateral = lerpf(lateral, -lateral, smoothstep(0.35, 0.65, u))
 		back -= WALK_CROSS_AHEAD_M * sin(PI * u)
 	var own := d - back
+	# The mare needs a full body length ahead of the first rank while
+	# the lanes narrow. Ease into and out of that slot on the approaches.
+	if bridge_deck.has_area() and absf(float(plan.lateral)) > 1.15:
+		var pos: Vector3 = PathMotion.sample(route, own).position
+		var delta := (Vector2(pos.x, pos.z) - bridge_deck.get_center()).abs() - bridge_deck.size * 0.5
+		var near := 1.0 - smoothstep(4.0, 16.0, maxf(delta.x, delta.y))
+		var moving := smoothstep(0.0, 10.0, minf(own, total - own))
+		own += maxf(0.0, 2.75 + back) * near * moving
 	var p := lane_point(route, minf(own, total), lateral)
 	if bool(plan.has_start):
 		p += (plan.start_off as Vector3) * (1.0 - smoothstep(0.0, float(plan.join), d))

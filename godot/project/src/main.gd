@@ -514,6 +514,8 @@ func _ready() -> void:
 	Landscape.launching = true
 	await show_scene("city", launch)
 	Landscape.launching = false
+	if not is_instance_valid(stage):
+		return  # The window closed during the first terrain slice.
 	var city_built_ms := Time.get_ticks_msec() - launch_started
 	if restore_running and not showing_cached_state:
 		# First launch after an update (no local copy yet): wait a little for the
@@ -2772,7 +2774,8 @@ func show_scene(scene_name: String, launch: LaunchScreen = null) -> void:
 		add_child(next)
 		if launch != null:
 			next.settlement_progress.connect(launch.settlement_step)
-		await next.setup(data, state, scene_name, saved_views.get(scene_name, {}), func(): return state)
+		if not await next.setup(data, state, scene_name, saved_views.get(scene_name, {}), func(): return state):
+			return
 		if launch != null:
 			next.settlement_progress.disconnect(launch.settlement_step)
 			if Landscape.mobile_renderer():
@@ -2900,7 +2903,10 @@ func prewarm_scene(scene_name: String) -> void:
 	next.background_gate = prewarm_may_continue
 	next.set_active(false)
 	add_child(next)
-	await next.setup(data, state, scene_name, saved_views.get(scene_name, {}))
+	if not await next.setup(data, state, scene_name, saved_views.get(scene_name, {})):
+		prewarm_name = ""
+		prewarm_stage = null
+		return
 	next.background_gate = Callable()
 	if prewarm_cancelled:
 		if get_viewport().size_changed.is_connected(next.update_visible_batches):
@@ -2954,6 +2960,9 @@ func release_inactive_scene() -> void:
 			queue_retired_scene(cached)
 
 func queue_retired_scene(cached: Landscape) -> void:
+	# Cancel the live canopy swap before the first of its leaves can be freed.
+	if is_instance_valid(cached.forest_world):
+		cached.forest_world.retire_instances()
 	# Free leaves before parents in small batches, avoiding a whole-scene teardown spike.
 	retired_nodes.append(cached)
 	retired_nodes.append_array(cached.find_children("*", "", true, false))
@@ -2984,6 +2993,7 @@ func reload_for_language() -> void:
 	get_tree().reload_current_scene.call_deferred()
 
 func _exit_tree() -> void:
+	collect_upgrade_previews(true)
 	save_map_brightness()
 	# _ready yields before build_ui parents these three nodes. A close
 	# on the first launch frame must release the still-detached helpers.
@@ -3106,14 +3116,31 @@ func focus_parade() -> void:
 	stage.target = stage.parade_center
 	stage.zoom = 32.0
 
-func center_city() -> void:
+## Only an explicit repeat from the same view steps out to the next scale.
+## Panning, zooming or relocating the hall makes Home centre it again.
+func next_city_view(cycle := true) -> Dictionary:
+	if map_name != "city" or scene_loading or not is_instance_valid(stage):
+		return {}
+	for marker in stage.place_markers:
+		if marker.kind != "building" or building_definition(marker.item.type).get("base", marker.item.type) != "ECO-05":
+			continue
+		var hall: Vector3 = marker.position
+		var town := Vector3(hall.x + 4.0, 0.0, hall.z + 8.9)
+		if cycle and stage.target.is_equal_approx(hall) and is_equal_approx(stage.zoom, 64.0):
+			return {"target":town, "zoom":123.0, "title":Lang.t("Поселение")}
+		if cycle and stage.target.is_equal_approx(town) and is_equal_approx(stage.zoom, 123.0):
+			return {"target":Vector3(hall.x + 12.45, 0.0, hall.z + 7.15), "zoom":185.0, "title":Lang.t("Долина")}
+		return {"target":hall, "zoom":64.0, "title":Lang.t("Ратуша")}
+	return {}
+
+func center_city(cycle := false) -> void:
+	var view := next_city_view(cycle)
+	if view.is_empty():
+		return
 	close_modal()
 	followed_army = ""
-	for marker in stage.place_markers:
-		if building_definition(marker.item.type).get("base") == "ECO-05":
-			stage.target = marker.position
-			stage.zoom = 64.0
-			return
+	stage.target = view.target
+	stage.zoom = view.zoom
 
 func rotate_world() -> void:
 	if map_name == "world" and not scene_loading:
@@ -3735,6 +3762,9 @@ func warm_views_soon() -> void:
 	await get_tree().process_frame
 	v6_panels.warm_views([REPORT_ROW])
 
+# A cold texture can take longer on its own. Start another one only while
+# this frame still has time for background UI work.
+const PANEL_WARM_BUDGET_USEC := 4000
 var pending_panel_textures: Array[String] = []
 
 func warm_panel_textures() -> void:
@@ -3779,14 +3809,18 @@ func warm_panel_textures() -> void:
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return
+		var until := Time.get_ticks_usec() + PANEL_WARM_BUDGET_USEC
 		for full: String in pending.duplicate():
 			if serial or ResourceLoader.load_threaded_get_status(full) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 				pending.erase(full)
 				finish_panel_texture(full, serial, atlas)
+				if Time.get_ticks_usec() >= until:
+					break
 	# The construction strip's first open (card class and styles, the blurred city's
 	# viewports), a few frames after launch rather than in the first tap on «Строить».
 	await get_tree().process_frame
-	v6_panels.build.warm()
+	if is_inside_tree():
+		v6_panels.build.warm()
 
 # Keep resource temporaries out of the yielding loader's VM stack. Even if
 # the scene closes between frames the last decoded image has a single owner.
@@ -3824,8 +3858,14 @@ func warm_dioramas(deadline := Time.get_ticks_msec() + 60000) -> void:
 	if DisplayServer.get_name() == "headless":
 		# The dummy texture storage also handles UnitStage's portraits on this
 		# frame. Warm the same cards and terrain textures on the main thread.
+		var until := Time.get_ticks_usec() + PANEL_WARM_BUDGET_USEC
 		for type: String in types + ["tile"]:
 			BuildingStage.card_art(type)
+			if Time.get_ticks_usec() >= until:
+				await get_tree().process_frame
+				if not is_inside_tree():
+					return
+				until = Time.get_ticks_usec() + PANEL_WARM_BUDGET_USEC
 		BuildingStage.tile_materials()
 		return
 	for start in range(0, types.size(), 4):
@@ -4035,7 +4075,10 @@ func show_city_defence() -> void:
 	if now.standing:
 		var status := Lang.t("Частокол с башнями стоит вокруг двора с ратуши II.")
 		if wall > 0:
-			status = Lang.t("Стены и ворота · ур. %d. %s") % [wall, ["", Lang.t("Деревянный частокол."), Lang.t("Деревянный частокол выше."), Lang.t("Каменные башни."), Lang.t("Каменные башни, стена выше."), Lang.t("Каменная стена с зубцами.")][wall]]
+			status = Lang.t("Стены и ворота · ур. %d. %s") % [wall, [
+				"", Lang.t("Невысокая деревянная ограда."), Lang.t("Частокол на каменном основании."),
+				Lang.t("Деревянная стена с крытыми башнями."), Lang.t("Каменная стена с деревянной галереей."),
+				Lang.t("Каменные башни и крытый боевой ход.")][wall]]
 		row(modal_body, status)
 		var later := CityDefence.wall_rows(CityDefence.stats(hall, mini(wall + 1, 5), watch)) if wall < 5 else []
 		defence_table(modal_body, CityDefence.wall_rows(now), later)
@@ -4670,25 +4713,68 @@ static func preview_parts_for(catalog: Dictionary, type: String, level: int) -> 
 	# Level props are the yard dressing of the town plan (added by load_building_preview).
 	return [[asset.path, float(asset.scale) * (1.0 + 0.055 * (level - 1)), false]]
 
+# A modal can close before the next frame, including while another card for
+# the same type is on screen. Each successful request needs its own matching
+# get, even when the panel is gone. Do not retain a suspended UI coroutine.
+var upgrade_previews: Array[Dictionary] = []
+
 func load_building_preview(preview: SubViewportContainer, type: String, level: int) -> void:
 	var parts := building_preview_parts(type, level)
 	if parts.is_empty() or not is_instance_valid(preview):
 		return
-	for part in parts:
-		ResourceLoader.load_threaded_request(part[0], "PackedScene")
-	if DisplayServer.get_name() == "headless":
-		await get_tree().process_frame
-	else:
-		await RenderingServer.frame_post_draw
-	for part in parts:
-		while ResourceLoader.load_threaded_get_status(part[0]) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			await get_tree().process_frame
-	if not is_instance_valid(preview) or not preview.is_inside_tree():
-		return
+	# RendererDummy cannot create mesh and material RIDs on worker threads
+	# while a test builds the city. Real viewports load both sides in parallel.
+	var threaded := DisplayServer.get_name() != "headless"
+	if threaded:
+		for part in parts:
+			if ResourceLoader.load_threaded_request(part[0], "PackedScene") != OK:
+				part[0] = ""
+	upgrade_previews.append({"preview":preview, "type":type, "level":level,
+			"parts":parts, "threaded":threaded})
+	schedule_upgrade_previews()
+
+func schedule_upgrade_previews() -> void:
+	var tick := get_tree().process_frame if DisplayServer.get_name() == "headless" else RenderingServer.frame_post_draw
+	if not tick.is_connected(collect_upgrade_previews):
+		tick.connect(collect_upgrade_previews, CONNECT_ONE_SHOT)
+
+func collect_upgrade_previews(closing := false) -> void:
+	for job in upgrade_previews.duplicate():
+		if job.threaded and not closing and job.parts.any(func(p):
+				return not p[0].is_empty() and ResourceLoader.load_threaded_get_status(p[0]) == ResourceLoader.THREAD_LOAD_IN_PROGRESS):
+			continue
+		upgrade_previews.erase(job)
+		var show: bool = not closing and is_instance_valid(job.preview) and job.preview.is_inside_tree()
+		for part in job.parts:
+			var path: String = part[0]
+			part[0] = null
+			if path.is_empty():
+				continue
+			if job.threaded:
+				part[0] = ResourceLoader.load_threaded_get(path) as PackedScene
+			elif show:
+				part[0] = load(path) as PackedScene
+		if show:
+			draw_upgrade_preview(job.preview, job.type, job.level, job.parts)
+	if not upgrade_previews.is_empty():
+		schedule_upgrade_previews()
+
+# Across the complete I–V kit a full turn reaches 9.51 m to either side,
+# and -5.97 to +10.68 m vertically in this camera's projection. Use one
+# common frame for both levels so upgrades stay comparable, also on resize.
+static func frame_upgrade_preview(view: SubViewport, camera: Camera3D) -> void:
+	var aspect := float(view.size.x) / maxf(1.0, view.size.y)
+	camera.size = maxf(18.0, 20.0 / maxf(0.1, aspect))
+
+func draw_upgrade_preview(preview: SubViewportContainer, type: String, level: int, parts: Array) -> void:
 	var viewport := SubViewport.new()
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
-	viewport.msaa_3d = Viewport.MSAA_2X
+	# This small pair rotates slowly. Sample the narrow lap edges between
+	# shingles more than once, without increasing the city's render scale.
+	viewport.msaa_3d = Viewport.MSAA_4X
+	if RenderingServer.get_current_rendering_method() == "forward_plus":
+		viewport.scaling_3d_scale = 1.5
 	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	preview.add_child(viewport)
 	var root := Node3D.new()
@@ -4696,12 +4782,10 @@ func load_building_preview(preview: SubViewportContainer, type: String, level: i
 	var model := Node3D.new()
 	root.add_child(model)
 	for part in parts:
-		var scene := ResourceLoader.load_threaded_get(part[0]) as PackedScene
+		var scene := part[0] as PackedScene
 		if scene == null:
 			continue
-		var node := scene.instantiate() as Node3D
-		node.scale = Vector3.ONE * float(part[1])
-		model.add_child(node)
+		var node := BuildingStage.place_building(model, scene, float(part[1]))
 		if part[2]:
 			for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
 				mesh.material_override = stage.scenery_material
@@ -4709,16 +4793,12 @@ func load_building_preview(preview: SubViewportContainer, type: String, level: i
 	var lots: Variant = stage.get("town_lots") if is_instance_valid(stage) else null
 	if lots is Dictionary and lots.has(type) and building_definition(type).get("base", type) != "SUP-03":
 		model.add_child(TownGround.preview(lots, type, level))
-	var bounds := AABB()
-	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		var box := mesh.global_transform * mesh.get_aabb()
-		bounds = box if not bounds.has_volume() else bounds.merge(box)
-	# Both columns use one fixed plot-sized frame, so growth between levels is visible.
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 16.0
 	root.add_child(camera)
-	var focus := Vector3(0, 2.6, 0)
+	viewport.size_changed.connect(frame_upgrade_preview.bind(viewport, camera))
+	frame_upgrade_preview(viewport, camera)
+	var focus := Vector3(0, 3.0, 0)
 	camera.position = focus + Vector3(75, 83, 75).normalized() * 40.0
 	camera.look_at(focus)
 	camera.make_current()
@@ -4728,23 +4808,20 @@ func load_building_preview(preview: SubViewportContainer, type: String, level: i
 	disc.bottom_radius = 9.4
 	disc.height = 0.1
 	ground.mesh = disc
-	var turf := StandardMaterial3D.new()
-	turf.albedo_color = Color("#3f5a2c")
-	turf.roughness = 1.0
-	ground.material_override = turf
+	ground.material_override = BuildingStage.tile_materials().grass
 	ground.position.y = -0.06
 	root.add_child(ground)
 	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-48, -32, 0)
-	light.light_color = Color("#ffe4b8")
-	light.light_energy = 1.7
 	light.shadow_enabled = true
+	light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	light.directional_shadow_max_distance = 64.0
+	light.shadow_normal_bias = 1.2
+	light.shadow_bias = 0.04
+	light.shadow_blur = 1.6
 	root.add_child(light)
 	var fill := Environment.new()
 	fill.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	fill.ambient_light_color = Color("#d8e5ee")
-	fill.ambient_light_energy = 0.6
-	fill.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	Landscape.city_daylight(fill, light)
 	camera.environment = fill
 	# slow turntable so every side of the new level can be seen
 	var spin := create_tween().set_loops()

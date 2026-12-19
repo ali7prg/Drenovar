@@ -32,10 +32,19 @@ func run() -> void:
 	stage.target = stage.point(encounter.position)
 	stage.zoom = 40
 	stage.update_camera(0,true)
+	# Incidental city patrols are hidden. Use an actual hunt target for
+	# the cache, camera exit, re-entry and defeat checks below.
+	local_state.armies = []
+	stage.present_creatures(local_state, float(local_state.serverTime), .016)
+	check(stage.creatures.get_child_count() == 0 and stage.creature_markers.is_empty(), "Ambient city patrol visible")
+	local_state.armies = [{"id":"qa_runtime_hunt", "status":"outbound", "target":encounter.id}]
 	for i in 4:
 		stage.present_creatures(local_state,float(local_state.serverTime),.016)
 	var creature = stage.creatures.get_node_or_null(NodePath(encounter.id))
-	check(creature != null,"Creature not created")
+	check(creature != null,"Hunt target not created")
+	if creature == null:
+		quit(1)
+		return
 	var identity: int = creature.get_instance_id()
 	# The camera itself leaves (target and pose), as a pan does in the game.
 	stage.target = Vector3(1000,0,1000)
@@ -115,4 +124,5 @@ func run() -> void:
 		game.drain_retired_scenes()
 	check(not is_instance_valid(city) and is_instance_valid(game.stage.camera),"Disposal freed active scene or leaked old scene")
 	print("QA_RUNTIME checks=",checks," failures=",failures.size())
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	quit(0 if failures.is_empty() else 1)

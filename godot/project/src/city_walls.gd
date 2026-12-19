@@ -1,19 +1,21 @@
 extends RefCounted
 
-# Perimeter wall of the settlement: a timber palisade on a stone footing with a
-# walkway, pointed log tops, square towers with pyramid roofs, banners and gate
-# houses where the roads leave the yard.
+# The settlement's perimeter grows from an open rail fence to a stone curtain
+# with covered walks. Footings and road openings belong to the route plan and
+# never depend on the amount of decorative timber, masonry or cloth rendered.
 #
 # The yard (the area inside the wall) grows with the town hall: every hall level
 # moves the wall outward, so more plots fall inside and can be built on. The wall
 # never cuts through a building, a construction site or the troop base: around
 # them it bulges outward. Over the river it pulls back to the bank.
 #
-# Everything is drawn with a few MultiMesh batches (one draw call per part), so the
-# whole ring costs about a dozen draw calls. The plan depends only on the city
+# Parts that share a material and mesh use a single instanced draw, except
+# for the named collision bodies. The plan depends only on the city
 # state; plan() returns a signature and the geometry is rebuilt only when it
 # changes.
 
+const Watch = preload("res://src/wall_watch.gd")
+const Weather = preload("res://src/weathered_surfaces.gd")
 const SAMPLES := 144
 # Half extent of the yard by town hall level (metres from the yard centre).
 # Kept compact: the creatures that live around the settlement stay outside the wall.
@@ -376,7 +378,7 @@ func gate_blocked(i: int, obstacles: Array, district: Variant) -> bool:
 func material(key: String, tint: Color, scale: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = tint
-	preload("res://src/weathered_surfaces.gd").apply(m, key)
+	Weather.apply(m, key)
 	m.uv1_world_triplanar = true
 	m.uv1_scale = Vector3.ONE * scale
 	return m
@@ -422,10 +424,10 @@ func span(a: Vector3, b: Vector3, bottom: float, height: float, thickness: float
 	var origin := (a + b) * 0.5 + Vector3.UP * (bottom + height * 0.5) + across * inward
 	return Transform3D(basis, origin)
 
-# Look of the wall by the level of "walls and gate" (1 = palisade of town hall II).
-# Every level follows the B18 references and grows in height, thickness and detail:
-# I   palisade of pointed logs on a low stone footing, timber watch towers;
-# II  taller, thicker palisade, heavy posts with caps, a fighting walkway;
+# Wall and gate construction stage. The dimensions also feed route and
+# sight-line guards, including the level I reserve at future tower sites.
+# I   sparse split rails and braced uprights;
+# II  sharpened palisade with lookout platforms and an inner walkway;
 # III boarded timber curtain with crenellated timber parapet, towers on stone bases;
 # IV  stone curtain carrying a timber gallery on corbels, stone towers with timber tops;
 # V   high stone curtain with a covered gallery and battlements, tall stone towers.
@@ -526,6 +528,11 @@ func fit_main_gate(points: Array, level: int, fh: float, h: float) -> PackedFloa
 			rise[i] = (height - h) * weight
 	return rise
 
+func footing_mesh(level: int) -> String:
+	if level == 1:
+		return "bank"
+	return "plinth" if wall_level <= 5 else "box"
+
 # The authored wings sit on a single horizontal plane. Close the underside
 # above descending terrain, and bridge the recesses beside the gateposts.
 # Use the existing wall batches and leave the entire cart lane unobstructed.
@@ -540,15 +547,64 @@ func finish_gate(parts: Dictionary, xform: Transform3D, level: int) -> void:
 		var b := main_gate + axis * (6.05 if level == 5 else 5.59)
 		for p: Vector3 in [a, (a + b) * 0.5, b]:
 			if float(height_at.call(p.x, p.z)) < main_gate.y - 0.01:
-				put(parts, "footing", "box", "stone", span(a, b, -2.6, 2.6, depth, 0.0), xform)
+				put(parts, "footing", footing_mesh(level), "bank" if level == 1 else "stone", span(a, b, -2.6, 2.6, depth, 0.0), xform)
 				break
 		if level == 1:
-			put(parts, "rails", "box", "dark", span(main_gate + axis * 1.84, main_gate + axis * 2.0, 0.44 * scale, 1.96 * scale, 0.26 * scale, 0.0), xform)
-		elif level == 3 or level == 4:
-			put(parts, "curtain_boards" if level == 3 else "gallery_boards", "box", "planks",
-					span(main_gate + axis * 1.75, main_gate + axis * 2.21, 0.0, 3.15 * scale, 0.45 * scale, 0.0), xform)
-		elif level == 5:
-			put(parts, "curtain_stone_wall", "box", "stone_wall", span(main_gate + axis * 2.24, main_gate + axis * 2.78, 0.0, 2.95 * scale, 0.94 * scale, 0.0), xform)
+			var start := main_gate + axis * 1.84
+			var end := main_gate + axis * 2.0
+			put(parts, "gate_infill", "box", "dark", span(start if side > 0.0 else end, end if side > 0.0 else start, 0.44 * scale, 1.96 * scale, 0.26 * scale, 0.0), xform)
+		if level < 3:
+			continue
+		# Keep both curtains right-handed. A mirrored panel in the shared
+		# MultiMesh gets culled at the front, exposing turf under one wing.
+		var inner := main_gate + axis * (2.24 if level == 5 else 1.75)
+		var outer := main_gate + axis * (2.78 if level == 5 else 2.21)
+		var left := inner if side > 0.0 else outer
+		var right := outer if side > 0.0 else inner
+		if level == 5:
+			put(parts, "curtain_stone_wall", "curtain", "stone_wall", span(left, right, 0.0, 2.95 * scale, 0.94 * scale, 0.0), xform)
+		else:
+			var panel := span(left, right, 0.0, 3.15 * scale, 0.45 * scale, 0.0)
+			if level == 3:
+				put(parts, "curtain_boards", "boards", "oak_boards", panel, xform)
+			else:
+				put(parts, "gallery_boards", "box", "planks", panel, xform)
+
+func support_walk(parts: Dictionary, xf: Transform3D, p: Vector3, along: Vector3, inward: Vector3, h: float) -> void:
+	var post := piece(along, inward, Vector3(0.22, h + 0.35, 0.22), p + Vector3.UP * (h + 0.05) * 0.5)
+	var bracket := piece(along, inward, Vector3(0.19, 0.18, 1.55), p - inward * 0.56 + Vector3.UP * (h - 1.34))
+	put(parts, "posts_heavy", "box", "planks", post, xf)
+	put(parts, "brackets", "box", "dark", bracket, xf)
+
+# Extend the edge of a walk by offset * tan(angle / 2) at a corner.
+# A plain sine underestimates the required overlap at the river bends.
+func gallery_corner(a: Vector3, b: Vector3) -> float:
+	a.y = 0.0
+	b.y = 0.0
+	a = a.normalized()
+	b = b.normalized()
+	return minf(1.8, 2.0 * absf(a.cross(b).y) / maxf(0.15, 1.0 + a.dot(b)))
+
+# The masonry turns at every footing. Let the overhanging wall walk
+# bridge small bends between them, with the ends pinned under each gate.
+# The displacement stays within the corbels and never lifts a timber.
+func wall_walk(points: Array) -> Array:
+	if wall_level < 4 or wall_level > 5:
+		return points
+	var path := points.duplicate()
+	for _smooth in 3:
+		var next := path.duplicate()
+		for i in SAMPLES:
+			var j := posmod(i - 1, SAMPLES)
+			if is_gate_segment(j) or is_gate_segment(i):
+				continue
+			var p: Vector3 = path[i]
+			var mean: Vector3 = (path[j] + 2.0 * p + path[(i + 1) % SAMPLES]) * 0.25
+			var shift: Vector3 = mean - points[i]
+			shift.y = 0.0
+			next[i] = points[i] + shift.limit_length(0.43)
+		path = next
+	return path
 
 # Adds this wall to `parts` (one batch per part and material), moved by `xform`.
 func collect(parts: Dictionary, xform := Transform3D.IDENTITY) -> void:
@@ -565,6 +621,7 @@ func collect(parts: Dictionary, xform := Transform3D.IDENTITY) -> void:
 		points.append(ground(wall_point(i)))
 	var tower_points := points.duplicate()
 	var rise := fit_main_gate(points, level, fh, h)
+	var gallery := wall_walk(points)
 	for i in SAMPLES:
 		if is_gate_segment(i):
 			continue
@@ -593,87 +650,190 @@ func collect(parts: Dictionary, xform := Transform3D.IDENTITY) -> void:
 		var width := thick + 0.55
 		var foot_a := a - along * maxf(0.0, width * 0.3 * turn_a - 0.125)
 		var foot_b := b + along * maxf(0.0, width * 0.3 * turn_b - 0.125)
-		put(parts, "footing", "box", "stone", span(foot_a, foot_b, -2.6, 2.6 + fh, width, 0.0, 0.25), xform)
-		if level <= 2:
-			# palisade: round stakes with sharpened tops, rails on the inner side
+		put(parts, "footing", footing_mesh(level), "bank" if level == 1 else "stone", span(foot_a, foot_b, -2.6, 2.6 + fh, width, 0.0, 0.25), xform)
+		# Wider walks and eaves need extra cover at bends in the river bank.
+		# Limit the overlap to the render pieces, leaving the solids unchanged.
+		if level >= 2 and wall_level <= 5:
+			if not is_gate_segment(posmod(i - 1, SAMPLES)):
+				turn = maxf(turn, absf(inward.dot((a - points[posmod(i - 1, SAMPLES)]).normalized())))
+			if not is_gate_segment((i + 1) % SAMPLES):
+				turn = maxf(turn, absf(inward.dot((points[(i + 2) % SAMPLES] - b).normalized())))
+		if level == 1:
+			# The original B18 entrance has full-height stakes on masonry.
+			# Step the fence rails down gently from its two finished wings.
+			var near := a if a == tower_points[i] else ground(Vector2(a.x, a.z))
+			var far := b if b == tower_points[(i + 1) % SAMPLES] else ground(Vector2(b.x, b.z))
+			var last := is_gate_segment((i + 1) % SAMPLES)
+			var lift_a := 0.0
+			var lift_b := 0.0
+			if custom_main_gate and main_gate_span > 0.0 and not gates.is_empty():
+				var offset := posmod(i - gates[0] + (SAMPLES >> 1), SAMPLES) - (SAMPLES >> 1)
+				lift_a = 1.0 - smoothstep(0.0, 4.5, absf(offset) - main_gate_half)
+				lift_b = 1.0 - smoothstep(0.0, 4.5, absf(offset + 1) - main_gate_half)
+				if offset == main_gate_half:
+					near.y = main_gate.y
+				if offset + 1 == -main_gate_half:
+					far.y = main_gate.y
+			var n := maxi(1, ceili(length / 3.5))
+			for k in n + int(last):
+				var t := float(k) / n
+				var p := near.lerp(far, t)
+				var lift := lerpf(lift_a, lift_b, t)
+				var hh := 2.39 + 0.29 * noise(i, k) + 1.63 * lift
+				var lean := flat * ((noise(i, k + 1) - 0.5) * 0.14)
+				var post := Basis(flat * 0.34, Vector3.UP * (hh + 0.25) + lean, inward * 0.34)
+				put(parts, "curtain_planks", "log", "posts", Transform3D(post, p + Vector3.UP * (hh * 0.5 - 0.125)), xform)
+				put(parts, "lashes", "log", "dark", piece(flat, inward, Vector3(0.41, 0.16, 0.41), p + Vector3.UP * (1.86 + 1.34 * lift)), xform)
+			for y: float in [0.58, 1.22, 1.86]:
+				var rise_y := 0.32 + y * 0.55
+				var u := near + Vector3.UP * (lift_a * rise_y)
+				var v := far + Vector3.UP * (lift_b * rise_y)
+				put(parts, "rails", "box", "rails", span(u, v, y - 0.095, 0.19, 0.19, -0.15, 0.15), xform)
+		elif level == 2:
 			var r: float = st.stake
 			var n := maxi(1, ceili(length / (r * 2.0)))
 			for k in n:
 				var t := (k + 0.5) / n
 				var p := a.lerp(b, t)
-				var hh := lerpf(ha, hb, t) * (0.95 + 0.1 * noise(i, k))
+				var hh := lerpf(ha, hb, t) * (0.938 + 0.124 * noise(i, k))
 				put(parts, "curtain_planks", "log", "logs", Transform3D(Basis.IDENTITY.scaled(Vector3(r * 2.0, hh, r * 2.0)), p + Vector3.UP * (fh + hh * 0.5)), xform)
-				put(parts, "stake_tips", "cone", "logs", Transform3D(Basis.IDENTITY.scaled(Vector3(r * 2.0, r * 2.6, r * 2.0)), p + Vector3.UP * (fh + hh + r * 1.3)), xform)
-			for y in [0.3, 0.72]:
-				put(parts, "rails", "box", "dark", span(a + Vector3.UP * (ha * y), b + Vector3.UP * (hb * y), fh, 0.16, 0.14, r + 0.08, 0.1), xform)
-			if level == 2:
-				put(parts, "walkway", "box", "timber", span(a, b, fh + h - 1.25, 0.2, 1.3, r + 0.75, 0.06 + turn * 1.7), xform)
-				put(parts, "walkway_rail", "box", "dark", span(a, b, fh + h - 0.25, 0.1, 0.1, r + 1.35, 0.06 + turn * 1.7), xform)
-				if i % 2 == 0:
-					put(parts, "walkway_rail", "box", "dark", piece(flat, inward, Vector3(0.12, 0.96, 0.12), a + inward * (r + 1.35) + Vector3.UP * (fh + h - 0.68)), xform)
-				if i % 3 == 0:
-					var q := a + inward * (r + 0.1)
-					put(parts, "posts_heavy", "box", "planks", piece(flat, inward, Vector3(0.75, h + 1.2, 0.75), q + Vector3.UP * (fh + (h + 1.2) * 0.5)), xform)
-					put(parts, "post_caps", "pyramid", "timber", Transform3D(Basis(Vector3.UP, PI * 0.25).scaled(Vector3(0.2, 0.22, 0.2)), q + Vector3.UP * (fh + h + 1.2 + 0.32)), xform)
-					put(parts, "brackets", "box", "dark", piece(flat, inward, Vector3(0.14, 0.14, 1.3), q + inward * 0.6 + Vector3.UP * (fh + h - 1.5)), xform)
+				put(parts, "stake_tips", "cone", "fresh", Transform3D(Basis.IDENTITY.scaled(Vector3(r * 2.0, r * 2.9, r * 2.0)), p + Vector3.UP * (fh + hh + r * 1.45)), xform)
+			for y: float in [0.3, 0.72]:
+				put(parts, "rails", "box", "dark", span(a + Vector3.UP * (ha * y), b + Vector3.UP * (hb * y), fh, 0.21, 0.17, r + 0.08, 0.1), xform)
+			var top_a := a + Vector3.UP * (fh + ha)
+			var top_b := b + Vector3.UP * (fh + hb)
+			# Overlap around bends, ending flush on both sides of the gate.
+			var start_run := is_gate_segment(posmod(i - 1, SAMPLES))
+			var end_run := is_gate_segment((i + 1) % SAMPLES)
+			var overlap := (top_b - top_a).normalized() * turn * 0.85
+			if not start_run:
+				top_a -= overlap
+			if not end_run:
+				top_b += overlap
+			put(parts, "walkway", "box", "timber", span(top_a, top_b, -1.25, 0.2, 1.3, r + 0.75, 0.06), xform)
+			put(parts, "walkway_rail", "box", "timber", span(top_a, top_b, -0.1, 0.17, 0.17, r + 1.35, 0.06), xform)
+			if i % 2 == 0 or start_run:
+				support_walk(parts, xform, a + inward * (r + 1.35), flat, inward, ha + fh)
+			if end_run:
+				support_walk(parts, xform, b + inward * (r + 1.35), flat, inward, hb + fh)
 		elif level == 3:
 			# boarded timber curtain, battens and rails outside, crenellated timber parapet
 			var top_a := a + Vector3.UP * ha
 			var top_b := b + Vector3.UP * hb
 			var panel_h := maxf(ha, hb)
-			put(parts, "curtain_boards", "box", "planks", span(top_a, top_b, fh - 0.05 - panel_h, panel_h, 0.55, 0.0, 0.06), xform)
-			var battens := maxi(1, roundi(length / 1.3))
+			put(parts, "curtain_boards", "boards", "oak_boards", span(top_a, top_b, fh - 0.05 - panel_h, panel_h, 0.55, 0.0, 0.06), xform)
+			var battens := maxi(1, roundi(length / 2.5))
 			for k in battens:
 				var t := (k + 0.5) / battens
 				var p := a.lerp(b, t)
 				var hh := lerpf(ha, hb, t)
-				put(parts, "battens", "box", "dark", piece(flat, inward, Vector3(0.18, hh, 0.1), p - inward * 0.32 + Vector3.UP * (fh + hh * 0.5)), xform)
-			for y in [0.25, 0.65]:
-				put(parts, "rails", "box", "dark", span(a.lerp(top_a, y), b.lerp(top_b, y), fh, 0.18, 0.1, -0.33, 0.06), xform)
-			var merlons := maxi(1, int(length / 1.0))
+				put(parts, "battens", "box", "dark", piece(flat, inward, Vector3(0.24, hh, 0.22), p - inward * 0.37 + Vector3.UP * (fh + hh * 0.5)), xform)
+			for y in [0.1, 0.78]:
+				put(parts, "rails", "box", "dark", span(a.lerp(top_a, y), b.lerp(top_b, y), fh, 0.23, 0.24, -0.39, 0.08), xform)
+			var merlons := maxi(1, roundi(length / 2.15))
 			for k in merlons:
 				var p := top_a.lerp(top_b, (k + 0.5) / merlons)
-				put(parts, "parapet_timber", "box", "planks", piece(flat, inward, Vector3(0.55, 0.8, 0.5), p + Vector3.UP * (fh + 0.4)), xform)
+				var width_m := length * 0.62 / merlons
+				put(parts, "parapet_timber", "boards", "oak_boards", piece(flat, inward, Vector3(width_m, 1.23, 0.56), p + Vector3.UP * (fh + 0.55)), xform)
+				put(parts, "parapet_cap", "box", "timber", piece(flat, inward, Vector3(width_m + 0.15, 0.16, 0.69), p + Vector3.UP * (fh + 1.24)), xform)
+			put(parts, "parapet_sill", "box", "timber", span(top_a, top_b, fh - 0.24, 0.28, 1.24, -0.19, 0.12 + turn), xform)
 			put(parts, "walkway", "box", "timber", span(top_a, top_b, fh - 0.2, 0.2, 1.5, 0.95, 0.06 + turn * 1.7), xform)
-			if i % 2 == 0:
-				put(parts, "walk_posts", "box", "dark", piece(flat, inward, Vector3(0.25, ha, 0.25), a + inward * 1.55 + Vector3.UP * (fh + ha * 0.5)), xform)
+			if i % 2 == 0 or is_gate_segment(posmod(i - 1, SAMPLES)):
+				put(parts, "walk_posts", "box", "dark", piece(flat, inward, Vector3(0.28, ha + fh, 0.28), a + inward * 1.55 + Vector3.UP * ((fh + ha) * 0.5)), xform)
+			if is_gate_segment((i + 1) % SAMPLES):
+				put(parts, "walk_posts", "box", "dark", piece(flat, inward, Vector3(0.28, hb + fh, 0.28), b + inward * 1.55 + Vector3.UP * ((fh + hb) * 0.5)), xform)
 		else:
-			# masonry curtain with a string course, corbels and a timber gallery on top
-			put(parts, "curtain_stone_wall", "box", "stone_wall", span(a, b, fh - 0.05, h, thick, 0.0, 0.08 + turn * thick * 0.5), xform)
-			put(parts, "stone_course", "box", "stone", span(a, b, fh + h - 0.05, 0.25, thick + 0.25, 0.0, 0.1), xform)
-			var top := fh + h + 0.2
-			put(parts, "gallery_deck", "box", "timber", span(a, b, top, 0.18, thick + 0.8, -0.25, 0.06 + turn * 1.5), xform)
-			var corbels := maxi(1, roundi(length / 1.1))
+			if wall_level <= 5:
+				if not is_gate_segment(posmod(i - 1, SAMPLES)):
+					turn = maxf(turn, gallery_corner(a - points[posmod(i - 1, SAMPLES)], b - a))
+				if not is_gate_segment((i + 1) % SAMPLES):
+					turn = maxf(turn, gallery_corner(b - a, points[(i + 2) % SAMPLES] - b))
+			# Raise only the exposed courses. Keep the original footings,
+			# collision boxes and the gate's planning height.
+			var masonry := h
+			if wall_level <= 5:
+				masonry += 0.82 if level == 4 else 1.05
+			put(parts, "curtain_stone_wall", "curtain" if wall_level <= 5 else "box", "stone_wall", span(a, b, fh - 0.05, masonry, thick, 0.0, 0.08 + turn * thick * 0.5), xform)
+			put(parts, "stone_course", "box", "stone", span(a, b, fh + masonry - 0.05, 0.25, thick + 0.25, 0.0, 0.1 + turn if wall_level <= 5 else 0.1), xform)
+			var top := fh + masonry + 0.2
+			if wall_level <= 5:
+				# Slightly proud dressings cap the wall foot. Recessed loopholes
+				# break up the blank masonry between watch towers.
+				put(parts, "stone_course", "box", "stone", span(a, b, fh - 0.22, 0.32 + 0.08 * noise(i, 1), thick + 0.63, 0.0, 0.09 + turn), xform)
+				if i % 4 == 1:
+					var slit := (a + b) * 0.5 - inward * (thick * 0.5 + 0.03) + Vector3.UP * (top - 1.45)
+					put(parts, "arrow_slits", "box", "recess", piece(flat, inward, Vector3(0.37, 1.03, 0.12), slit), xform)
+					put(parts, "stone_course", "box", "stone", piece(flat, inward, Vector3(0.64, 0.18, 0.28), slit + Vector3.UP * 0.59), xform)
+				a = gallery[i]
+				b = gallery[(i + 1) % SAMPLES]
+				length = a.distance_to(b)
+				along = a.direction_to(b)
+				flat = Vector3(along.x, 0.0, along.z).normalized()
+				inward = inward_of(a, b)
+				turn = 0.0
+				if not is_gate_segment(posmod(i - 1, SAMPLES)):
+					turn = gallery_corner(a - gallery[posmod(i - 1, SAMPLES)], b - a)
+				if not is_gate_segment((i + 1) % SAMPLES):
+					turn = maxf(turn, gallery_corner(b - a, gallery[(i + 2) % SAMPLES] - b))
+			put(parts, "gallery_deck", "box", "timber", span(a, b, top, 0.27 if wall_level <= 5 else 0.18, thick + 0.8, -0.25, 0.06 + turn * 1.5), xform)
+			var corbels := maxi(1, roundi(length / (2.1 if wall_level <= 5 else 1.1)))
 			for k in corbels:
 				var p := a.lerp(b, (k + 0.5) / corbels)
-				put(parts, "corbels", "box", "dark", piece(flat, inward, Vector3(0.22, 0.55, 0.5), p - inward * (thick * 0.5 + 0.3) + Vector3.UP * (top - 0.3)), xform)
+				var bracket := piece(flat, inward, Vector3(0.22, 0.55, 0.5), p - inward * (thick * 0.5 + 0.3) + Vector3.UP * (top - 0.3))
+				if wall_level <= 5:
+					bracket.basis.x = flat * 0.32
+					bracket.basis.y = Vector3.UP * 0.9 - inward * 0.6
+					bracket.basis.z = (Vector3.UP * 0.6 + inward * 0.9) * 0.31
+				put(parts, "corbels", "box", "dark", bracket, xform)
 			var outer := -inward * (thick * 0.5 + 0.55)
 			if level == 4:
-				var boards := maxi(1, roundi(length / 0.6))
-				for k in boards:
-					var p := a.lerp(b, (k + 0.5) / boards)
-					var bh := 1.3 if k % 2 == 0 else 0.9
-					put(parts, "gallery_boards", "box", "planks", piece(flat, inward, Vector3(0.56, bh, 0.12), p + outer + Vector3.UP * (top + 0.18 + bh * 0.5)), xform)
-				put(parts, "gallery_rail", "box", "dark", span(a, b, top + 1.0, 0.12, 0.12, thick * 0.5 + 0.1, 0.06 + turn), xform)
-				if i % 2 == 0:
-					put(parts, "gallery_rail", "box", "dark", piece(flat, inward, Vector3(0.12, 0.96, 0.12), a + inward * (thick * 0.5 + 0.1) + Vector3.UP * (top + 0.59)), xform)
+				var width_out := -thick * 0.5 - 0.48
+				put(parts, "gallery_boards", "box", "planks", span(a, b, top + 0.18, 0.78, 0.17, width_out, 0.08 + turn * 1.5), xform)
+				put(parts, "gallery_sills", "box", "timber", span(a, b, top + 0.91, 0.15, 0.26, width_out, 0.1 + turn * 1.5), xform)
 			else:
 				var merlons := maxi(1, int(length / 1.1))
+				if wall_level == 5:
+					merlons = maxi(1, roundi(length / 2.3))
 				for k in merlons:
 					var p := a.lerp(b, (k + 0.5) / merlons)
-					put(parts, "merlons", "box", "stone_wall", piece(flat, inward, Vector3(0.62, 0.95, 0.45), p + outer + Vector3.UP * (top + 0.18 + 0.47)), xform)
-					# Overhanging, slightly uneven coping stones in the existing stone batch.
-					put(parts, "stone_course", "box", "stone", piece(flat, inward, Vector3(0.71, 0.13 + 0.035 * noise(i, k), 0.56), p + outer + Vector3.UP * (top + 1.17)), xform)
-				# The outer posts are shorter: both meet the underside of the
-				# pitched roof, which also follows the longitudinal ground slope.
-				for inset: float in [-thick * 0.5 - 0.3, thick * 0.5 + 0.2]:
-					var post_h := 2.55 + tan(0.38) * (inset + 0.2) - 0.2
-					put(parts, "gallery_posts", "box", "timber", piece(flat, inward, Vector3(0.24, post_h, 0.24), a + inward * inset + Vector3.UP * (top + 0.15 + post_h * 0.5)), xform)
-				var roof_basis := Basis(flat * (length + 0.12 + turn * 2.0), Vector3.UP * 0.16, inward * (thick + 1.9)).rotated(flat, -0.38 if inward.cross(flat).y > 0.0 else 0.38)
-				roof_basis.x = along * (length + 0.12 + turn * 2.0)
-				put(parts, "gallery_roof", "box", "roof", Transform3D(roof_basis, (a + b) * 0.5 + Vector3.UP * (top + 2.55) - inward * 0.2), xform)
+					var block := 0.76 if wall_level == 5 else 0.62
+					put(parts, "merlons", "box", "stone_wall", piece(flat, inward, Vector3(block, 0.95, 0.45), p + outer + Vector3.UP * (top + 0.18 + 0.47)), xform)
+					put(parts, "stone_course", "box", "stone", piece(flat, inward, Vector3(0.85 if wall_level == 5 else 0.71, 0.13 + 0.035 * noise(i, k), 0.56), p + outer + Vector3.UP * (top + 1.17)), xform)
+			# A shallower lean-to leaves a clear opening between the coping
+			# and the eave. The inner and outer posts meet the same pitched plane.
+			var pitch_height := 2.55
+			var pitch := 0.38
+			var depth := thick + 1.9
+			var post_width := 0.24
+			var post_offset := 0.3
+			if wall_level <= 5:
+				pitch_height = 2.84 if level == 4 else 3.14
+				pitch = 0.265
+				depth = thick + 1.5
+				post_width = 0.31
+				post_offset = 0.45
+				put(parts, "gallery_rail", "box", "dark", span(a, b, top + 0.24, 0.92, 0.19, thick * 0.5 + 0.02, 0.1 + turn), xform)
+				put(parts, "gallery_inside", "box", "shadowed_oak", span(a, b, top + 0.22, pitch_height - 0.18, 0.18, -0.12, 0.1 + turn), xform)
+				put(parts, "gallery_beam", "box", "dark", span(a, b, top + 1.15, 0.19, 0.29, -thick * 0.5 - post_offset, 0.1 + turn * 1.2), xform)
+			for inset: float in [-thick * 0.5 - post_offset, thick * 0.5 + 0.2]:
+				var post_h := pitch_height + tan(pitch) * (inset + 0.2) - 0.2
+				var post := piece(flat, inward, Vector3(post_width, post_h, post_width), a + inward * inset + Vector3.UP * (top + 0.15 + post_h * 0.5))
+				put(parts, "gallery_posts", "box", "timber", post, xform)
+				if wall_level <= 5 and is_gate_segment((i + 1) % SAMPLES):
+					put(parts, "gallery_posts", "box", "timber", post.translated(b - a), xform)
+			var roof_basis := Basis(flat * (length + 0.12 + turn * (1.82 if wall_level <= 5 else 2.0)), Vector3.UP * 0.16, inward * depth).rotated(flat, -pitch if inward.cross(flat).y > 0.0 else pitch)
+			roof_basis.x = along * (length + 0.12 + turn * (1.82 if wall_level <= 5 else 2.0))
+			var roof := Transform3D(roof_basis, (a + b) * 0.5 + Vector3.UP * (top + pitch_height) - inward * 0.2)
+			if wall_level <= 5:
+				put(parts, "gallery_roof", "shed", "shakes", roof, xform)
+				var ridge_y := top + pitch_height + roof_basis.z.y * 0.5
+				put(parts, "ridge", "box", "timber", span(a, b, ridge_y - 0.12, 0.19, 0.22, -0.2 + depth * 0.48, 0.14 + turn * 1.66), xform)
+				var eave_y := top + pitch_height - roof_basis.z.y * 0.5
+				put(parts, "fascia", "box", "timber", span(a, b, eave_y - 0.26, 0.28, 0.22, -0.12 - depth * 0.48, 0.12 + turn * 2.0), xform)
+			else:
+				put(parts, "gallery_roof", "box", "roof", roof, xform)
 	finish_gate(parts, xform, level)
-	collect_towers(parts, xform, tower_points, level)
+	collect_towers(parts, xform, tower_points, points, level)
 
 func build(parent: Node3D) -> void:
 	if is_instance_valid(node):
@@ -689,11 +849,39 @@ func build(parent: Node3D) -> void:
 	emit(node, parts)
 
 static var shared_surfaces := {}
+static var settlement_surfaces := {}
+
+# The exposed rampart uses wider courses than the small gatehouse. Keep the
+# town's normal/roughness maps and a separate instance of each wall finish.
+func dressed(key: String, tint: Color, scale: float) -> StandardMaterial3D:
+	var spec: Array = Weather.VILLAGE[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.metallic_specular = spec[4]
+	Weather.bind_maps(m, spec)
+	# Keep mortar and vertical seams distinct on the diagonal runs. At a
+	# shallow blend both projections paint slightly offset courses.
+	if key in ["stone", "stone_light", "plank"]:
+		m.uv1_triplanar_sharpness = 16.0
+	if key in ["stone", "stone_light"]:
+		m.normal_scale = 0.80
+		m.ao_light_affect = 0.36
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * scale
+	return m
+
+func fence_ground() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://src/wall_bank.gdshader")
+	m.set_shader_parameter("turf", load(Weather.ROOT + "sward-albedo.png"))
+	m.set_shader_parameter("earth", load(Weather.ROOT + "loam-albedo.png"))
+	m.set_shader_parameter("weather", load(Weather.ROOT + "terrain.png"))
+	return m
 
 # Same surface family as the reworked buildings (architecture-v2), mapped in world
 # space because every wall part is a scaled instance of one mesh.
 func surfaces() -> Dictionary:
-	if shared_surfaces.is_empty():
+	if wall_level > 5 and shared_surfaces.is_empty():
 		shared_surfaces = {
 			"stone": material("stone", Color(0.78, 0.74, 0.67), 0.32),
 			"stone_wall": material("stone", Color(0.86, 0.81, 0.72), 0.26),
@@ -705,7 +893,31 @@ func surfaces() -> Dictionary:
 			"banner": flat(Color("#2f4f8f")),
 			"trim": flat(Color("#d9b45c")),
 		}
-	return shared_surfaces
+	if wall_level > 5:
+		return shared_surfaces
+	if settlement_surfaces.is_empty():
+		settlement_surfaces = {
+			"stone": dressed("stone", Color(0.90, 0.845, 0.76), 0.295),
+			"stone_wall": dressed("stone_light", Color(0.844, 0.817, 0.763), 0.206),
+			"planks": dressed("plank", Color(0.93, 0.87, 0.78), 0.31),
+			"logs": dressed("log", Color(0.86, 0.83, 0.74), 0.48),
+			"dark": dressed("dark_oak", Color(0.62, 0.57, 0.51), 0.4),
+			"timber": dressed("oak", Color(0.936, 0.852, 0.728), 0.41),
+			"bank": fence_ground(),
+			"posts": dressed("oak", Color(1.0, 0.93, 0.82), 0.48),
+			"rails": dressed("oak", Color(1.035, 0.955, 0.875), 0.44),
+			"fresh": dressed("oak_light", Color(1.12, 1.08, 1.0), 0.56),
+			"oak_boards": dressed("plank", Color(1.05, 0.99, 0.95), 0.29),
+			"shakes": dressed("oak", Color(0.972, 0.952, 0.94), 0.48),
+			"shadowed_oak": dressed("plank", Color(0.382, 0.337, 0.326), 0.435),
+			"arms": material("linen", Color.WHITE, 1.0),
+			"recess": flat(Color("#321e11"))
+		}
+		settlement_surfaces.shakes.normal_scale = 0.68
+		settlement_surfaces.shakes.metallic_specular = 0.23
+		for key in ["oak_boards", "shakes", "arms", "stone_wall", "stone"]:
+			settlement_surfaces[key].vertex_color_use_as_albedo = true
+	return settlement_surfaces
 
 func meshes() -> Dictionary:
 	var log_mesh := CylinderMesh.new()
@@ -728,45 +940,79 @@ func meshes() -> Dictionary:
 	pyramid.height = 2.9
 	pyramid.radial_segments = 4
 	pyramid.rings = 1
-	return {"box": BoxMesh.new(), "log": log_mesh, "cone": cone, "prism": prism, "pyramid": pyramid}
+	var library := {"box": BoxMesh.new(), "log": log_mesh, "cone": cone, "prism": prism, "pyramid": pyramid}
+	if wall_level <= 5:
+		# The sharpened tip and the buried foot close the cut stakes.
+		log_mesh.rings = 0
+		cone.rings = 0
+		cone.cap_bottom = false
+		log_mesh.cap_bottom = wall_level == 1
+		library.merge(preload("res://src/wall_sections.gd").new().library())
+	return library
 
 func emit(parent: Node3D, parts: Dictionary) -> void:
 	var surface_set := surfaces()
 	var mesh_set := meshes()
 	var keys := parts.keys()
 	keys.sort()
+	# The planner exposes named groups to march lanes and tests. Combine only
+	# decorative parts for the actual renderer. Combat queries the three plinth
+	# nodes directly and must never see an eave or coping stone in their place.
+	var batches := {}
 	for key in keys:
 		var part: Dictionary = parts[key]
-		batch(parent, str(key), mesh_set[part.mesh], surface_set[part.material], part.transforms)
+		var group: String = key
+		if wall_level <= 5 and key not in ["footing", "tower_footing", "tower_base_stone", "curtain_planks", "tower_body_planks", "curtain_stone_wall", "merlons", "tower_body_stone_wall"]:
+			group = part.mesh + "_" + part.material
+		# One named draw for the wall and tower merlons. This leaves room
+		# for the portal arch without adding another draw to level V.
+		if wall_level == 5 and key == "tower_merlons":
+			group = "merlons"
+		var draw: Dictionary = batches.get_or_add(group, {"mesh": part.mesh, "material": part.material, "transforms": []})
+		if key == "gate_doors" and wall_level >= 2 and wall_level <= 5:
+			# The lane planner keeps the complete obstacle. Only the visible
+			# height is cut to clear the underside of the secondary gate.
+			for leaf: Transform3D in part.transforms:
+				var ratio := minf(1.0, 3.72 / leaf.basis.y.length())
+				leaf.origin -= leaf.basis.y * (1.0 - ratio) * 0.5
+				leaf.basis.y *= ratio
+				draw.transforms.append(leaf)
+		else:
+			draw.transforms.append_array(part.transforms)
+	for key in batches:
+		var draw: Dictionary = batches[key]
+		batch(parent, key, mesh_set[draw.mesh], surface_set[draw.material], draw.transforms)
 
-func tower_at(parts: Dictionary, xform: Transform3D, p: Vector3, out: Vector3, size: float, height: float, level: int) -> void:
+# Rotation and bounds here are also read by march_lanes and wall_guard.
+# The supports extend only upwards. Leave the named footprint transforms
+# identical even when a full tower is replaced by a lower brace.
+func reserve(parts: Dictionary, xform: Transform3D, p: Vector3, out: Vector3, size: float, level: int) -> Transform3D:
+	var turn := Basis(Vector3.UP, atan2(out.x, out.z))
+	var xf := Transform3D(turn.scaled(Vector3(size + 0.8, 3.4, size + 0.8)), p - Vector3.UP)
+	put(parts, "tower_footing", "pad" if level == 1 else "plinth", "bank" if level == 1 else "stone", xf, xform)
+	if level == 3:
+		put(parts, "tower_base_stone", "box", "stone_wall", Transform3D(turn.scaled(Vector3(size + 0.4, 1.8, size + 0.4)), p + Vector3.UP * 0.9), xform)
+	return xform * Transform3D(turn, p)
+
+# VI and above retain the existing stone watchtowers.
+func late_tower(parts: Dictionary, xform: Transform3D, p: Vector3, out: Vector3, size: float, height: float, level: int) -> void:
 	var yaw := atan2(out.x, out.z)
 	var turn := Basis(Vector3.UP, yaw)
 	put(parts, "tower_footing", "box", "stone", Transform3D(turn.scaled(Vector3(size + 0.8, 3.4, size + 0.8)), p + Vector3.UP * (-1.0)), xform)
 	var deck := height
-	if level <= 3:
-		if level == 3:
-			put(parts, "tower_base_stone", "box", "stone_wall", Transform3D(turn.scaled(Vector3(size + 0.4, 1.8, size + 0.4)), p + Vector3.UP * 0.9), xform)
-		put(parts, "tower_body_planks", "box", "planks", Transform3D(turn.scaled(Vector3(size, height, size)), p + Vector3.UP * (height * 0.5)), xform)
-		for corner in [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 1), Vector3(1, 0, 1)]:
-			var c: Vector3 = turn * (corner * (size * 0.5 + 0.05))
-			put(parts, "tower_corner_posts", "box", "dark", Transform3D(Basis.IDENTITY.scaled(Vector3(0.32, height, 0.32)), p + c + Vector3.UP * (height * 0.5)), xform)
-		for y in [0.35, 0.7]:
-			put(parts, "tower_bands", "box", "dark", Transform3D(turn.scaled(Vector3(size + 0.08, 0.18, size + 0.08)), p + Vector3.UP * (height * y)), xform)
+	var stone_h := height if level == 5 else height - 2.2
+	put(parts, "tower_body_stone_wall", "box", "stone_wall", Transform3D(turn.scaled(Vector3(size, stone_h, size)), p + Vector3.UP * (stone_h * 0.5)), xform)
+	put(parts, "tower_course", "box", "stone", Transform3D(turn.scaled(Vector3(size + 0.3, 0.3, size + 0.3)), p + Vector3.UP * stone_h), xform)
+	if level == 4:
+		# jettied timber watch room on the masonry
+		put(parts, "tower_room", "box", "planks", Transform3D(turn.scaled(Vector3(size + 0.6, 2.2, size + 0.6)), p + Vector3.UP * (stone_h + 1.1)), xform)
 	else:
-		var stone_h := height if level == 5 else height - 2.2
-		put(parts, "tower_body_stone_wall", "box", "stone_wall", Transform3D(turn.scaled(Vector3(size, stone_h, size)), p + Vector3.UP * (stone_h * 0.5)), xform)
-		put(parts, "tower_course", "box", "stone", Transform3D(turn.scaled(Vector3(size + 0.3, 0.3, size + 0.3)), p + Vector3.UP * stone_h), xform)
-		if level == 4:
-			# jettied timber watch room on the masonry
-			put(parts, "tower_room", "box", "planks", Transform3D(turn.scaled(Vector3(size + 0.6, 2.2, size + 0.6)), p + Vector3.UP * (stone_h + 1.1)), xform)
-		else:
-			for side in 4:
-				var dir := turn * Vector3(cos(side * PI * 0.5), 0, sin(side * PI * 0.5))
-				var tangent := dir.cross(Vector3.UP)
-				for k in [-1.0, 0.0, 1.0]:
-					var c: Vector3 = p + dir * (size * 0.5 + 0.1) + tangent * k * size * 0.33
-					put(parts, "tower_merlons", "box", "stone_wall", Transform3D(turn.scaled(Vector3(0.6, 0.85, 0.6)), c + Vector3.UP * (height + 0.42)), xform)
+		for side in 4:
+			var dir := turn * Vector3(cos(side * PI * 0.5), 0, sin(side * PI * 0.5))
+			var tangent := dir.cross(Vector3.UP)
+			for k in [-1.0, 0.0, 1.0]:
+				var c: Vector3 = p + dir * (size * 0.5 + 0.1) + tangent * k * size * 0.33
+				put(parts, "tower_merlons", "box", "stone_wall", Transform3D(turn.scaled(Vector3(0.6, 0.85, 0.6)), c + Vector3.UP * (height + 0.42)), xform)
 	put(parts, "tower_deck", "box", "timber", Transform3D(turn.scaled(Vector3(size + 0.9, 0.35, size + 0.9)), p + Vector3.UP * (deck + 0.17)), xform)
 	for corner in [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 1), Vector3(1, 0, 1)]:
 		var c: Vector3 = turn * (corner * (size * 0.5 + 0.25))
@@ -777,20 +1023,25 @@ func tower_at(parts: Dictionary, xform: Transform3D, p: Vector3, out: Vector3, s
 		put(parts, "banners", "box", "banner", Transform3D(turn.scaled(Vector3(1.6, 3.0, 0.08)), p + Vector3.UP * (deck - 2.2) + out * (size * 0.5 + 0.06)), xform)
 		put(parts, "banner_trim", "box", "trim", Transform3D(turn.scaled(Vector3(0.7, 0.7, 0.1)), p + Vector3.UP * (deck - 1.9) + out * (size * 0.5 + 0.12)), xform)
 
-func collect_towers(parts: Dictionary, xform: Transform3D, points: Array, level: int) -> void:
+func collect_towers(parts: Dictionary, xform: Transform3D, points: Array, fitted: Array, level: int) -> void:
 	var st := style(level)
 	var size: float = st.tower
 	var tower_height: float = st.tower_height
+	var watch := Watch.new(level, parts, xform) if wall_level <= 5 else null
 	var near_gate := {}
+	var openings := []
 	for gi in gates.size():
 		var h := gate_half(gi)
+		openings.append([gates[gi], h, gi == 0 and custom_main_gate])
 		for k in range(-h - 6, h + 7):
 			near_gate[posmod(gates[gi] + k, SAMPLES)] = true
 	var spacing: float = st.spacing
-	var start := (gates[0] if not gates.is_empty() else 0) + SAMPLES / 2
+	var start := (gates[0] if not gates.is_empty() else 0) + (SAMPLES >> 1)
 	var travelled := spacing * 0.5
 	var placed: Array = []
 	var count := 0
+	# Match the original server walk, including the original (unfitted)
+	# section lengths and the half-interval at the back of the settlement.
 	for step in SAMPLES:
 		var i := (start + step) % SAMPLES
 		var p: Vector3 = points[i]
@@ -803,7 +1054,11 @@ func collect_towers(parts: Dictionary, xform: Transform3D, points: Array, level:
 		travelled = 0.0
 		placed.append(p)
 		var out := Vector3(p.x - center.x, 0.0, p.z - center.y).normalized()
-		tower_at(parts, xform, p, out, size, tower_height, level)
+		if watch:
+			var frame := reserve(parts, xform, p, out, size, level)
+			watch.pier(frame, size)
+		else:
+			late_tower(parts, xform, p, out, size, tower_height, level)
 		count += 1
 	var top := wall_top(level)
 	for gi in gates.size():
@@ -822,14 +1077,25 @@ func collect_towers(parts: Dictionary, xform: Transform3D, points: Array, level:
 		# Match v6/city-route.mjs wallTowers, including the 0.8 m plinth.
 		var across_gate := absf((right - left).dot(Vector3(out.z, 0.0, -out.x)))
 		var tower_size := clampf(across_gate - 2.2 - 0.8, 2.5, size + 0.6)
-		tower_at(parts, xform, left, out, tower_size, tower_height + 1.2, level)
-		tower_at(parts, xform, right, out, tower_size, tower_height + 1.2, level)
+		for at: Vector3 in [left, right]:
+			if watch:
+				reserve(parts, xform, at, out, tower_size, level)
+			else:
+				late_tower(parts, xform, at, out, tower_size, tower_height + 1.2, level)
 		count += 2
 		var y := maxf(left.y, right.y)
 		var a := Vector3(left.x, y, left.z)
 		var b := Vector3(right.x, y, right.z)
-		put(parts, "gate_bridge", "box", "timber", span(a, b, top + 0.35, 1.1, 2.4, 0.0, -1.2), xform)
-		put(parts, "gate_roof", "box", "roof", span(a, b, top + 1.45, 1.6, 2.0, 0.0, -1.6), xform)
+		if level == 1:
+			for anchor: Vector3 in [left, right]:
+				var high := y - anchor.y + top + 0.58
+				put(parts, "gate_posts", "log", "posts", Transform3D(Basis.from_scale(Vector3(0.42, high, 0.42)), anchor + Vector3.UP * high * 0.5), xform)
+			put(parts, "gate_bridge", "box", "timber", span(a, b, top + 0.1, 0.39, 0.35, 0.0, 0.64), xform)
+		elif watch:
+			watch.postern(left, right, out, tower_size)
+		else:
+			put(parts, "gate_bridge", "box", "timber", span(a, b, top + 0.35, 1.1, 2.4, 0.0, -1.2), xform)
+			put(parts, "gate_roof", "box", "roof", span(a, b, top + 1.45, 1.6, 2.0, 0.0, -1.6), xform)
 		var along := (right - left)
 		along.y = 0.0
 		var width := along.length()
@@ -842,8 +1108,16 @@ func collect_towers(parts: Dictionary, xform: Transform3D, points: Array, level:
 			hinge.y = minf(left.y, right.y)
 			var swing: Vector3 = (-along * side * cos(1.2) + inward * sin(1.2)).normalized()
 			var across: Vector3 = swing.cross(Vector3.UP).normalized()
+			if wall_level == 5:
+				for y_band in [0.61, 3.24]:
+					var band := Transform3D(Basis(swing * leaf, Vector3.UP * 0.17, across * 0.36), hinge + swing * (leaf * 0.5) + Vector3.UP * y_band)
+					put(parts, "gate_straps", "box", "dark", band, xform)
 			put(parts, "gate_doors", "box", "planks", Transform3D(Basis(swing * leaf, Vector3.UP * top, across * 0.3),
 				hinge + swing * (leaf * 0.5) + Vector3.UP * (top * 0.5)), xform)
+	if watch and level >= 2:
+		var sites := Watch.stations(fitted, openings, level)
+		for i in sites.size():
+			watch.lookout(sites[i], i)
 	tower_count = count
 
 # ---------------------------------------------------------------- march through the gate
@@ -967,7 +1241,7 @@ func leave_through_gate(points: PackedVector3Array) -> PackedVector3Array:
 	var target := Vector2(points[rejoin].x, points[rejoin].z)
 	var last := gate + out * 8.0
 	var goal := int(round(sample_index(target.x, target.y))) % SAMPLES
-	var step := 1 if posmod(goal - g, SAMPLES) <= SAMPLES / 2 else -1
+	var step := 1 if posmod(goal - g, SAMPLES) <= (SAMPLES >> 1) else -1
 	var i := g
 	var guard := 0
 	while not clear_outside(last, target) and guard < SAMPLES:

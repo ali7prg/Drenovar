@@ -642,6 +642,12 @@ func perf_run() -> void:
 
 # ------------------------------------------------------------------ run
 func run() -> void:
+	# In the data checks the graphics device may still draw on a resource
+	# upload with --disable-render-loop. Keep captures and bakes separate.
+	if not RenderingServer.render_loop_enabled and DisplayServer.get_name() != "headless" \
+			and out.is_empty() and not perf and not OS.get_cmdline_user_args().has("--bake-only"):
+		RenderingServer.viewport_set_active(root.get_viewport_rid(), false)
+		note("QA_TREES viewport inactive for the resource checks")
 	root.size = Vector2i(1920, 1080)
 	var started := Time.get_ticks_msec()
 	game = load("res://main.tscn").instantiate()
@@ -678,7 +684,7 @@ func run() -> void:
 		note("QA_TREES world map setup %.0f ms, %d render batches" % [(Time.get_ticks_usec() - t0) / 1000.0, world_stage.render_batches.size()])
 		world_stage.queue_free()
 		await process_frame
-		finish()
+		await finish()
 		return
 	var stub := StubHost.new()
 	stub.main = game
@@ -703,7 +709,7 @@ func run() -> void:
 		await shots()
 	else:
 		await run_checks()
-	finish()
+	await finish()
 
 
 const OLD_TREE_IDS := ["lf_env_golden_oak", "lf_env_dark_pine", "lf_env_birch", "lf_env_willow", "lf_env_hollow_oak", "deadtree", "forest60"]
@@ -732,7 +738,9 @@ func run_checks() -> void:
 	# ---- D. no wind: drawn tree transforms stay put over idle frames --------------------------
 	await hall(3, "fixture")
 	look(Vector3(-76, 0, 8), 40.0)
-	await frames(4)
+	# Give actors and props one frame to enter the new view, then a full
+	# occluder interval. A timer on a frame boundary can expire one tick later.
+	await frames(ceili(FPS * world.occluders.UPDATE_SECONDS) + 2)
 	check_idle_comparison()
 	var fades := {}
 	var before := canopy_snapshot(fades)
@@ -1264,6 +1272,23 @@ func check_world_map(OwnerTrees) -> void:
 
 
 func finish() -> void:
+	# A final map transition can leave a state request awaiting its local
+	# response. Stop scheduling new refreshes before retiring the scene.
+	game.set_process(false)
+	var probe := OS.get_cmdline_user_args().has("--qa-pending-exit")
+	if probe:
+		var local: bool = game.loopback and game.endpoint == "http://127.0.0.1:9"
+		if local:
+			game.player_id = "qa-local"
+			game.poll_account_state(true)
+		check(local and game.polls_in_flight > 0, "local state request pending at shutdown")
+	if game.polls_in_flight > 0:
+		var until := Time.get_ticks_msec() + 13000
+		while game.polls_in_flight > 0 and Time.get_ticks_msec() < until:
+			await process_frame
+		note("QA_TREES polls left on exit %d" % game.polls_in_flight)
+	if probe:
+		check(game.polls_in_flight == 0, "state request completed before exit")
 	note("QA_TREES checks %d, failures %d" % [checks, failures.size()])
 	for failure in failures:
 		note("  FAIL " + failure)
@@ -1275,4 +1300,5 @@ func finish() -> void:
 		report.lines = lines
 		f.store_string(JSON.stringify(report, "\t"))
 		f.close()
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	quit(1 if not failures.is_empty() else 0)

@@ -3,6 +3,6 @@
   "candidate": 25,
   "publish": false,
   "platforms": ["windows"],
-  "note": "Windows 1036 PC1 RC25. The Gravedigger final encounter, authoritative V6 replay, cinematic lighting and native Windows capture.",
+  "note": "Windows 1036 PC1 RC25. Settlement I–V, flowing river and cascades, ambient patrol removal. Preserve Gravedigger and V6 progression.",
   "qa": "qa/acceptance-1036/windows.py"
 }

@@ -186,5 +186,6 @@ func run() -> void:
 			var path := "%s/%s_%s.png" % [out, tag, shot[0]]
 			root.get_texture().get_image().save_png(path)
 			print("CAPTURE ", path)
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	print("BUILDING_PADS ", "OK" if failures.is_empty() else "FAILED " + ", ".join(failures))
 	quit(0 if failures.is_empty() else 1)

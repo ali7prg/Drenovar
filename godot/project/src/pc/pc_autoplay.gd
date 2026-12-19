@@ -543,8 +543,20 @@ func finish() -> void:
 	save_report()
 	note("done: %d checks, %d failures" % [report.checks.size(), report.failures.size()])
 	print("AUTOPLAY_RESULT %s %d/%d" % ["PASS" if report.failures.is_empty() else "FAIL", report.checks.size() - report.failures.size(), report.checks.size()])
-	finished = true
 	if quit_when_done:
+		# Only on an unattended QA exit, after reporting. Stop music and
+		# ambience while the audio driver can return its playback buffers.
+		var sound := get_node_or_null("/root/Sound")
+		if sound != null:
+			ui.process_mode = Node.PROCESS_MODE_DISABLED
+			sound.process_mode = Node.PROCESS_MODE_DISABLED
+			for child in sound.get_children():
+				if child is AudioStreamPlayer or child is AudioStreamPlayer3D:
+					child.stop()
+					child.stream = null
+			var drain := Time.get_ticks_msec() + 300
+			while Time.get_ticks_msec() < drain:
+				await get_tree().process_frame
 		get_tree().quit(0 if report.failures.is_empty() else 3)
 
 # The camera: keys, wheel, right-button drag, a fast sweep. The forest's intro takes the camera

@@ -145,4 +145,5 @@ func run() -> void:
 			check(str(before.marker) == str(after.get("marker")), "restart %s marker %s -> %s" % [id, str(before.marker), str(after.get("marker"))])
 			print("RESTART %s L%d %s plot=%s marker=%s name=%s" % [id, after.level, str(after.scene).get_file(), after.plot, str(after.marker), after.title])
 	print("QA_BUILDING_LOOKS %s checks=%d failures=%d" % ["restart" if restart else "upgrade", checks, failures])
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	quit(1 if failures > 0 else 0)

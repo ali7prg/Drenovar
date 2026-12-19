@@ -623,6 +623,9 @@ func _notification(what: int) -> void:
 		# Static GLB / meta caches of the actor rigs are process-wide: release them with the layer
 		# (no PackedScene or material left alive at exit).
 		var Rig = load("res://src/forest_rescue/game/actor_rig.gd")
+		# A scene reload can interrupt the actor director before it polls again.
+		for path in Rig.loading:
+			ResourceLoader.load_threaded_get(path)
 		Rig.scenes.clear()
 		Rig.requested.clear()
 		Rig.loading.clear()

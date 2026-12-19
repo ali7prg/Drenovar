@@ -166,5 +166,6 @@ func run() -> void:
 		text += child.text + "\n"
 	check(text.contains("Сторожевая башня · ур. 1") and text.contains("→ +6%"), "watchtower panel shows its function and next level")
 	game.close_modal()
+	await preload("res://qa_scene_shutdown.gd").release(self, game)
 	print("RESULT failures=%d" % failures)
 	quit(1 if failures > 0 else 0)

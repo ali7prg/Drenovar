@@ -11,6 +11,7 @@ extends Node3D
 # The town hall always stands on the paved town square.
 
 const TownPlan = preload("res://src/town_plan.gd")
+const FishingBank = preload("res://src/fishing_bank.gd")
 const SHADER = preload("res://src/town_ground.gdshader")
 const MATERIALS := "res://assets/city/architecture-v2/materials/"
 const LIFT := 0.08
@@ -20,6 +21,8 @@ var ground: MeshInstance3D
 var dressing: Array[MeshInstance3D] = []
 var material: ShaderMaterial
 var mask_texture: ImageTexture
+var wear_texture: ImageTexture
+var use_texture: ImageTexture
 var kerb_pieces := 0
 var post_count := 0
 var lantern_count := 0
@@ -32,6 +35,8 @@ var near_lots: Array = []
 static func ground_material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = SHADER
+	m.set_shader_parameter("sward_tex", load("res://assets/city/surfaces/sward-albedo.png"))
+	m.set_shader_parameter("sward_normal", load("res://assets/city/surfaces/sward-normal.png"))
 	m.set_shader_parameter("earth_tex", load("res://assets/city/surfaces/loam-albedo.png"))
 	m.set_shader_parameter("stone_tex", load("res://assets/city/premium/surfaces07/stone-albedo.jpg"))
 	m.set_shader_parameter("weather", load("res://assets/city/surfaces/terrain.png"))
@@ -61,11 +66,38 @@ func build(plan: TownPlan, height: Callable, heights := "") -> void:
 	clear(same_cells)
 	if material == null:
 		material = ground_material()
-	if mask_texture == null or mask_texture.get_width() != plan.mask.get_width():
-		mask_texture = ImageTexture.create_from_image(plan.mask)
+	var display := FishingBank.paint(plan)
+	material.set_shader_parameter("has_docks", display != plan.mask)
+	if mask_texture == null or mask_texture.get_width() != display.get_width():
+		mask_texture = ImageTexture.create_from_image(display)
 	else:
-		mask_texture.update(plan.mask)
+		mask_texture.update(display)
 	material.set_shader_parameter("mask", mask_texture)
+	var wear := plan.surface_wear()
+	if wear_texture == null or wear_texture.get_width() != wear.get_width():
+		wear_texture = ImageTexture.create_from_image(wear)
+	else:
+		wear_texture.update(wear)
+	material.set_shader_parameter("wear", wear_texture)
+	var traffic := plan.surface_use()
+	if use_texture == null or use_texture.get_width() != traffic.get_width():
+		use_texture = ImageTexture.create_from_image(traffic)
+	else:
+		use_texture.update(traffic)
+	material.set_shader_parameter("traffic", use_texture)
+	# The hall sets the finish of the streets. A lone building's preview
+	# uses its own level, including when no hall has been established yet.
+	var level := 1 if plan.lots.is_empty() else int(plan.lots[0].level)
+	for lot: Dictionary in plan.lots:
+		if lot.hall:
+			level = int(lot.level)
+			break
+	material.set_shader_parameter("town_level", float(level))
+	var gate_end := Vector2(256, 256)
+	if not plan.segments.is_empty() and plan.segments[0].gate:
+		gate_end = plan.segments[0].b
+	material.set_shader_parameter("gate_end", gate_end)
+	material.set_shader_parameter("square", Vector4(plan.plaza.get_center().x, plan.plaza.get_center().y, plan.plaza.size.x * 0.5, plan.plaza.size.y * 0.5))
 	if not same_cells:
 		ground_cells = plan.coarse.duplicate()
 		ground_heights = heights
@@ -138,8 +170,8 @@ func build_dressing(plan: TownPlan, height: Callable) -> void:
 			continue
 		if level >= 2 and not lot.hall:
 			var kerb := stone if level >= 4 else timber
-			var width := 0.3 if level >= 4 else 0.2
-			var tall := 0.24 if level >= 4 else 0.17
+			var width := 0.24 if level >= 4 else 0.16
+			var tall := 0.2 if level >= 4 else 0.15
 			var inset := width * 0.5 + 0.08
 			var edges := [
 				[Vector2(r.position.x + inset, r.position.y + inset), Vector2(r.position.x + inset, r.end.y - inset), lot.open[0]],
@@ -204,11 +236,11 @@ func add_kerb_runs(plan: TownPlan, lot: Dictionary, st: SurfaceTool, a: Vector2,
 			run_start = p
 		if (not free or k == steps) and run_start != null:
 			var end := p if free else previous
-			add_kerb(st, run_start, end, width, tall, height)
+			add_kerb(st, run_start, end, width, tall, height, front, float(lot.door_x))
 			run_start = null
 		previous = p
 
-func add_kerb(st: SurfaceTool, a: Vector2, b: Vector2, width: float, tall: float, height: Callable) -> void:
+func add_kerb(st: SurfaceTool, a: Vector2, b: Vector2, width: float, tall: float, height: Callable, front: bool, door_x: float) -> void:
 	var length := a.distance_to(b)
 	if length < 0.3:
 		return
@@ -216,7 +248,20 @@ func add_kerb(st: SurfaceTool, a: Vector2, b: Vector2, width: float, tall: float
 	for i in pieces:
 		var p := a.lerp(b, float(i) / pieces)
 		var q := a.lerp(b, float(i + 1) / pieces)
-		add_beam(st, Vector3(p.x, float(height.call(p.x, p.y)), p.y), Vector3(q.x, float(height.call(q.x, q.y)), q.y), width, tall)
+		# Timber and stone remain exposed in short runs, especially at the
+		# entry. Skip buried sections so grass can meet the neighbouring lot.
+		var mid := (p + q) * 0.5
+		var weather := 0.72 * sin(mid.x * 0.95 + mid.y * 1.25) + 0.42 * sin(mid.y * 0.49 - mid.x * 0.63)
+		var jamb := front and absf(mid.x - door_x) < 3.05
+		if not jamb and weather < (-0.06 if front else 0.39):
+			continue
+		var settled := sin(p.x * 8.31 + p.y * 5.07)
+		var gap := (q - p).normalized() * (0.054 + settled * 0.032)
+		p += gap
+		q -= gap
+		var top := lerpf(LIFT, tall, 1.0 if jamb else 0.52 + 0.28 * weather) + settled * 0.013
+		var beam_width := width * (0.91 + settled * 0.09)
+		add_beam(st, Vector3(p.x, float(height.call(p.x, p.y)), p.y), Vector3(q.x, float(height.call(q.x, q.y)), q.y), beam_width, top)
 		kerb_pieces += 1
 
 # A box between two ground points whose top follows the ground (sheared on slopes).
